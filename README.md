@@ -1,6 +1,6 @@
 # KOZMOS — GTA VI PC Türkçe Dublaj, Başlatıcı ve Mod Paketi
 
-> **English Summary:** Kozmos is a free, volunteer, student-led open-source Turkish localization, launcher, installer, mod suite, and Linux compatibility toolkit for the GTA VI PC compatibility port. In development (as shown in the live monitor video), **109 main story cinematics** are already dubbed in Turkish while ambient NPC lines and bug fixes are in progress. The current public release (`KozmosSetup.exe` / `v0.7.6-kozmos3`) includes the **Prologue Turkish Dubbing Demo** (first 7 intro/prologue cinematics), full Turkish UI/subtitles, Kozmos Launcher (with one-click mod toggles), Kozmos Çekirdek, and built-in mods (`KozmosMenu` F10, `KozmosSpotify`, `KozmosKeys`, `KozmosCoop`); the full 109-scene dubbing pack and **extra community-requested mods** will be released for free in upcoming updates. **This repository contains ZERO copyrighted game files (`.rpf`, game executables, etc.).** All official releases can be verified against [`SHA256SUMS.txt`](SHA256SUMS.txt). **YouTube:** https://www.youtube.com/@kozmoslaunchers | **Discord:** https://discord.gg/xC7tJPDtSa
+> **English Summary:** Kozmos is a free, volunteer, student-led open-source Turkish localization, launcher, installer, mod suite, and Linux compatibility toolkit for the GTA VI PC compatibility port. In development (as shown in the live monitor video), **109 main story cinematics** are already dubbed in Turkish while ambient NPC lines and bug fixes are in progress. The current [latest release](https://github.com/kozmoslauncher-max/kozmoslauncher/releases/latest) (`KozmosSetup.exe` / `v1.0.1`) includes the **Prologue Turkish Dubbing Demo** (first 7 intro/prologue cinematics), full Turkish UI/subtitles, Kozmos Launcher (with **built-in one-click GitHub auto-updating** + one-click mod toggles), Kozmos Çekirdek, and built-in mods (`KozmosMenu` F10, `KozmosSpotify`, `KozmosKeys`, `KozmosCoop`); future updates (including the full 109-scene dubbing pack and **extra community-requested mods**) will download directly inside the Launcher. **This repository contains ZERO copyrighted game files (`.rpf`, game executables, etc.).** All official releases can be verified against [`SHA256SUMS.txt`](SHA256SUMS.txt). **YouTube:** https://www.youtube.com/@kozmoslaunchers | **Discord:** https://discord.gg/xC7tJPDtSa
 
 ---
 
@@ -9,7 +9,7 @@
 Kozmos, bir grup öğrenci tarafından tamamen gönüllü olarak geliştirilen ücretsiz ve açık kaynaklı bir Türkçe yerelleştirme, başlatıcı ve mod katmanı projesidir. Çalışma PlayStation sürümü için değil, doğrudan bilgisayar uyumluluk katmanı üzerinden geliştirilmektedir; amaç oyun resmî olarak PC'ye çıktığında da Türkçe dublaj altyapısının temiz ve hazır hâlde olmasıdır.
 
 - **Geliştirme Durumu (Tam Sürüm):** Ana hikâyedeki **109 sinematik sahne** Türkçe dublajlı olarak tamamlanmıştır (canlı monitör videosunda görebilirsiniz); sokaktaki çevre NPC diyalogları ve mevcut ufak hataların giderilmesi aktif olarak sürmektedir.
-- **Bu Sürümde Neler Var (`v0.7.6-kozmos3`):** Halka açık ilk `KozmosSetup.exe` paketinde **Prolog Türkçe Dublaj Demosu (ilk 7 açılış/prolog sinematik sahnesi)**, tam Türkçe arayüz ve altyazılar, Kozmos Launcher, Kozmos Çekirdek (`0.7.6-kozmos3`) ve tüm modlar yer alır. Videodaki 109 sahnelik tam dublaj paketi, kalan hatalar temizlendikten sonra güncellemeyle ücretsiz eklenecektir.
+- **Bu Sürümde Neler Var (`v1.0.1`):** Halka açık `KozmosSetup.exe` paketinde **Prolog Türkçe Dublaj Demosu (ilk 7 açılış/prolog sinematik sahnesi)**, tam Türkçe arayüz/altyazılar, **Launcher içinden GitHub'a tekrar gelmeden tek tıkla otomatik güncelleme**, Kozmos Çekirdek (`0.7.6-kozmos3`) ve tüm modlar yer alır. Videodaki 109 sahnelik tam dublaj paketi ve yeni ekstra modlar, güncellemeyle doğrudan Launcher içinden ücretsiz indirilebilecektir.
 - **Canlı Oynanış Kanıtı (Kamera ile Monitör Kaydı):** https://www.youtube.com/watch?v=N_wPW6cdJAY&t=155s
 - **YouTube Kanalımız:** https://www.youtube.com/@kozmoslaunchers
 - **Discord Sunucumuz (Duyuru, Geri Bildirim & Destek):** https://discord.gg/xC7tJPDtSa
@@ -19,12 +19,13 @@ Kozmos, bir grup öğrenci tarafından tamamen gönüllü olarak geliştirilen �
 - **Kozmos Müzik (`KozmosSpotify`):** Oyun içi özel müzik ve radyo oynatıcı arayüzü.
 - **KozmosKeys & KozmosCoop:** Gelişmiş Türkçe tuş profilleri ve deneysel eşli oturum (Co-op) eklentisi.
 - **Launcher Mod Yöneticisi:** Yüklü tüm modları Kozmos Launcher içinden tek tıkla açıp kapatabilme desteği.
+- **Tek Tıkla Otomatik Güncelleme:** Yeni bir sürüm çıktığında Launcher açılışta bildirir; `AYARLAR -> GÜNCELLEME` sekmesinden SHA-256 doğrulamalı olarak tek tıkla kurulur.
 - **Ekstra Modlar Yolda:** Topluluktan gelen isteklere göre yeni araç, oynanış, arayüz ve yaşam kalitesi (QoL) ekstra modları sonraki güncellemelerle **ücretsiz** olarak eklenmeye devam edecektir.
 
 ### Hızlı Kurulum (Windows)
-1. [Releases (`v0.7.6-kozmos3`)](https://github.com/kozmoslauncher-max/kozmoslauncher/releases/tag/v0.7.6-kozmos3) sayfasından `KozmosSetup.exe` dosyasını indirin (Linux için `kozmos-linux-v1.tar.gz`).
+1. [Son Sürüm (Releases)](https://github.com/kozmoslauncher-max/kozmoslauncher/releases/latest) sayfasından `KozmosSetup.exe` dosyasını indirin (Linux için `kozmos-linux-v1.tar.gz`).
 2. `KozmosSetup.exe`'yi çalıştırıp mevcut oyun klasörünüzü seçin; sihirbaz **Kozmos Launcher, Türkçe arayüz/altyazı, modlar ve Prolog Türkçe Dublaj Demosu**nu otomatik kurar.
-3. Kurulum tamamlandıktan sonra **Kozmos Launcher** üzerinden oyunu başlatabilirsiniz (`F10`: Kozmos Menü, `F3`: Grafik/Çekirdek Ayarları).
+3. Kurulum tamamlandıktan sonra **Kozmos Launcher** üzerinden oyunu başlatabilirsiniz (`F10`: Kozmos Menü, `F3`: Grafik/Çekirdek Ayarları). Sonraki tüm güncellemeleri Launcher içinden tek tıkla alabilirsiniz.
 
 > [!IMPORTANT]
 > **Telif ve Şeffaflık Bildirimi:** Bu depo ve resmî kurulum paketleri **hiçbir şekilde telifli oyun dosyası (`.rpf`, `game_scarlett_master.exe` vb.) içermez ve dağıtmaz.** Yalnızca açık kaynak kodlu başlatıcı, uyumluluk katmanı yamaları, mod araçları ve Türkçe arayüz bileşenlerini barındırır.

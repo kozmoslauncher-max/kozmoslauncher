@@ -18,11 +18,14 @@
 #include "KozmosSafe.h"   // 8 GB VRAM / AMD guvenli profil (setup ile ortak)
 #include "KozmosDiag.h"   // SISTEM > PC TANILAMA
 #include "KozmosPkg.h"    // Kozmos guncelleme paketi
+#include "KozmosGitHubUpdate.h"  // GitHub Releases tek tikla guncelleme
 #include "KozmosRuntimes.h"  // DLSS 5 / Ray Reconstruction bilesenleri
 #define WM_KZ_RT (WM_APP + 42)
+#define WM_KZ_GH_CHECK_DONE (WM_APP + 43)
+#define WM_KZ_GH_INSTALL_DONE (WM_APP + 44)
 
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.0.0"
+#define KOZMOS_VERSION L"1.0.1"
 #endif
 
 namespace kz {
@@ -164,7 +167,7 @@ enum RowId {
 enum RowKind { K_CHOICE, K_TEXT, K_INFO };
 enum Action {
     A_NONE, A_PICK_GAMEDIR, A_UPD_CHECK, A_UPD_NOW, A_UPD_ROLLBACK, A_OPEN_LOGS, A_OPEN_FOLDER, A_OPEN_DISCORD,
-    A_PKG_INSTALL, A_PKG_ROLLBACK, A_PKG_RESTART, A_PKG_FOLDER,
+    A_PKG_INSTALL, A_PKG_ROLLBACK, A_PKG_RESTART, A_PKG_FOLDER, A_GH_CHECK, A_GH_UPDATE,
     A_MOD_T0, A_MOD_T1, A_MOD_T2, A_MOD_T3, A_MOD_T4, A_MOD_ADD, A_MOD_REFRESH, A_MODS_FOLDER,
     A_SAVES_BACKUP, A_SAVES_RESTORE, A_SAVES_FOLDER,
     A_RT_NR, A_RT_RR
@@ -288,6 +291,10 @@ struct State {
     ULONGLONG clearArmUntil = 0;  // TEMIZLE iki adimli onay
     std::vector<ModItem> mods;
     bool pkgRestart = false;
+    kzgh::ReleaseInfo ghRel;
+    bool ghBusy = false;
+    bool ghChecked = false;
+    std::wstring ghBusyText;
 };
 static State S;
 
@@ -418,11 +425,22 @@ static void RefreshUpdateInfo() {
         pk->lines.clear();
         std::wstring ver = kzpk::InstalledVersion(S.p.base, KOZMOS_VERSION);
         bool canRb = !kzpk::ReadSmallA(kzpk::LastFile(S.p.base)).empty();
-        pk->lines.push_back(T(L"Kurulu Kozmos:  v") + ver + (canRb ? T(L"     \x2022  Son kurulum geri al\x0131nabilir") : std::wstring()));
-        pk->lines.push_back(T(L"Discord'dan indirdi\x011Fin paketi se\x00E7: imza (SHA-256) do\x011Frulan\x0131r, eski dosyalar yedeklenir."));
+        std::wstring st;
+        if (S.ghBusy) st = S.ghBusyText;
+        else if (S.ghRel.ok && S.ghRel.updateAvailable && !S.ghRel.zipUrl.empty()) st = T(L"YEN\x0130 S\x00DCR\x00DCM HAZIR: v") + W(S.ghRel.version);
+        else if (S.ghRel.ok && S.ghRel.updateAvailable) st = T(L"Yeni s\x00FCr\x00FCm v") + W(S.ghRel.version) + T(L" (GitHub'da mevcut)");
+        else if (S.ghRel.ok) st = T(L"G\x00FCncel \x2714");
+        else if (S.ghChecked && !S.ghRel.error.empty()) st = T(L"Kontrol edilemedi");
+        else st = T(L"Kontrol ediliyor...");
+        pk->lines.push_back(T(L"Kurulu Kozmos:  v") + ver + L"   \x2022   " + st + (canRb ? T(L"   \x2022  Geri al\x0131nabilir") : std::wstring()));
+        pk->lines.push_back(T(L"G\x00FCncellemeler GitHub'dan tek t\x0131kla indirilir (SHA-256 do\x011Frulan\x0131r, eski dosyalar yedeklenir)."));
         pk->actions.clear();
         if (S.pkgRestart) pk->actions.push_back({A_PKG_RESTART, T(L"LAUNCHER'I YEN\x0130" L"DEN BA\x015ELAT")});
-        pk->actions.push_back({A_PKG_INSTALL, T(L"PAKET SE\x00C7 VE KUR")});
+        if (!S.ghBusy && S.ghRel.ok && S.ghRel.updateAvailable && !S.ghRel.zipUrl.empty()) {
+            pk->actions.push_back({A_GH_UPDATE, T(L"G\x0130THUB'DAN G\x00DCNCELLE (v") + W(S.ghRel.version) + L")"});
+        }
+        if (!S.ghBusy) pk->actions.push_back({A_GH_CHECK, T(L"G\x00DCNCELLEME KONTROL ET")});
+        pk->actions.push_back({A_PKG_INSTALL, T(L"ELLE PAKET SE\x00C7")});
         if (canRb) pk->actions.push_back({A_PKG_ROLLBACK, T(L"SON KURULUMU GER\x0130 AL")});
         pk->actions.push_back({A_PKG_FOLDER, T(L"YEDEK KLAS\x00D6R\x00DC")});
     }
@@ -1437,6 +1455,73 @@ static void PkgRollback() {
     RefreshGameInfo();
 }
 
+// ------------------------------------------------------------------ GitHub tek tikla guncelleme
+struct GhCheckJob { HWND hwnd; std::string installedVer; bool userTriggered; };
+struct GhCheckResult { kzgh::ReleaseInfo rel; bool userTriggered = false; };
+struct GhInstallJob { HWND hwnd; std::wstring base; kzgh::ReleaseInfo rel; bool fullDub; };
+struct GhInstallResult { bool dlOk = false; std::string dlErr; kzpk::Result pkg; };
+
+static DWORD WINAPI GhCheckThread(LPVOID param) {
+    GhCheckJob* job = static_cast<GhCheckJob*>(param);
+    GhCheckResult* res = new GhCheckResult();
+    res->rel = kzgh::CheckLatest(job->installedVer);
+    res->userTriggered = job->userTriggered;
+    PostMessageW(job->hwnd, WM_KZ_GH_CHECK_DONE, 0, reinterpret_cast<LPARAM>(res));
+    delete job;
+    return 0;
+}
+
+static bool StartGithubCheck(HWND hwnd, bool userTriggered) {
+    if (S.ghBusy || S.p.base.empty()) return false;
+    std::string cur = U8(kzpk::InstalledVersion(S.p.base, KOZMOS_VERSION));
+    GhCheckJob* job = new GhCheckJob{hwnd, cur, userTriggered};
+    HANDLE t = CreateThread(nullptr, 0, GhCheckThread, job, 0, nullptr);
+    if (!t) { delete job; return false; }
+    CloseHandle(t);
+    S.ghBusy = true;
+    S.ghBusyText = T(L"GitHub kontrol ediliyor...");
+    RefreshUpdateInfo();
+    return true;
+}
+
+static DWORD WINAPI GhInstallThread(LPVOID param) {
+    GhInstallJob* job = static_cast<GhInstallJob*>(param);
+    GhInstallResult* res = new GhInstallResult();
+    std::wstring tmpDir = job->base + L"\\kozmos\\state";
+    kzpk::MkDirs(tmpDir);
+    std::wstring tmpZip = tmpDir + L"\\KozmosUpdate.zip.tmp";
+    DeleteFileW(tmpZip.c_str());
+    res->dlOk = kzgh::DownloadAndVerify(job->rel, tmpZip, res->dlErr);
+    if (res->dlOk) {
+        res->pkg = kzpk::Install(job->base, tmpZip, job->fullDub, false);
+        DeleteFileW(tmpZip.c_str());
+    }
+    PostMessageW(job->hwnd, WM_KZ_GH_INSTALL_DONE, 0, reinterpret_cast<LPARAM>(res));
+    delete job;
+    return 0;
+}
+
+static bool StartGithubInstall(HWND hwnd) {
+    if (S.ghBusy) return false;
+    if (kzd::GameRunning()) {
+        ShowToast(T(L"Oyun a\x00E7\x0131kken g\x00FCncellenemez"));
+        return false;
+    }
+    if (!S.ghRel.ok || !S.ghRel.updateAvailable || S.ghRel.zipUrl.empty()) {
+        ShowToast(T(L"\x00D6nce g\x00FCncelleme kontrol\x00FC yap\x0131l\x0131yor..."));
+        return StartGithubCheck(hwnd, true);
+    }
+    GhInstallJob* job = new GhInstallJob{hwnd, S.p.base, S.ghRel, HasFullDubArchive()};
+    HANDLE t = CreateThread(nullptr, 0, GhInstallThread, job, 0, nullptr);
+    if (!t) { delete job; return false; }
+    CloseHandle(t);
+    S.ghBusy = true;
+    S.ghBusyText = T(L"GitHub'dan indiriliyor ve kuruluyor...");
+    ShowToast(T(L"Kozmos v") + W(S.ghRel.version) + T(L" GitHub'dan indiriliyor..."));
+    RefreshUpdateInfo();
+    return true;
+}
+
 static void DoAction(HWND hwnd, Action a) {
     switch (a) {
     case A_PICK_GAMEDIR: PickGameDir(hwnd); break;
@@ -1447,6 +1532,8 @@ static void DoAction(HWND hwnd, Action a) {
     case A_OPEN_FOLDER: ShellExecuteW(hwnd, L"open", S.p.base.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
     case A_PKG_INSTALL: PkgInstall(hwnd); break;
     case A_PKG_ROLLBACK: PkgRollback(); break;
+    case A_GH_CHECK: StartGithubCheck(hwnd, true); break;
+    case A_GH_UPDATE: StartGithubInstall(hwnd); break;
     case A_PKG_FOLDER: {
         std::wstring d = S.p.base + L"\\kozmos\\yedek";
         kzpk::MkDirs(d);

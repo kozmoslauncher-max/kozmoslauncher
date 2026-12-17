@@ -2,5 +2,6 @@
 # Verify Windows installer:  certutil -hashfile KozmosSetup.exe SHA256
 # Verify Linux archive:      sha256sum -c SHA256SUMS.txt
 
-b29e7f48a047f64afdf031f1b92d63af0a8411ea7fdf0ff1315a01de2501b865  KozmosSetup.exe
+b1b3310f8b7dcfdee3cc86db446745b8b2f69619b14c657448cee09318c374a7  KozmosSetup.exe
+0919bddd506c27455ba9a517e7efac0b8ad9ced2206e13dadb57268b2316531c  KozmosUpdate.zip
 adb2ad7efc2f5bdc265e90a7c64a5177f24bab6064b5d9682a90a17ab0c220db  kozmos-linux-v1.tar.gz

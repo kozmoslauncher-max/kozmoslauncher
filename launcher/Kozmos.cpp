@@ -1555,6 +1555,52 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         kz::RefreshRuntimes();
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
+    case WM_KZ_GH_CHECK_DONE: {
+        kz::GhCheckResult* res = reinterpret_cast<kz::GhCheckResult*>(lp);
+        kz::S.ghBusy = false;
+        kz::S.ghChecked = true;
+        if (res) {
+            kz::S.ghRel = res->rel;
+            bool userTri = res->userTriggered;
+            delete res;
+            kz::RefreshUpdateInfo();
+            if (kz::S.ghRel.ok && kz::S.ghRel.updateAvailable && !kz::S.ghRel.zipUrl.empty()) {
+                ShowToast(T(L"Yeni Kozmos v") + kz::W(kz::S.ghRel.version) + T(L" haz\x0131r! G\x00DCNCELLEME sekmesinden tek t\x0131kla kur."));
+            } else if (userTri) {
+                if (kz::S.ghRel.ok) ShowToast(T(L"Kozmos g\x00FCncel \x2714"));
+                else ShowToast(T(L"GitHub kontrol edilemedi: ") + kz::W(kz::S.ghRel.error));
+            }
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+    case WM_KZ_GH_INSTALL_DONE: {
+        kz::GhInstallResult* res = reinterpret_cast<kz::GhInstallResult*>(lp);
+        kz::S.ghBusy = false;
+        if (res) {
+            if (!res->dlOk) {
+                ShowToast(T(L"GitHub indirme hatas\x0131: ") + kz::W(res->dlErr));
+            } else if (res->pkg.code == 0) {
+                wchar_t b[160];
+                swprintf(b, 160, T(L"Kozmos v%ls kuruldu \x2714 (%d dosya)"), res->pkg.version.c_str(), res->pkg.written);
+                std::wstring m = b;
+                if (res->pkg.exeReplaced) {
+                    kz::S.pkgRestart = true;
+                    m += T(L"  \x2022  Launcher'\x0131 yeniden ba\x015Flat");
+                }
+                kz::S.ghRel.updateAvailable = false;
+                ShowToast(m);
+            } else {
+                ShowToast(kz::PkgError(res->pkg));
+            }
+            delete res;
+        }
+        kz::RefreshUpdateInfo();
+        kz::RefreshGameInfo();
+        kz::RefreshMods();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
     case WM_KZ_SCAN_DONE: {
         ScanJob* j = reinterpret_cast<ScanJob*>(lp);
         g_scanBusy = false;
@@ -1718,6 +1764,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     UpdateWindow(hwnd);
     // arka planda VODKA surum kontrolu (6 saatte bir internete cikar, yoksa onbellek)
     kz::RunUpdater(hwnd, L"check", 100, T(L"Kontrol ediliyor..."));
+    // arka planda GitHub Releases uzerinden yeni Kozmos surumu kontrolu
+    kz::StartGithubCheck(hwnd, false);
 
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {

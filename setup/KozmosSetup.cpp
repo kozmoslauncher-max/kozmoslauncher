@@ -34,7 +34,7 @@
 #include "KozmosScore.h"  // sistem puani ve onerilen ayarlar (launcher ile ortak)
 #include "KozmosSafe.h"   // 8 GB VRAM / AMD guvenli profil (launcher ile ortak)
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.0.0"
+#define KOZMOS_VERSION L"1.0.1"
 #endif
 #include "kz_fx.h"
 

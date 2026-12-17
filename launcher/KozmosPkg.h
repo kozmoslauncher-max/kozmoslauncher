@@ -146,22 +146,36 @@ inline bool Allowed(const std::string& low) {
     if (EndsWith(low, "bindings.ini") || StartsWith(low, "kozmos\\bindings\\")) return false;
     if (EndsWith(low, "tr_yama.ini") || StartsWith(low, "kozmos\\state\\") || StartsWith(low, "kozmos\\yedek\\")) return false;
     if (EndsWith(low, "kozmos.ini") || EndsWith(low, "updater.ini")) return false;
+    if (StartsWith(low, "mods\\kozmosspotify\\assets\\user\\") || StartsWith(low, "mods\\kozmosspotify\\assets\\custommusic\\")) return false;
     // izinli dosyalar
     static const char* exact[] = {"kozmos.exe", "mods\\kozmosmenu.asi", "mods\\kozmoscoop.asi", "mods\\kozmoskeys.asi",
-                                  "mods\\kozmosdubdemo.asi", "kozmos\\kozmosupdater.exe", "ucuncu-taraf-lisanslar.txt",
-                                  "kozmos-gta6.ico", "mods\\benioku.txt",
+                                  "mods\\kozmosdubdemo.asi", "mods\\kozmosspotify.asi", "kozmos\\kozmosupdater.exe",
+                                  "ucuncu-taraf-lisanslar.txt", "kozmos-gta6.ico", "mods\\benioku.txt",
                                   // Kozmos Cekirdek (Kozmos'un kendi derledigi cekirdek)
                                   "vodka\\vodka.exe", "vodka\\kozmos-cekirdek.txt", "vodka\\version.txt",
                                   "vodka\\license", "vodka\\launch-vodka.ps1"};
     for (auto e : exact) if (low == e) return true;
-    static const char* dirs[] = {"kozmos\\dublaj_demo\\", "kozmos\\hazir-hikayeler\\", "kozmos\\tr\\", "kozmos\\tools\\",
-                                 "kozmos\\licenses\\", "vodka\\tr_yama\\", "vodka\\shader-replace\\", "vodka\\scripts\\",
-                                 "vodka\\licenses\\"};
+    static const char* dirs[] = {"kozmos\\dublaj\\", "kozmos\\dublaj_demo\\", "kozmos\\hazir-hikayeler\\", "kozmos\\tr\\",
+                                 "kozmos\\tools\\", "kozmos\\licenses\\", "vodka\\tr_yama\\", "vodka\\shader-replace\\",
+                                 "vodka\\scripts\\", "vodka\\licenses\\"};
     for (auto d : dirs) if (StartsWith(low, d)) return true;
     if (StartsWith(low, "mods\\kozmosmenu\\")) {
         // menunun kendi yazdigi kullanici dosyalari (settings.ini, kayitli araclar...) korunur
         std::string rest = low.substr(16);
         if (rest.find('\\') == std::string::npos && EndsWith(rest, ".ini")) return false;
+        return true;
+    }
+    if (StartsWith(low, "mods\\kozmosspotify\\")) {
+        std::string rest = low.substr(19);
+        if (rest.find('\\') == std::string::npos && EndsWith(rest, ".ini")) return false;
+        return true;
+    }
+    if (StartsWith(low, "mods\\ekstra\\")) {
+        if (EndsWith(low, ".ini")) return false;
+        return true;
+    }
+    // Gelecek ekstra modlar (yalnizca mods\ altindaki .asi eklentileri; kozmosrpfmods yukarida engelli)
+    if (StartsWith(low, "mods\\") && low.find('\\', 5) == std::string::npos && EndsWith(low, ".asi")) {
         return true;
     }
     return false;
