@@ -1,0 +1,11 @@
+Kozmos Menu kaynagi = Kerosene 0.12.0-alpha (ACDevkit, MIT) + Kozmos yamasi
+==========================================================================
+Derleme: build.bat dosyasina cift tikla (Visual Studio 2022 "C++ ile masaustu gelistirme" gerekir).
+Cikti:   build\Kerosene.asi  ->  CNF-Larp-Community\mods\Kerosene.asi yerine konur.
+
+Kozmos yamasi (kozmos-0.12.0.patch, "KOZMOS" diye isaretli satirlar + src\kozmos.cpp):
+  * Ana menunun en basinda "Diller / Languages": Turkce dahil butun diller.
+  * Mod Shop boyalari Turkce renk adiyla ve renk karesiyle ("Paint 119 #B31B37" yerine "Kiraz Kirmizisi").
+  * Kozmos Ekstra sayfasi: emniyet kemeri, motoru acik birakma, kapi kilidi, gokkusagi boya,
+    rastgele boya, yakindaki aracin boyasini kopyalama.
+Yeni bir Kerosene surumu ciktiginda: yeni kaynaga bu patch uygulanir, derlenir, test edilip onaylanir.

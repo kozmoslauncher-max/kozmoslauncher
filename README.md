@@ -1,0 +1,76 @@
+# KOZMOS — GTA VI PC Türkçe Dublaj, Başlatıcı ve Mod Paketi
+
+> **English Summary:** Kozmos is a free, volunteer, student-led open-source Turkish localization, launcher, installer, mod suite, and Linux compatibility toolkit for the GTA VI PC compatibility port. Currently **109 main story cinematics** are dubbed in Turkish, while open-world ambient NPC lines and bug fixes are actively in progress. **This repository contains ZERO copyrighted game files (`.rpf`, game executables, etc.) or audio assets.** All compiled official releases (`KozmosSetup.exe`, `kozmos-linux-v1.tar.gz`) can be verified against [`SHA256SUMS.txt`](SHA256SUMS.txt). **Discord:** https://discord.gg/xC7tJPDtSa
+
+---
+
+## Proje Hakkında
+
+Kozmos, bir grup öğrenci tarafından tamamen gönüllü olarak geliştirilen ücretsiz ve açık kaynaklı bir Türkçe yerelleştirme, başlatıcı ve mod katmanı projesidir. Çalışma PlayStation sürümü için değil, doğrudan bilgisayar uyumluluk katmanı üzerinden geliştirilmektedir; amaç oyun resmî olarak PC'ye çıktığında da Türkçe dublaj altyapısının temiz ve hazır hâlde olmasıdır.
+
+- **Mevcut Durum:** Ana hikâyedeki **109 sinematik sahne** Türkçe dublajlı olarak oyun içinde çalışmaktadır.
+- **Devam Eden Çalışmalar:** Sokaktaki çevre NPC diyalogları ve mevcut ufak hataların giderilmesi aktif olarak sürmektedir.
+- **Canlı Oynanış Kanıtı (Kamera ile Monitör Kaydı):** https://www.youtube.com/watch?v=N_wPW6cdJAY&t=155s
+- **Discord Sunucumuz (Duyuru, Geri Bildirim & Destek):** https://discord.gg/xC7tJPDtSa
+
+> [!IMPORTANT]
+> **Telif ve Şeffaflık Bildirimi:** Bu depo ve resmî kurulum paketleri **hiçbir şekilde telifli oyun dosyası (`.rpf`, `game_scarlett_master.exe` vb.) içermez ve dağıtmaz.** Yalnızca açık kaynak kodlu başlatıcı, uyumluluk katmanı yamaları, mod araçları ve Türkçe arayüz bileşenlerini barındırır.
+
+---
+
+## Depo Yapısı ve Açık Kaynak Atıfları
+
+| Klasör | Bileşen | Lisans / Köken ve Katkı |
+|---|---|---|
+| `core/` | **Kozmos Çekirdek** (`0.7.6-kozmos3`) | [VODKA v0.7.6](https://github.com/skuza-oss/vodka) (**GPL-3.0-or-later**) çatalı. Kozmos tarafından Türkçe F3/F10 arayüzü, Vice-Noir renk paleti, CRT açılış ekranı, sakin 4 yönlü fare/radyo navigasyonu, canlı `settings.ini` izleme ve CPU ölçüm günlüğü eklenmiştir. Detaylar: [`core/KOZMOS-DEGISIKLIKLER.md`](core/KOZMOS-DEGISIKLIKLER.md). |
+| `mods/KozmosMenu/` | **KozmosMenu** (F10 Oyun İçi Menü) | [Kerosene `0.12.0-alpha`](https://github.com/ACDevkit/Kerosene) (**MIT**) + Kozmos yaması (`kozmos-0.12.0.patch`, `src/kozmos.cpp` ve `data/ui/`): Türkçe menü, boya adları, ekstra araç/oyuncu özellikleri ve yenilenmiş F10 arayüzü. |
+| `launcher/` | **Kozmos Başlatıcı** (`Kozmos.exe`) | Kozmos Ekibi tarafından geliştirilen Türkçe başlatıcı, mod yöneticisi, grafik/tuş profili editörü, kayıt yönetimi ve tanılama aracı. (`miniz` — MIT) |
+| `setup/` | **Kozmos Kurulum Sihirbazı** (`KozmosSetup.exe`) | Kozmos Ekibi tarafından geliştirilen kurulum sihirbazı. (`miniz` — MIT) |
+| `updater/` | **Kozmos Güncelleyici** (`KozmosUpdater.exe`) | Kozmos Ekibi tarafından geliştirilen sürüm güncelleyici. (`miniz` — MIT) |
+| `linux/` | **Linux / CachyOS / Arch Desteği** | `kozmos-kur.sh` ve `kozmos-baslat.sh` betikleri ile Wine/Proton/MangoHud/GameMode kurulum ve başlatma desteği. |
+| `mods/KozmosSpotify/` | **Kozmos Müzik Modu** | Kozmos Ekibi tarafından geliştirilen oyun içi radyo/müzik arayüzü ve ses motoru. |
+| `mods/KozmosKeys/` | **Kozmos Tuş Katmanı** | Kozmos Ekibi tarafından geliştirilen Türkçe tuş/kısayol desteği. |
+| `mods/KozmosCoop/` | **Kozmos Co-op Modu** | Kozmos Ekibi tarafından geliştirilen deneysel eşli oturum eklentisi. |
+| `mods/KozmosRpfMods/` | **Kozmos RPF Mod Yükleyici** | Kozmos Ekibi tarafından geliştirilen bellek/RPF yama köprüsü. (`MinHook` — BSD-2-Clause) |
+
+---
+
+## İkili Paket Doğrulama (Releases)
+
+Hazır kurulum dosyalarını (`KozmosSetup.exe`, `kozmos-linux-v1.tar.gz`) yalnızca bu deponun **Releases** bölümünden indirin ve kullanmadan önce sağlama toplamını [`SHA256SUMS.txt`](SHA256SUMS.txt) ile karşılaştırın:
+
+```powershell
+# Windows (PowerShell)
+Get-FileHash KozmosSetup.exe -Algorithm SHA256
+```
+
+```bash
+# Linux
+sha256sum -c SHA256SUMS.txt
+```
+
+---
+
+## Kaynaktan Derleme
+
+### 1. Kozmos Çekirdek (`core/`)
+- Gereksinimler: `core/rust-toolchain.toml` içindeki Rust sürümü, Visual Studio C++ Masaüstü araçları ve Windows SDK (`dxc.exe`).
+- `core/derle.ps1` veya `core/KozmosCekirdek-Derle.bat` çalıştırılarak `vodka.exe` derlenebilir (`cargo build --release --locked -p larp --target x86_64-pc-windows-msvc`).
+
+### 2. Başlatıcı, Kurulum ve Güncelleyici (`launcher/`, `setup/`, `updater/`)
+- Windows üzerinde **MSVC** (`x64 Native Tools Command Prompt`) ile ilgili klasördeki `build.bat` dosyasını çalıştırın.
+- Alternatif olarak Linux/WSL üzerinde `mingw-w64` ile `build-mingw.sh` betiklerini kullanabilirsiniz (`setup/` detayları için [`setup/BUILD.txt`](setup/BUILD.txt)).
+
+### 3. Oyun İçi Modlar (`mods/`)
+- `mods/KozmosMenu/build.bat` — `KozmosMenu.asi` (`Kerosene.asi`) derlemesi (Visual Studio 2022 C++ araçları).
+- `mods/KozmosSpotify/build.bat` veya `build-mingw.sh` — `KozmosSpotify.asi` derlemesi.
+- `mods/KozmosRpfMods/build.bat` — `KozmosRpfMods.dll` derlemesi.
+
+### 4. Linux Kurulumu (`linux/`)
+- Ayrıntılı adımlar için [`linux/KOZMOS-LINUX-OKU.txt`](linux/KOZMOS-LINUX-OKU.txt) dosyasını inceleyin (`kozmos-kur.sh` ve `kozmos-baslat.sh`).
+
+---
+
+## Lisans
+
+Bu projenin ana çekirdeği **GPL-3.0-or-later** lisanslı [VODKA](https://github.com/skuza-oss/vodka) çatalı üzerine kurulu olduğundan deponun ana lisansı **GNU GPL v3**'tür ([`LICENSE`](LICENSE)). `mods/KozmosMenu/` bileşeni Kerosene (**MIT**), `miniz` (**MIT**) ve `MinHook` (**BSD-2-Clause**) kendi lisans şartlarını korur.

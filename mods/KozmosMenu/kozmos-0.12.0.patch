@@ -1,0 +1,473 @@
+diff --git a/src/core.h b/src/core.h
+index cf2d59f..2ba878b 100644
+--- a/src/core.h
++++ b/src/core.h
+@@ -230,6 +230,7 @@ struct Item {
+     bool quiet = false;                  // Remember Options sets the value back without running fn (quietRestore())
+     const char* newIn = nullptr;         // NEW tag (markNew()): shown while Kerosene is this version, until you've seen it
+     const char* rememberAs = nullptr;    // Remember Options keeps it under this page's name (rememberUnder(): a row moved off it)
++    uint32_t swatch = 0;                 // KOZMOS: a colour square before the label (RGBA; 0: none), for paints
+     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
+ };
+ 
+@@ -259,6 +260,7 @@ struct Menu {
+     Menu& exp();                       // marks the last item experimental (EXP badge)
+     Menu& na();                        // marks the last item unavailable (N/A badge, does nothing)
+     Menu& val(std::function<std::string()> v);  // right-hand text for the last item
++    Menu& swatch(uint32_t rgb);                 // KOZMOS: a colour square (0xRRGGBB) before the last item's label
+     Menu& right(std::function<void()> fn, std::string hint = "Action");  // a second action for the last item, on Right
+     Menu& noWrap();                              // the last item (a list) stops at its first and last option
+     Menu& onEnter(std::function<void()> fn);     // the last item (a list): run fn on select, not on each change
+diff --git a/src/kerosene.h b/src/kerosene.h
+index 89808b1..f57c41e 100644
+--- a/src/kerosene.h
++++ b/src/kerosene.h
+@@ -235,6 +235,15 @@ const PaintItem* nearestPaint(uint32_t slotHash, int r, int g, int b);  // the c
+ // The colour the game gives an item (its paint RGB native, 0xCC9674C536710C5C): false when it has none (not a colour).
+ bool itemColour(uint32_t item, uint8_t* r, uint8_t* g, uint8_t* b);
+ }  // namespace vmods
++// KOZMOS: Kozmos Menu's additions (kozmos.cpp): Languages at the top, Turkish paint names, Kozmos Extra.
++namespace kozmos {
++std::string colourName(int r, int g, int b);  // the nearest Turkish colour name ("Bordo", "Gece Mavisi")
++bool turkish();                               // the menu is in Turkish (tr-TR)
++int buildLanguages();                         // the Diller / Languages page
++int buildExtras();                            // the Kozmos Ekstra page
++void tick(double now);
++void off();                                   // Turn Everything Off
++}  // namespace kozmos
+ // Vehicle Mods (vehcustom.cpp, 0.10.2): live custom paint and nitrous through the game's own mod items.
+ namespace vcustom {
+ int buildMenu(const std::function<void(ui::Menu&)>& afterPaint = {});  // Vehicle Modifications; afterPaint adds rows after Paint
+diff --git a/src/kozmos.cpp b/src/kozmos.cpp
+new file mode 100644
+index 0000000..6041653
+--- /dev/null
++++ b/src/kozmos.cpp
+@@ -0,0 +1,287 @@
++// Kozmos Menu (KeroKozmos GTA VI) - Kozmos'un Kerosene'e ekledikleri.
++//
++// Kozmos Menu, Kerosene'in (ACDevkit ve katkida bulunanlar, MIT) kucuk bir yamayla derlenmis halidir. Bu dosya ve
++// "KOZMOS" diye isaretli satirlar disinda Kerosene'in kodu degismez, boylece yeni Kerosene surumleri kolayca alinir.
++//   Diller          Ana menunun en basinda: Turkce dahil butun diller, kendi adlariyla.
++//   Renk adlari     Mod Shop'taki boyalar "Paint 119 #B31B37" yerine Turkce adiyla ("Kiraz Kirmizisi") ve renk karesiyle.
++//   Kozmos Ekstra   Emniyet kemeri, motoru acik birakma, kapi kilidi, gokkusagi boya, rastgele boya, boya kopyalama.
++#include "kerosene.h"
++
++#include <cmath>
++#include <map>
++
++namespace kozmos {
++namespace {
++
++// ---- Turkce renk adlari ------------------------------------------------------------------------------------------------
++struct Named { const char* name; uint8_t r, g, b; };
++const Named kColours[] = {
++    // kirmizilar ve pembeler
++    {"Kırmızı", 215, 25, 32},        {"Kiraz Kırmızısı", 190, 15, 45},
++    {"Kan Kırmızısı", 135, 8, 10}, {"Bordo", 110, 18, 35},
++    {"Vişne", 128, 10, 42},                          {"Şarap", 88, 18, 38},
++    {"Yakut", 160, 15, 35},                                  {"Ateş Kırmızısı", 238, 45, 20},
++    {"Mercan", 250, 110, 85},                                {"Somon", 245, 140, 115},
++    {"Gül Kurusu", 185, 115, 120},                    {"Pembe", 250, 150, 185},
++    {"Açık Pembe", 255, 195, 210},             {"Toz Pembe", 225, 170, 180},
++    {"Şeker Pembe", 255, 105, 180},                {"Fuşya", 225, 30, 160},
++    {"Neon Pembe", 255, 45, 170},                            {"Ahududu", 195, 30, 90},
++    {"Macenta", 195, 0, 135},
++    // turuncular ve kahveler
++    {"Turuncu", 250, 125, 0},                                {"Açık Turuncu", 255, 170, 75},
++    {"Mandalina", 255, 145, 40},                             {"Kiremit", 185, 80, 45},
++    {"Pas", 145, 60, 25},                                    {"Bakır", 184, 115, 51},
++    {"Bronz", 140, 100, 50},                                 {"Kahverengi", 110, 65, 35},
++    {"Koyu Kahve", 62, 38, 22},                              {"Çikolata", 88, 50, 30},
++    {"Kestane", 120, 52, 32},                                {"Tarçın", 160, 92, 50},
++    {"Karamel", 190, 125, 65},                               {"Bal Rengi", 210, 150, 60},
++    {"Ten Rengi", 225, 182, 148},                            {"Bej", 215, 198, 160},
++    {"Krem", 240, 230, 200},                                 {"Kum", 196, 172, 128},
++    {"Şampanya", 232, 212, 175},                   {"Haki", 145, 138, 92},
++    {"Taba", 168, 108, 60},
++    // sarilar
++    {"Sarı", 250, 215, 0},                            {"Limon Sarısı", 240, 238, 60},
++    {"Hardal", 200, 160, 30},                                {"Altın", 212, 175, 55},
++    {"Açık Sarı", 255, 240, 140},       {"Kehribar", 255, 188, 0},
++    {"Saman", 228, 210, 132},
++    // yesiller
++    {"Yeşil", 30, 155, 60},                           {"Çimen Yeşili", 88, 175, 40},
++    {"Fıstık Yeşili", 150, 200, 80},    {"Limon Yeşili", 178, 228, 40},
++    {"Neon Yeşil", 60, 255, 80},                      {"Nane", 152, 230, 180},
++    {"Zümrüt", 10, 135, 88},                   {"Orman Yeşili", 30, 85, 40},
++    {"Koyu Yeşil", 15, 58, 30},                       {"Asker Yeşili", 75, 84, 45},
++    {"Zeytin Yeşili", 108, 108, 40},                  {"Yosun", 88, 98, 58},
++    {"Çam Yeşili", 20, 74, 60},             {"Adaçayı", 150, 165, 130},
++    {"Su Yeşili", 108, 200, 170},
++    // camgobekleri ve maviler
++    {"Turkuaz", 40, 200, 200},                               {"Camgöbeği", 0, 222, 232},
++    {"Petrol Mavisi", 0, 92, 105},                           {"Koyu Turkuaz", 0, 120, 122},
++    {"Okyanus Mavisi", 0, 108, 150},                         {"Mavi", 30, 90, 220},
++    {"Gök Mavisi", 110, 180, 240},                    {"Açık Mavi", 160, 200, 240},
++    {"Bebek Mavisi", 192, 220, 245},                         {"Buz Mavisi", 212, 235, 245},
++    {"Deniz Mavisi", 20, 110, 190},                          {"Kobalt", 0, 70, 170},
++    {"Saks Mavisi", 40, 80, 170},                            {"Lacivert", 20, 30, 90},
++    {"Gece Mavisi", 15, 20, 55},                             {"Çelik Mavisi", 70, 110, 150},
++    {"Gri Mavi", 100, 125, 150},                             {"Elektrik Mavisi", 40, 120, 255},
++    {"Neon Mavi", 60, 165, 255},                             {"Kraliyet Mavisi", 35, 60, 190},
++    // morlar
++    {"Mor", 120, 40, 170},                                   {"Koyu Mor", 70, 20, 100},
++    {"Patlıcan", 60, 25, 60},                      {"Lavanta", 180, 160, 222},
++    {"Leylak", 200, 160, 210},                               {"Eflatun", 150, 100, 190},
++    {"Meneşe", 130, 60, 200},                      {"Erik", 100, 30, 80},
++    {"Mürdüm", 88, 30, 70},                    {"Neon Mor", 170, 60, 255},
++    // notr renkler
++    {"Siyah", 10, 10, 10},                                   {"Gece Siyahı", 22, 22, 28},
++    {"Antrasit", 50, 52, 56},                                {"Füme", 75, 78, 82},
++    {"Koyu Gri", 92, 92, 92},                                {"Gri", 128, 128, 128},
++    {"Kurşuni", 108, 114, 120},                       {"Gümüş", 175, 178, 182},
++    {"Açık Gri", 200, 200, 200},               {"Platin", 222, 222, 216},
++    {"Kırık Beyaz", 240, 237, 228},            {"İnci Beyazı", 246, 245, 240},
++    {"Beyaz", 253, 253, 253},
++};
++
++// sRGB -> CIELAB (D65): renk yakinligi insan gozune gore olculur
++void lab(int r8, int g8, int b8, float* L, float* A, float* B) {
++    auto lin = [](int c) { const float v = float(c) / 255.f; return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
++    const float r = lin(r8), g = lin(g8), b = lin(b8);
++    float x = (r * 0.4124f + g * 0.3576f + b * 0.1805f) / 0.95047f;
++    float y = (r * 0.2126f + g * 0.7152f + b * 0.0722f);
++    float z = (r * 0.0193f + g * 0.1192f + b * 0.9505f) / 1.08883f;
++    auto f = [](float t) { return t > 0.008856f ? std::cbrt(t) : 7.787f * t + 16.f / 116.f; };
++    x = f(x), y = f(y), z = f(z);
++    *L = 116.f * y - 16.f, *A = 500.f * (x - y), *B = 200.f * (y - z);
++}
++struct LabC { float L, A, B; };
++const std::vector<LabC>& labs() {
++    static std::vector<LabC> v;
++    if (v.empty())
++        for (const Named& n : kColours) { LabC c; lab(n.r, n.g, n.b, &c.L, &c.A, &c.B); v.push_back(c); }
++    return v;
++}
++
++// ---- Kozmos Ekstra ------------------------------------------------------------------------------------------------
++constexpr uint32_t kSlotPrimary = 0xFDB508CBu, kSlotSecondary = 0x96853611u;
++bool g_seatbelt = false, g_engineOn = false, g_rainbow = false;
++int g_rainbowSpeed = 1;  // 0 yavas, 1 normal, 2 hizli
++float g_hue = 0.f;
++double g_nextRainbow = 0, g_nextBelt = 0;
++Vehicle g_lastVeh{};
++double g_leftAt = -1;
++bool g_beltApplied = false;
++
++void hsv(float h, float s, float v, int* r, int* g, int* b) {
++    const float c = v * s, x = c * (1.f - std::fabs(std::fmod(h / 60.f, 2.f) - 1.f)), m = v - c;
++    float R = 0, G = 0, B = 0;
++    if (h < 60) R = c, G = x; else if (h < 120) R = x, G = c; else if (h < 180) G = c, B = x;
++    else if (h < 240) G = x, B = c; else if (h < 300) R = x, B = c; else R = c, B = x;
++    *r = int((R + m) * 255.f), *g = int((G + m) * 255.f), *b = int((B + m) * 255.f);
++}
++
++Vehicle needCar() {
++    const Vehicle v = game::vehicle();
++    if (!game::exists(v)) util::notify("%s", "Önce bir araca bin");
++    return v;
++}
++Vehicle carOrLast() {
++    const Vehicle v = game::vehicle();
++    if (game::exists(v)) return v;
++    return game::exists(g_lastVeh) ? g_lastVeh : Vehicle{};
++}
++
++void paintRandom(bool both) {
++    const Vehicle v = needCar();
++    if (!game::exists(v)) return;
++    const auto& all = vmods::paints();
++    if (all.empty()) { util::notify("%s", "Oyunun boya listesi okunamadı (yalnız 1.0.2.1)"); return; }
++    vshop::beginBatch("Rastgele Boya");
++    for (uint32_t slot : {kSlotPrimary, kSlotSecondary}) {
++        if (slot == kSlotSecondary && !both) break;
++        for (int tries = 0; tries < 64; ++tries) {
++            const vmods::PaintItem& p = all[size_t(rand()) % all.size()];
++            if (p.slot == slot) { vshop::fit(v, slot, p.item, false); break; }
++        }
++    }
++    vshop::endBatch();
++}
++
++void copyNearestPaint() {
++    const Vehicle v = needCar();
++    if (!game::exists(v)) return;
++    const Vector3 me = game::coords(v);
++    Vehicle best{};
++    float bd = 1e9f;
++    for (const Vehicle& o : game::nearbyVehicles(40.f, 24)) {
++        if (o == v || !game::exists(o)) continue;
++        const float d = game::dist(me, game::coords(o));
++        if (d < bd) bd = d, best = o;
++    }
++    if (!game::exists(best)) { util::notify("%s", "Yakında boyası kopyalanacak araç yok (40 m)"); return; }
++    vshop::beginBatch("Boya Kopyala");
++    int n = 0;
++    for (uint32_t slot : {kSlotPrimary, kSlotSecondary}) {
++        const int64_t it = vshop::readSlot(best, slot);
++        if (it > 0) { vshop::fit(v, slot, uint32_t(it), false); ++n; }
++    }
++    vshop::endBatch();
++    if (!n) util::notify("%s", "O aracın boyası okunamadı");
++}
++
++void doorLocks(bool lock) {
++    const Vehicle v = carOrLast();
++    if (!game::exists(v)) { util::notify("%s", "Kilitlenecek araç yok: önce bir araca bin"); return; }
++    VEHICLE::SET_VEHICLE_DOORS_LOCKED(v, lock ? 2 : 1);
++    util::notify("%s", lock ? "Kapılar kilitlendi" : "Kapıların kilidi açıldı");
++}
++
++int g_langM = -1, g_extraM = -1;
++}  // namespace
++
++std::string colourName(int r, int g, int b) {
++    float L, A, B;
++    lab(r, g, b, &L, &A, &B);
++    const auto& v = labs();
++    size_t best = 0;
++    float bd = 1e30f;
++    for (size_t i = 0; i < v.size(); ++i) {
++        const float d = (v[i].L - L) * (v[i].L - L) + (v[i].A - A) * (v[i].A - A) + (v[i].B - B) * (v[i].B - B);
++        if (d < bd) bd = d, best = i;
++    }
++    return kColours[best].name;
++}
++bool turkish() { return i18n::language() == "tr-TR"; }
++
++int buildLanguages() {
++    if (g_langM >= 0) return g_langM;
++    g_langM = ui::create("Diller / Languages");
++    ui::get(g_langM).remember = false;
++    ui::get(g_langM).rebuild = [](ui::Menu& m) {
++        const std::vector<std::string> names = i18n::languages();
++        const std::string active = i18n::language();
++        for (int i = 0; i < int(names.size()); ++i) {
++            const std::string code = i18n::languageCode(i);
++            m.action(names[size_t(i)], code + "  |  Menü dili. Seçilen dil kaydedilir ve oyunu yeniden "
++                     "başlattığında uygulanır (Kozmos'ta Insert ile yeniden yükleme kapalı).  |  "
++                     "Menu language: saved, used from the next game start.", [code] {
++                ui::settings.language = code;
++                settingsm::save();
++                util::notify("Dil kaydedildi: %s. Oyunu yeniden başlatınca uygulanır. / Saved: restart the game.", code.c_str());
++                ui::refresh();
++            }).val([code, active] {
++                if (code == active) return std::string("✔ Aktif / Active");
++                if (code == ui::settings.language) return std::string("Yeniden başlatınca / On restart");
++                return std::string();
++            });
++        }
++    };
++    return g_langM;
++}
++
++int buildExtras() {
++    if (g_extraM >= 0) return g_extraM;
++    g_extraM = ui::create("Kozmos Ekstra");
++    ui::get(g_extraM)
++        .toggle("Emniyet Kemeri", &g_seatbelt, "Motosiklet ya da arabadan düşürmezsin: çarpışmada "
++                "ve düşüşte araçta kalırsın.", [] {
++            if (!g_seatbelt && g_beltApplied) {
++                PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(game::me(), 0);
++                g_beltApplied = false;
++            }
++        })
++        .toggle("Motoru Açık Bırak", &g_engineOn, "Araçtan inince motor çalış"
++                "maya devam eder (GTA V'deki gibi kapıyı açık bırakıp inmek).")
++        .action("Kapıları Kilitle", "Bindiğin ya da son indiğin aracın kapılarını kilitler.",
++                [] { doorLocks(true); })
++        .action("Kapı Kilidini Aç", "Bindiğin ya da son indiğin aracın kilidini açar.",
++                [] { doorLocks(false); })
++        .toggle("Gökkuşağı Boya", &g_rainbow, "Aracın ana rengi renk çarkında "
++                "sürekli döner (oyunun kendi boyalarıyla). Kapatınca son renk kalır; eski boya için "
++                "Modifiye Dükkânı > Orijinale Dön.")
++        .list("Gökkuşağı Hızı", &g_rainbowSpeed,
++              {"Yavaş", "Normal", "Hızlı"}, "Renk ne sıklıkla değişsin.")
++        .action("Rastgele Boya", "Ana ve ikinci renge oyunun ~4.000 boyasından rastgele birer tane.", [] { paintRandom(true); })
++        .action("Yakındaki Aracın Boyasını Kopyala", "40 m içindeki en yakın aracın ana ve ikinci "
++                "rengini kendi aracına alır. Beğendiğin bir rengi sokakta görünce yanına park et.",
++                [] { copyNearestPaint(); })
++        .info("Kozmos Menü", "Kerosene (ACDevkit ve katkıda bulunanlar, MIT lisansı) tabanlıdır. "
++              "Kozmos teması, Türkçe, renk kareleri ve bu sayfa Kozmos eklemesidir.",
++              [] { return std::string(KOZMOS_PATCH_STRING); });
++    return g_extraM;
++}
++
++void tick(double now) {
++    const Ped me = game::me();
++    const Vehicle v = game::vehicle();
++    // Emniyet kemeri: saniyede bir (oyun bazen sifirliyor)
++    if (g_seatbelt && now >= g_nextBelt) {
++        g_nextBelt = now + 1.0;
++        PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(me, 1);
++        g_beltApplied = true;
++    }
++    // Motoru acik birak: indikten sonra 1.5 sn boyunca motoru acik tut
++    if (game::exists(v)) { g_lastVeh = v; g_leftAt = -1; }
++    else if (game::exists(g_lastVeh)) {
++        if (g_leftAt < 0) g_leftAt = now;
++        if (g_engineOn && now - g_leftAt < 1.5) VEHICLE::SET_VEHICLE_ENGINE_ON(g_lastVeh, TRUE, TRUE, FALSE);
++    }
++    // Gokkusagi boya
++    if (g_rainbow && game::exists(v) && game::driverSeat() && now >= g_nextRainbow) {
++        static const double kEvery[] = {1.2, 0.7, 0.4};
++        g_nextRainbow = now + kEvery[std::max(0, std::min(2, g_rainbowSpeed))];
++        g_hue = std::fmod(g_hue + 24.f, 360.f);
++        int r, g, b;
++        hsv(g_hue, 0.9f, 0.95f, &r, &g, &b);
++        if (const vmods::PaintItem* p = vmods::nearestPaint(kSlotPrimary, r, g, b)) {
++            if (vshop::readSlot(v, kSlotPrimary) != int64_t(p->item)) vshop::fit(v, kSlotPrimary, p->item, false);
++        } else {
++            g_rainbow = false;
++            util::notify("%s", "Gökkuşağı Boya: oyunun boya listesi okunamadı");
++        }
++    }
++}
++
++void off() {
++    if (g_beltApplied) { PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(game::me(), 0); g_beltApplied = false; }
++    g_seatbelt = g_engineOn = g_rainbow = false;
++}
++
++}  // namespace kozmos
+diff --git a/src/main.cpp b/src/main.cpp
+index f5c38fb..201d847 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -120,7 +120,11 @@ void buildMenus() {
+                 "For OBS: while the menu is closed, Kerosene draws nothing (no marker, freecam bar or notifications). Hotkey: "
+                 "Settings > Hotkeys.")
+         .noSave();  // always starts off, so a fresh game never hides the menu's notifications
++    const int languagesM = kozmos::buildLanguages(), kozmosM = kozmos::buildExtras();  // KOZMOS
+     ui::get(home).rebuild = [=](ui::Menu& m) {
++        m.link("Diller / Languages", languagesM, "T\xC3\xBCrk\xC3\xA7" "e, English, Deutsch, Fran\xC3\xA7" "ais, Espa\xC3\xB1ol, "
++               "Portugu\xC3\xAAs, \xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9, \xE7\xAE\x80\xE4\xBD\x93\xE4\xB8\xAD\xE6\x96\x87: "
++               "men\xC3\xBC dili / the menu's language.");  // KOZMOS
+         m.link("Player", playerM, "God mode, health and abilities, the wanted level and heat, movement (noclip, run speed, super "
+                "jump), your clothes, becoming anyone, animations, first person, cash, Jason and Lucia.")
+             .link("Weapons", weaponsM, "Every weapon by name, loadouts, infinite ammo, explosive rounds and gun modes.")
+@@ -139,7 +143,9 @@ void buildMenus() {
+                   "to vehicles. By Kyuhl (pull request #106).")
+             .link("Sandbox", sandboxM, "Tornado, Black Hole, Vehicle Gun, Super Punch, Ground Slam, Telekinesis, Car & Ped "
+                   "Rain, Meteor Shower, Earthquake and more: 24 toys for the world around you. By Gamen0ut (pull request #174).")
+-            .link("Mission", mission, "Force a mission fail.");
++            .link("Mission", mission, "Force a mission fail.")
++            .link("Kozmos Ekstra", kozmosM, "Emniyet kemeri, motoru a\xC3\xA7\xC4\xB1k b\xC4\xB1rakma, kap\xC4\xB1 kilidi, "
++                  "g\xC3\xB6kku\xC5\x9F" "a\xC4\x9F\xC4\xB1 boya, rastgele boya, yak\xC4\xB1ndaki arac\xC4\xB1n boyas\xC4\xB1n\xC4\xB1 kopyalama.");  // KOZMOS
+         if (addons::known() > 0)
+             m.link("Addons", addonsM, "Pages added by other plugins that use Kerosene's addon API.");
+         m.link("Settings", settingsM, "Appearance, language, hotkeys (keyboard and controller), "
+@@ -258,6 +264,7 @@ void uiMain() {
+             PERF("lab::tick", lab::tick(now));
+             PERF("bodyshape::tick", bodyshape::tick(now));
+             PERF("addons::tick", addons::tick(now, dt));
++            PERF("kozmos::tick", kozmos::tick(now));  // KOZMOS
+             PERF("npc::drawHud", npc::drawHud());
+             PERF("freecam::drawHud", freecam::drawHud());
+             PERF("noclip::drawHud", noclip::drawHud());
+diff --git a/src/settings.cpp b/src/settings.cpp
+index 2076c7e..1f811a6 100644
+--- a/src/settings.cpp
++++ b/src/settings.cpp
+@@ -496,6 +496,7 @@ int buildMenu() {
+         .toggle("Experimental Options", &s.experimental,
+                 "EXP options are built on natives whose GTA VI arguments aren't confirmed in game yet. Off: they're locked.", persist)
+         .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, visuals, NPC, freecam, noclip, Spooner Mode, the Sandbox's toys.", [] {
++            kozmos::off();  // KOZMOS
+             freecam::ghost(false);
+             freecam::setActive(false);
+             noclip::off();
+diff --git a/src/ui.cpp b/src/ui.cpp
+index fab3de7..b0e2bcb 100644
+--- a/src/ui.cpp
++++ b/src/ui.cpp
+@@ -429,6 +429,7 @@ Menu& Menu::info(std::string l, std::string d, std::function<std::string()> v) {
+ Menu& Menu::exp() { if (!items.empty()) items.back().badge = Badge::Exp; return *this; }
+ Menu& Menu::na() { if (!items.empty()) items.back().badge = Badge::NA; return *this; }
+ Menu& Menu::val(std::function<std::string()> v) { if (!items.empty()) items.back().value = std::move(v); return *this; }
++Menu& Menu::swatch(uint32_t rgb) { if (!items.empty()) items.back().swatch = (rgb << 8) | 0xFFu; return *this; }  // KOZMOS
+ Menu& Menu::noWrap() { if (!items.empty()) items.back().wrap = false; return *this; }
+ Menu& Menu::onEnter(std::function<void()> fn) { if (!items.empty()) items.back().enter = std::move(fn); return *this; }
+ Menu& Menu::noSave() { if (!items.empty()) items.back().remember = false; return *this; }
+@@ -2508,6 +2509,12 @@ void drawMenu() {
+             if (!sel && (idx & 1) && g_look.stripes) rect(x, rowY, w, th::RowH, th::RowStripe);
+             float lx = x + th::PadX + (sel ? PX(4) : 0.f);
+             float end = drawValue(it, right, rowY, cy, sel);
++            if (it.swatch) {  // KOZMOS: the paint's own colour, a square before its name
++                const float sh = th::RowH * 0.58f, sw = sh * (g_winH / g_winW), sy = cy - sh * 0.5f;
++                rect(lx - PX(1), sy - PY(1), sw + PX(2), sh + PY(2), sel ? 0xFFFFFFE6u : 0x000000C8u);
++                rect(lx, sy, sw, sh, it.swatch);
++                lx += sw + PX(9);
++            }
+             uint32_t col = it.badge == Badge::NA ? th::TextMuted : sel ? th::TextSel : th::Text;
+             if (it.type == Type::Info && !sel) col = th::TextDim;
+             // NEW tags: a pill after the name (the row, or the new page it opens), else a dot (something new further in).
+diff --git a/src/vehshop.cpp b/src/vehshop.cpp
+index 583f99e..2b9e52f 100644
+--- a/src/vehshop.cpp
++++ b/src/vehshop.cpp
+@@ -328,6 +328,8 @@ bool named(uint32_t item) {
+ std::string label(uint32_t slot, uint32_t item, int* unnamed) {
+     if (!item) return i18n::tr("None");
+     const int32_t c = colourOf(item);
++    // KOZMOS: in Turkish a paint is its colour's Turkish name (the row shows the colour itself as a square), not "Paint 119 #B31B37"
++    if (c >= 0 && kozmos::turkish()) return kozmos::colourName((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
+     const std::string hex = c >= 0 ? util::fmt(" #%06X", unsigned(c)) : std::string();
+     if (named(item)) return partName(item) + hex;
+     if (c >= 0) return colourWords((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF) + hex;
+@@ -447,17 +449,26 @@ bool g_bulletproof = false;
+ std::string countText(size_t n) { return n ? util::fmt("%zu", n) : std::string(); }
+ 
+ int g_unnamedOnPage = 0;  // the unnamed parts numbered on the page being built
++std::map<std::string, int> g_namesOnPage;  // KOZMOS: colour names on the page being built ("Bordo", "Bordo 2", ...)
+ void partRow(ui::Menu& m, uint32_t slot, uint32_t item, bool anyPart, const char* desc) {
+-    m.action(label(slot, item, &g_unnamedOnPage), desc, [slot, item, anyPart] {
++    std::string name = label(slot, item, &g_unnamedOnPage);
++    const int32_t c = item ? colourOf(item) : -1;
++    if (c >= 0) {  // KOZMOS: the same name twice on a page gets a number
++        const int n = ++g_namesOnPage[name];
++        if (n > 1) name += util::fmt(" %d", n);
++    }
++    m.action(name, desc, [slot, item, anyPart] {
+          const Vehicle v = needCar();
+          if (v.valid()) fit(v, slot, item, anyPart);
+      })
+         .val([slot, item] { return current(slot) == int64_t(item) ? i18n::tr("Fitted") : std::string(); });
++    if (c >= 0) m.swatch(uint32_t(c));  // KOZMOS
+ }
+ 
+ void buildSlot(ui::Menu& m) {
+     load();
+     g_unnamedOnPage = 0;
++    g_namesOnPage.clear();  // KOZMOS
+     const Car& c = car(false);
+     m.title = slotName(g_slot);
+     if (!game::exists(c.v)) { m.info("Get in a vehicle", "The parts listed are the ones the vehicle you're in accepts."); return; }
+@@ -523,6 +534,7 @@ void buildSlot(ui::Menu& m) {
+ 
+ void buildMoreParts(ui::Menu& m) {
+     g_unnamedOnPage = 0;
++    g_namesOnPage.clear();  // KOZMOS
+     const Car& c = car(false);
+     m.title = slotName(g_slot);
+     if (!game::exists(c.v)) { m.info("Get in a vehicle", ""); return; }
+@@ -534,6 +546,7 @@ void buildMoreParts(ui::Menu& m) {
+ 
+ void buildEveryPart(ui::Menu& m) {
+     g_unnamedOnPage = 0;
++    g_namesOnPage.clear();  // KOZMOS
+     const Car& c = car(false);
+     m.title = slotName(g_slot);
+     m.action("Search...", "Type part of a name (\"carbon\", \"stage\", \"drift\").", [] {
+diff --git a/src/version.h b/src/version.h
+index 3eb5338..f17400e 100644
+--- a/src/version.h
++++ b/src/version.h
+@@ -14,3 +14,6 @@
+ // The one game build every address-free native id in this plugin was checked against.
+ #define KEROSENE_GAME_BUILD     1794606036u      // Xbox Series 1.0.2.1 (game_scarlett_master.exe PE timestamp)
+ #define KEROSENE_GAME_BUILD_STR "Xbox Series 1.0.2.1"
++
++// KOZMOS: Kozmos Menu patch on top of this Kerosene (src/kozmos.cpp and the lines marked KOZMOS)
++#define KOZMOS_PATCH_STRING "Kozmos yamas\xC4\xB1 1"

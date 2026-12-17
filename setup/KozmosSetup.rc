@@ -1,0 +1,5 @@
+1 ICON "kozmos-gta6.ico"
+100 RCDATA "payload.zip"
+200 RCDATA "art_hero.jpg"
+201 RCDATA "art_rail.jpg"
+202 RCDATA "art_emblem.png"

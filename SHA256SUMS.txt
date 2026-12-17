@@ -1,0 +1,6 @@
+# Official Kozmos GitHub Releases SHA-256 Checksums
+# Verify Windows installer:  certutil -hashfile KozmosSetup.exe SHA256
+# Verify Linux archive:      sha256sum -c SHA256SUMS.txt
+
+b29e7f48a047f64afdf031f1b92d63af0a8411ea7fdf0ff1315a01de2501b865  KozmosSetup.exe
+adb2ad7efc2f5bdc265e90a7c64a5177f24bab6064b5d9682a90a17ab0c220db  kozmos-linux-v1.tar.gz

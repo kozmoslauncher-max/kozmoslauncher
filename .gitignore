@@ -1,0 +1,34 @@
+# Derleme ciktilari ve ikili dosyalar
+*.exe
+*.dll
+*.asi
+*.obj
+*.res
+*.pdb
+*.exp
+*.lib
+*.o
+*.a
+*.pyc
+
+# Arsivler ve kurulum paketleri
+*.zip
+*.tar
+*.tar.gz
+
+# Derleme ve onbellek klasorleri
+target/
+build/
+obj/
+__pycache__/
+
+# Oyun ve medya dosyalari
+*.rpf
+*.mp3
+*.wav
+*.ogg
+
+# Gizli anahtarlar ve yerel kayitlar
+.env
+*.log
+GITHUB-YUKLEME-REHBERI.txt

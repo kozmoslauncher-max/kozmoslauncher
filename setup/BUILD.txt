@@ -1,0 +1,13 @@
+KozmosSetup derleme
+===================
+Windows (MSVC): build.bat (payload.zip ve miniz.c ayni klasorde olmali)
+
+mingw (Linux/WSL):
+  1) payload\ klasorunu zip'le:  cd payload && zip -r -9 -X ../payload.zip .
+     payload: Kozmos.exe, kozmos\KozmosUpdater.exe, mods\KozmosMenu.asi, mods\KozmosMenu\..., tr\..., vodka\launch-vodka.ps1
+     (oyun dosyasi YOK: .rpf / game_scarlett_master.exe asla pakete girmez)
+  2) x86_64-w64-mingw32-gcc -O2 -c miniz.c -o miniz.o
+  3) x86_64-w64-mingw32-windres KozmosSetup.rc -O coff -o KozmosSetup.res.o
+  4) x86_64-w64-mingw32-g++ -std=c++17 -O2 -municode -mwindows -static -s -DUNICODE -D_UNICODE KozmosSetup.cpp miniz.o KozmosSetup.res.o
+       -lgdiplus -lole32 -lshell32 -lshlwapi -luuid -ldxgi -lcomctl32 -lgdi32 -luser32 -lcomdlg32 -ladvapi32 -lwinmm -o KozmosSetup.exe
+Ceviriler: setup_tr.py duzenle -> python3 gen_inc.py setup_tr.py setup_lang_table.inc KozmosSetup

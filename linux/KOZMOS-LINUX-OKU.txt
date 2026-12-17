@@ -1,0 +1,54 @@
+KOZMOS GTA VI - LINUX PAKETI (CachyOS / Arch / SteamOS / Ubuntu)
+==================================================================
+
+Bu paket, Windows uzerindeki en guncel VODKA v0.7.6 surumunu baz alan
+Kozmos Cekirdek 0.7.6-kozmos3 uzerine kurulu, Linux (`umu-launcher` +
+`GE-Proton` + `vkd3d-proton`) icin optimize edilmis tek paket dagitimdir.
+
+NOT: Linux destegi deneyseldir. Altyapi: VODKA v0.7.6 (GPL-3.0) catali
+Kozmos Cekirdek; Turkce arayuz, altyazi, mod ve kontrol sistemleri
+Kozmos ekibi tarafindan gelistirilmistir.
+
+1. GEREKSINIMLER (CachyOS / Arch)
+---------------------------------
+Terminali acip gerekli paketleri kurun:
+  sudo pacman -S --needed cabextract curl vulkan-tools umu-launcher
+
+(Eger `umu-launcher` resmi depoda yoksa AUR uzerinden: `paru -S umu-launcher`)
+Proton olarak Steam'den **Proton Experimental** veya ProtonUp-Qt ile
+**GE-Proton 11-16+** kurulu olmalidir.
+
+2. KURULUM (NTFS DEGIL, LINUX DISKINE CIKARIN!)
+-----------------------------------------------
+`kozmos-linux-v1.tar.gz` dosyasini `/home/...` altinda bir klasore cikarin:
+  mkdir -p ~/KozmosGTA6 && tar -xzf kozmos-linux-v1.tar.gz -C ~/KozmosGTA6 --strip-components=1
+  cd ~/KozmosGTA6
+  ./kozmos-kur.sh
+
+Kurulum sihirbazi:
+- CPU/AVX2, GPU, RAM ve Swap durumunu denetler.
+- 16 GB RAM varsa CachyOS (Btrfs) icin 24 GB `/swapfile` olusturmayi teklif eder
+  (16 GB RAM tek basina oyun + shader derlemede yetersiz kalip cokebilir).
+- Donanimina gore `dengeli-8gb` (i5-9400 + RX 6600 8 GB + 16 GB RAM icin
+  Series S + 1600x900 + FSR + 4 isci + bellek korumasi) profilini secer.
+- Microsoft `d3dcompiler_47.dll` dosyasini ve ilk shader hazirligini kurar.
+
+3. BASLATMA & OYUN ICI TUSLAR
+-----------------------------
+Baslatmak icin:
+  ./kozmos-baslat.sh
+
+Ek hizli komutlar:
+  ./kozmos-baslat.sh --res 1280x720   # 720p akicilik testi
+  ./kozmos-baslat.sh --fg-on          # FSR 2x Frame Generation ac
+  ./kozmos-baslat.sh --no-mods        # Modsuz saf cekirdek testi
+  ./kozmos-baslat.sh --setup          # Kurulum sihirbazini yeniden ac
+
+Oyun Ici Kisa Yollar:
+  F4   : Kozmos Menu (Turkce)
+  F10  : Kozmos Ayarlar / Kontroller
+  F12  : Cekirdek Ayarlari (Grafik / FSR / Series S-X)
+  Home : Kozmos Muzik
+  F2   : Kozmos Coop
+
+Sorun veya cokme durumunda `~/.cache/vodka/last-run.log` dosyasini paylasin.
