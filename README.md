@@ -1,6 +1,6 @@
 # KOZMOS — GTA VI PC Türkçe Dublaj, Başlatıcı ve Mod Paketi
 
-> **English Summary:** Kozmos is a free, volunteer, student-led open-source Turkish localization, launcher, installer, mod suite, and Linux compatibility toolkit for the GTA VI PC compatibility port. Currently **109 main story cinematics** are dubbed in Turkish, while open-world ambient NPC lines and bug fixes are actively in progress. **This repository contains ZERO copyrighted game files (`.rpf`, game executables, etc.) or audio assets.** All compiled official releases (`KozmosSetup.exe`, `kozmos-linux-v1.tar.gz`) can be verified against [`SHA256SUMS.txt`](SHA256SUMS.txt). **Discord:** https://discord.gg/xC7tJPDtSa
+> **English Summary:** Kozmos is a free, volunteer, student-led open-source Turkish localization, launcher, installer, mod suite, and Linux compatibility toolkit for the GTA VI PC compatibility port. In development (as shown in the live monitor video), **109 main story cinematics** are already dubbed in Turkish while ambient NPC lines and bug fixes are in progress. The current public release (`KozmosSetup.exe` / `v0.7.6-kozmos3`) includes the **Prologue Turkish Dubbing Demo** (first 7 intro/prologue cinematics), full Turkish UI/subtitles, Kozmos Launcher, Kozmos Çekirdek, and all mods; the full 109-scene dubbing pack will be released for free after bug fixes finish. **This repository contains ZERO copyrighted game files (`.rpf`, game executables, etc.).** All official releases can be verified against [`SHA256SUMS.txt`](SHA256SUMS.txt). **Discord:** https://discord.gg/xC7tJPDtSa
 
 ---
 
@@ -8,10 +8,15 @@
 
 Kozmos, bir grup öğrenci tarafından tamamen gönüllü olarak geliştirilen ücretsiz ve açık kaynaklı bir Türkçe yerelleştirme, başlatıcı ve mod katmanı projesidir. Çalışma PlayStation sürümü için değil, doğrudan bilgisayar uyumluluk katmanı üzerinden geliştirilmektedir; amaç oyun resmî olarak PC'ye çıktığında da Türkçe dublaj altyapısının temiz ve hazır hâlde olmasıdır.
 
-- **Mevcut Durum:** Ana hikâyedeki **109 sinematik sahne** Türkçe dublajlı olarak oyun içinde çalışmaktadır.
-- **Devam Eden Çalışmalar:** Sokaktaki çevre NPC diyalogları ve mevcut ufak hataların giderilmesi aktif olarak sürmektedir.
+- **Geliştirme Durumu (Tam Sürüm):** Ana hikâyedeki **109 sinematik sahne** Türkçe dublajlı olarak tamamlanmıştır (canlı monitör videosunda görebilirsiniz); sokaktaki çevre NPC diyalogları ve mevcut ufak hataların giderilmesi aktif olarak sürmektedir.
+- **Bu Sürümde Neler Var (`v0.7.6-kozmos3`):** Halka açık ilk `KozmosSetup.exe` paketinde **Prolog Türkçe Dublaj Demosu (ilk 7 açılış/prolog sinematik sahnesi)**, tam Türkçe arayüz ve altyazılar, Kozmos Launcher, Kozmos Çekirdek (`0.7.6-kozmos3`) ve tüm modlar yer alır. Videodaki 109 sahnelik tam dublaj paketi, kalan hatalar temizlendikten sonra güncellemeyle ücretsiz eklenecektir.
 - **Canlı Oynanış Kanıtı (Kamera ile Monitör Kaydı):** https://www.youtube.com/watch?v=N_wPW6cdJAY&t=155s
 - **Discord Sunucumuz (Duyuru, Geri Bildirim & Destek):** https://discord.gg/xC7tJPDtSa
+
+### Hızlı Kurulum (Windows)
+1. [Releases (`v0.7.6-kozmos3`)](https://github.com/kozmoslauncher-max/kozmoslauncher/releases/tag/v0.7.6-kozmos3) sayfasından `KozmosSetup.exe` dosyasını indirin (Linux için `kozmos-linux-v1.tar.gz`).
+2. `KozmosSetup.exe`'yi çalıştırıp mevcut oyun klasörünüzü seçin; sihirbaz **Kozmos Launcher, Türkçe arayüz/altyazı, modlar ve Prolog Türkçe Dublaj Demosu**nu otomatik kurar.
+3. Kurulum tamamlandıktan sonra **Kozmos Launcher** üzerinden oyunu başlatabilirsiniz (`F10`: Kozmos Menü, `F3`: Grafik/Çekirdek Ayarları).
 
 > [!IMPORTANT]
 > **Telif ve Şeffaflık Bildirimi:** Bu depo ve resmî kurulum paketleri **hiçbir şekilde telifli oyun dosyası (`.rpf`, `game_scarlett_master.exe` vb.) içermez ve dağıtmaz.** Yalnızca açık kaynak kodlu başlatıcı, uyumluluk katmanı yamaları, mod araçları ve Türkçe arayüz bileşenlerini barındırır.
