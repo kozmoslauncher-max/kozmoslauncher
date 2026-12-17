@@ -74,7 +74,8 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                 bool hv = g_hoverId == HIT_BTN_SETTINGS;
                 SolidBrush tb(hv ? Color(255, 255, 255, 255) : Color(215, 255, 255, 255));
                 ui::Track(g, t, navF, x0, navMid - navH / 2, tb, navTr);
-                if (kz::S.updAvailable) g.FillEllipse(&pinkBr, nx + 4.0f * s, navMid - navH / 2 - 4.0f * s, 8.5f * s, 8.5f * s);
+                bool hasGhUpd = kz::S.ghRel.ok && kz::S.ghRel.updateAvailable && !kz::S.ghRel.zipUrl.empty();
+                if (kz::S.updAvailable || hasGhUpd || kz::S.pkgRestart) g.FillEllipse(&pinkBr, nx + 4.0f * s, navMid - navH / 2 - 4.0f * s, 8.5f * s, 8.5f * s);
                 if (hv) underline(x0, tw);
                 g_hitZones.push_back({HIT_BTN_SETTINGS, RectF(x0 - 10.0f * s, navMid - 22.0f * s, tw + 20.0f * s, 44.0f * s)});
                 nx = x0 - 38.0f * s;
@@ -109,10 +110,57 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                 g_hitZones.push_back({HIT_BTN_SUPPORT, RectF(x0 - 10.0f * s, navMid - 22.0f * s, tw + 20.0f * s, 44.0f * s)});
                 supL = x0;
             }
-            {   // DISCORD kose dugmesi
+            {   // DISCORD kose dugmesi + yaninda canli surum/guncelleme rozeti
                 REAL dw = 124.0f * s, dh = 32.0f * s;
                 REAL dx = supL - 26.0f * s - dw;
                 ui::DiscordBtn(g, HIT_BTN_DISCORD, dx, navMid - dh * 0.5f, dw, dh, L"DISCORD", s);
+
+                bool hasGhUpd = kz::S.ghRel.ok && kz::S.ghRel.updateAvailable && !kz::S.ghRel.zipUrl.empty();
+                std::wstring uLbl;
+                Color dotCol(255, 76, 224, 152);
+                if (kz::S.pkgRestart) {
+                    uLbl = T(L"G\x00DCNCELLEND\x0130  \x2022  YEN\x0130" L"DEN BA\x015ELAT");
+                    dotCol = ui::kCyan;
+                } else if (kz::S.ghBusy) {
+                    uLbl = T(L"G\x00DCNCELLEME KONTROL...");
+                    dotCol = ui::kCyan;
+                } else if (hasGhUpd) {
+                    uLbl = T(L"YEN\x0130 S\x00DCR\x00DCM v") + kz::W(kz::S.ghRel.version) + T(L"  \x2022  G\x00DCNCELLE");
+                    dotCol = ui::kPink;
+                } else {
+                    std::wstring curV = kzpk::InstalledVersion(g_baseDir, KOZMOS_VERSION);
+                    uLbl = L"v" + curV + (kz::S.ghRel.ok ? T(L"  \x2022  G\x00DCNCEL") : T(L"  \x2022  G\x00DCNCELLEME"));
+                }
+                Font uF(&hf, 8.8f * s, FontStyleRegular, UnitPoint);
+                REAL uTr = 1.2f * s, uTw = ui::TrackW(g, uLbl, uF, uTr);
+                REAL uh = 32.0f * s, uw = uTw + 40.0f * s;
+                REAL ux = dx - 16.0f * s - uw;
+                float uhv = g_animUi.GetHover(HIT_BTN_UPDATE);
+                bool uprs = (g_pressedId == HIT_BTN_UPDATE);
+                REAL uy = (navMid - uh * 0.5f) + (uprs ? 1.5f * s : (-1.5f * uhv * s));
+                REAL urad = uh * 0.5f;
+
+                if (hasGhUpd || kz::S.pkgRestart) {
+                    Color g0 = hasGhUpd ? Color(static_cast<BYTE>(60 + 50 * uhv), 255, 42, 146) : Color(static_cast<BYTE>(55 + 45 * uhv), 0, 245, 212);
+                    SolidBrush glb(g0);
+                    ui::FillRound(g, ux - 3.0f * s, uy - 2.0f * s, uw + 6.0f * s, uh + 4.0f * s, urad + 2.0f * s, glb);
+                }
+                SolidBrush uBg(Color(static_cast<BYTE>((hasGhUpd || kz::S.pkgRestart) ? 232 : (175 + 45 * uhv)), 18, 12, 34));
+                ui::FillRound(g, ux, uy, uw, uh, urad, uBg);
+                if (hasGhUpd) {
+                    LinearGradientBrush rBr(PointF(ux, uy), PointF(ux + uw, uy + uh), ui::kPink, ui::kCyan);
+                    Pen rPen(&rBr, (1.5f + 0.5f * uhv) * s);
+                    ui::StrokeRound(g, ux, uy, uw, uh, urad, rPen);
+                } else {
+                    Pen rPen(kz::S.pkgRestart ? Color(235, 0, 245, 212) : Color(static_cast<BYTE>(70 + 115 * uhv), 255, 255, 255), (1.1f + 0.4f * uhv) * s);
+                    ui::StrokeRound(g, ux, uy, uw, uh, urad, rPen);
+                }
+                REAL dsz = 8.0f * s;
+                SolidBrush dBr(dotCol);
+                g.FillEllipse(&dBr, ux + 13.0f * s, uy + (uh - dsz) * 0.5f, dsz, dsz);
+                SolidBrush uTb(Color(255, 255, 255, 255));
+                ui::Track(g, uLbl, uF, ux + 27.0f * s, uy + (uh - uF.GetHeight(&g)) * 0.5f, uTb, uTr);
+                g_hitZones.push_back({HIT_BTN_UPDATE, RectF(ux, navMid - uh * 0.5f, uw, uh)});
             }
 
             // ---------------- sol: secili hikaye

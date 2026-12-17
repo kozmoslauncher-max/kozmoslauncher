@@ -68,6 +68,7 @@ enum HitId {
     HIT_CAR_NEXT = 26,
     HIT_NEW_FRESH = 27,  // yeni hikaye: sifirdan
     HIT_NEW_100 = 28,    // yeni hikaye: %100 tamamlanmis kayitla
+    HIT_BTN_UPDATE = 29, // ust cubuk: surum ve tek tikla guncelleme rozeti
     HIT_IMP_ROW_BASE = 7000,
     HIT_LANG_BASE = 5000,  // dil listesi satirlari (kartlardan once ele alinir)
     HIT_BTN_MODAL_OK = 20,
@@ -1298,6 +1299,18 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g_hoverId = HIT_NONE;
             SetTimer(hwnd, 3, 500, nullptr);
             InvalidateRect(hwnd, nullptr, FALSE);
+        } else if (act == HIT_BTN_UPDATE) {
+            if (kz::S.pkgRestart) {
+                std::wstring exe = g_baseDir + L"\\Kozmos.exe";
+                if ((INT_PTR)ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr, g_baseDir.c_str(), SW_SHOWNORMAL) > 32) DestroyWindow(hwnd);
+            } else {
+                kz::Load(g_baseDir);
+                kz::S.tab = kz::T_GUNCEL;
+                g_uiState = UI_SETTINGS;
+                g_hoverId = HIT_NONE;
+                SetTimer(hwnd, 3, 500, nullptr);
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
         } else if (act == HIT_CAR_PREV || act == HIT_CAR_NEXT) {
             int total = static_cast<int>(g_profiles.size());
             g_scrollOffset += (act == HIT_CAR_NEXT ? g_cardsVis : -g_cardsVis);
