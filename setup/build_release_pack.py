@@ -2,9 +2,12 @@
 
 import argparse
 import hashlib
+import io
+import lzma
 import os
 import re
 import shutil
+import tarfile
 import tempfile
 import zipfile
 from pathlib import Path
@@ -92,6 +95,32 @@ def is_allowed_update_path(rel_slash: str) -> bool:
     return False
 
 
+def collect_sync_files(setup_dir: Path) -> dict[str, bytes]:
+    sync: dict[str, bytes] = {}
+    root = setup_dir.parent
+    live = Path(os.environ.get("LOCALAPPDATA", "")) / "CNF-Larp-Community"
+    polis_dir = root / "KozmosPolis"
+
+    candidates = [
+        ("vodka/launch-vodka.ps1", live / "vodka" / "launch-vodka.ps1"),
+        ("mods/Florinida FR.dll", polis_dir / "out" / "Florinida FR.dll"),
+        ("mods/Florinida FR.ini", polis_dir / "Florinida FR.ini"),
+        ("mods/Florinida FR-station.ini", polis_dir / "Florinida FR-station.ini"),
+    ]
+    for rel, path in candidates:
+        if path.exists():
+            sync[rel] = path.read_bytes()
+
+    if live.exists():
+        for folder in ("mods/KozmosSpotify/assets", "mods/KozmosMenu/xmas"):
+            d = live / folder
+            if d.is_dir():
+                for p in d.glob("*.png"):
+                    rel = f"{folder}/{p.name}"
+                    sync[rel] = p.read_bytes()
+    return sync
+
+
 def update_payload_zip(payload_zip: Path, launcher_exe: Path) -> None:
     if not payload_zip.exists():
         raise FileNotFoundError(f"Missing payload.zip: {payload_zip}")
@@ -99,28 +128,75 @@ def update_payload_zip(payload_zip: Path, launcher_exe: Path) -> None:
         raise FileNotFoundError(f"Missing Kozmos.exe: {launcher_exe}")
 
     launcher_bytes = launcher_exe.read_bytes()
+    sync_map = collect_sync_files(payload_zip.parent)
+    sync_lower = {k.lower(): (k, v) for k, v in sync_map.items()}
+
     fd, tmp_name = tempfile.mkstemp(prefix="payload_", suffix=".zip", dir=str(payload_zip.parent))
     os.close(fd)
     tmp_path = Path(tmp_name)
     try:
         with zipfile.ZipFile(payload_zip, "r") as zin, zipfile.ZipFile(
-            tmp_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6
+            tmp_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
         ) as zout:
-            wrote_launcher = False
+            seen_lower: set[str] = set()
             for item in zin.infolist():
                 if item.is_dir():
                     continue
-                if item.filename == "Kozmos.exe":
+                rel = item.filename.replace("\\", "/")
+                low = rel.lower()
+                if low.endswith((".pdb", ".bak", ".tmp", ".obj", ".exp", ".lib")):
+                    continue
+                if low in seen_lower:
+                    continue
+                seen_lower.add(low)
+                if low == "kozmos.exe":
                     zout.writestr("Kozmos.exe", launcher_bytes)
-                    wrote_launcher = True
+                elif low in sync_lower:
+                    canon_rel, data = sync_lower[low]
+                    zout.writestr(canon_rel, data)
                 else:
-                    zout.writestr(item, zin.read(item.filename))
-            if not wrote_launcher:
+                    zout.writestr(rel, zin.read(item.filename))
+            if "kozmos.exe" not in seen_lower:
                 zout.writestr("Kozmos.exe", launcher_bytes)
+            for low, (canon_rel, data) in sync_lower.items():
+                if low not in seen_lower:
+                    zout.writestr(canon_rel, data)
         shutil.move(str(tmp_path), str(payload_zip))
     finally:
         if tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
+
+
+def build_payload_tar_xz(payload_zip: Path, out_xz: Path) -> int:
+    items: list[tuple[str, bytes]] = []
+    with zipfile.ZipFile(payload_zip, "r") as zin:
+        for item in zin.infolist():
+            if item.is_dir():
+                continue
+            rel = item.filename.replace("\\", "/")
+            if rel.lower().endswith((".pdb", ".bak", ".tmp", ".obj", ".exp", ".lib")):
+                continue
+            items.append((rel, zin.read(item.filename)))
+    # Group files by extension so Solid LZMA2 + BCJ_X86 exploits cross-binary redundancy
+    items.sort(key=lambda x: (os.path.splitext(x[0])[1].lower(), x[0].lower()))
+
+    fd, tmp_name = tempfile.mkstemp(prefix="payload_", suffix=".tar.xz", dir=str(out_xz.parent))
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        filters = [{"id": lzma.FILTER_X86}, {"id": lzma.FILTER_LZMA2, "preset": 7}]
+        with lzma.open(tmp_path, "wb", format=lzma.FORMAT_XZ, filters=filters) as xz:
+            with tarfile.open(fileobj=xz, mode="w") as tf:
+                for rel, data in items:
+                    ti = tarfile.TarInfo(rel)
+                    ti.size = len(data)
+                    ti.mode = 0o644
+                    tf.addfile(ti, io.BytesIO(data))
+        shutil.move(str(tmp_path), str(out_xz))
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+    return len(items)
 
 
 def build_update_zip(payload_zip: Path, out_zip: Path, version: str, extra_dir: Path | None) -> int:
@@ -147,6 +223,14 @@ def build_update_zip(payload_zip: Path, out_zip: Path, version: str, extra_dir: 
             if not is_allowed_update_path(rel):
                 continue
             entries[rel] = zin.read(item.filename)
+    polis_root = payload_zip.parent.parent / "KozmosPolis"
+    polis_out = polis_root / "out" / "Florinida FR.dll"
+    if polis_out.exists():
+        entries["kozmos/tools/polis/Florinida FR.dll"] = polis_out.read_bytes()
+    if (polis_root / "Florinida FR.ini").exists():
+        entries["kozmos/tools/polis/Florinida FR.ini"] = (polis_root / "Florinida FR.ini").read_bytes()
+    if (polis_root / "Florinida FR-station.ini").exists():
+        entries["kozmos/tools/polis/Florinida FR-station.ini"] = (polis_root / "Florinida FR-station.ini").read_bytes()
 
     if extra_dir and extra_dir.exists():
         for root, _, files in os.walk(extra_dir):
@@ -172,7 +256,7 @@ def build_update_zip(payload_zip: Path, out_zip: Path, version: str, extra_dir: 
     os.close(fd)
     tmp_path = Path(tmp_name)
     try:
-        with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zout:
+        with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zout:
             for rel in sorted(entries.keys()):
                 zout.writestr(rel, entries[rel])
             zout.writestr("kozmos-paket.ini", manifest_bytes)
@@ -204,8 +288,11 @@ def main() -> None:
     extra_dir = Path(args.extra) if args.extra else None
 
     update_payload_zip(payload_zip, launcher_exe)
+    out_xz = payload_zip.with_name("payload.tar.xz")
+    xz_count = build_payload_tar_xz(payload_zip, out_xz)
     count = build_update_zip(payload_zip, out_zip, args.version, extra_dir)
     print(f"OK payload.zip updated with {launcher_exe.name} ({launcher_exe.stat().st_size} bytes)")
+    print(f"OK {out_xz.name} -> {xz_count} files, {out_xz.stat().st_size} bytes ({out_xz.stat().st_size/1048576:.2f} MB)")
     print(f"OK {out_zip.name} v{args.version} -> {count} files, {out_zip.stat().st_size} bytes")
 
 

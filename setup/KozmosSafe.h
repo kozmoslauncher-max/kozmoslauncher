@@ -16,40 +16,73 @@
 namespace kzsf {
 
 struct Safe {
+    int tierClass = 1;   // 0 = Giris/Dusuk, 1 = Orta, 2 = Yuksek
     bool lowVram = false;
+    bool lowRam = false;
+    bool lowThreads = false;
+    bool allowNeural = false;
     bool amd = false;
     const char* stream = "default";
     const char* console = "series-x";
     bool texDown = false;
     bool rtLow = false;
     const char* prepare = "full";
+    int hostRamFloorMB = 0;
+    int dstorageZlibCapMB = 0;
+    int inWorldWorkers = 0;
+    int deferLists = -1;
+    bool amdGlassSkip = false;
+    bool amdAliasShare = false;
+    bool amdRdnaExcl = false;
+    bool amdSafeStart = false;
 };
 
 inline Safe Profile(const kzsc::Hw& h) {
     Safe s;
     unsigned long long v = h.vramMB;
     s.amd = (h.vendor == 0x1002);
-    s.lowVram = (v > 0 && v < 9000);
+    s.lowVram = (v > 0 && v <= 8600);
+    s.lowRam = (h.ramMB > 0 && h.ramMB <= 17000);
+    s.lowThreads = (h.threads > 0 && h.threads <= 12);
+    s.tierClass = h.bottleneckClass;
+
     if (v > 0 && v < 6500) {
         s.stream = "3000";
-    } else if (v > 0 && v < 9000) {
+    } else if (v > 0 && v <= 8600) {
         s.stream = "3800";
-    } else if ((v > 0 && v <= 10800) || (h.ramMB > 0 && h.ramMB <= 18000)) {
+    } else if ((v > 0 && v <= 10800) || s.lowRam) {
         s.stream = "4500";
     } else if (v > 0 && v <= 12800) {
         s.stream = "5500";
     }
-    if (s.lowVram) {
-        s.texDown = true;
+    if (s.lowVram || s.tierClass == 0) {
+        s.texDown = (v > 0 && v <= 8600);
         s.rtLow = true;
+        s.console = "series-s";
     }
-    if (v > 0 && v < 6500) s.console = "series-s";
+    if (s.tierClass == 0 || s.lowRam) {
+        s.hostRamFloorMB = 768;
+        s.dstorageZlibCapMB = 4096;
+        s.inWorldWorkers = 2;
+        s.prepare = "balanced";
+    }
+    if (s.lowThreads) {
+        s.deferLists = 0;
+        if (s.inWorldWorkers == 0) s.inWorldWorkers = 2;
+    }
     if (s.amd) {
         s.rtLow = true;
         if (v < 11500) s.texDown = true;
         s.prepare = "balanced";
+        s.amdGlassSkip = true;
+        s.amdAliasShare = (v > 0 && v <= 12800);
+        s.amdRdnaExcl = true;
+        s.amdSafeStart = true;
+        s.allowNeural = false;
+    } else if (h.vendor == 0x10DE && h.rtxGen >= 20) {
+        s.allowNeural = (!s.lowRam && v > 10800);
     }
-    if (h.ramMB > 0 && h.ramMB <= 18000) s.prepare = "balanced";
+    if (s.lowRam) s.prepare = "balanced";
     return s;
 }
 

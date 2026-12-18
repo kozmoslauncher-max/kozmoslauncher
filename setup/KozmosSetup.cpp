@@ -35,7 +35,7 @@
 #include "KozmosSafe.h"   // 8 GB VRAM / AMD guvenli profil (launcher ile ortak)
 #include "KozmosClean.h"  // kayitlara dokunmadan cakisim / eski shader temizligi
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.0.3"
+#define KOZMOS_VERSION L"1.0.4"
 #endif
 #include "kz_fx.h"
 
@@ -265,18 +265,18 @@ static void ApplyTier(int t) {
     g_rows[R_FPS].sel = IndexOf(R_FPS, std::to_string(g_rec.fps));
     (void)t;
     std::string fgTarget = (Val(R_VENDOR) == "intel") ? "off"
-                         : (Val(R_VENDOR) == "amd")   ? ((fm == 1 || g_hw.vramMB >= 11500) ? "2x" : "off")
+                         : (Val(R_VENDOR) == "amd")   ? "off"
                          : (IsNvidiaRtx() ? g_rec.fg : "off");
     int fgi = IndexOf(R_FG, fgTarget);
-    if (fgi < 0 || !g_rows[R_FG].opts[fgi].enabled) fgi = IndexOf(R_FG, Val(R_VENDOR) == "amd" ? "2x" : "off");
+    if (fgi < 0 || !g_rows[R_FG].opts[fgi].enabled) fgi = IndexOf(R_FG, "off");
     g_rows[R_FG].sel = fgi >= 0 ? fgi : 0;
-    g_rows[R_CONSOLE].sel = IndexOf(R_CONSOLE, g_hw.vramMB >= 11500 ? "series-x" : "series-s");
+    g_rows[R_CONSOLE].sel = IndexOf(R_CONSOLE, (g_scHw.bottleneckClass == 0 || g_hw.vramMB < 11500) ? "series-s" : "series-x");
 }
 static void RefreshVendorDeps() {
     bool rtx = IsNvidiaRtx();
     bool amd = (Val(R_VENDOR) == "amd");
     for (auto& o : g_rows[R_FG].opts) o.enabled = rtx || o.value == "off" || (amd && o.value == "2x");
-    if (!g_rows[R_FG].opts[g_rows[R_FG].sel].enabled) g_rows[R_FG].sel = IndexOf(R_FG, amd ? "2x" : "off");
+    if (!g_rows[R_FG].opts[g_rows[R_FG].sel].enabled) g_rows[R_FG].sel = IndexOf(R_FG, "off");
     g_rows[R_NVPROF].visible = (Val(R_VENDOR) == "nvidia");
 }
 static int RecommendTier() { return g_rec.tier; }
@@ -597,14 +597,74 @@ static std::string InstalledMenuVersion(int* outPatch = nullptr) {
 }
 static bool g_menuExtracted = false;
 
+static void DeleteDirTree(const std::wstring& d) {
+    WIN32_FIND_DATAW fd{};
+    HANDLE h = FindFirstFileW((d + L"\\*").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+            std::wstring p = d + L"\\" + fd.cFileName;
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) DeleteDirTree(p);
+            else { SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_NORMAL); DeleteFileW(p.c_str()); }
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    RemoveDirectoryW(d.c_str());
+}
+
+static bool ApplyExtractedFile(const std::string& rawRel, const std::wstring& srcPath, bool menuOk, bool& wipedShaders, std::wstring& err) {
+    if (rawRel.find("..") != std::string::npos || rawRel.find(':') != std::string::npos) return true;
+    std::string dest = rawRel;
+    if (rawRel.compare(0, 3, "tr/") == 0) dest = "vodka/" + rawRel.substr(3);
+    if (!wipedShaders && dest.compare(0, 21, "vodka/shader-replace/") == 0) {
+        kzcln::WipeStaleShaders(g_installDir);
+        wipedShaders = true;
+    }
+    std::wstring out = g_installDir + L"\\" + W(dest);
+    for (auto& c : out) if (c == L'/') c = L'\\';
+    bool menuFile = dest == "mods/KozmosMenu.asi" || dest == "mods/ViceHook.dll" || dest.compare(0, 16, "mods/KozmosMenu/") == 0;
+    if (menuFile && !menuOk) return true;
+    if (menuFile) g_menuExtracted = true;
+    if (dest == "mods/KozmosDubDemo.asi" && Exists(L"D:\\KozmosDublaj\\rpf\\pack\\story000\\story000.rpf")) return true;
+    bool userFile = (dest == "vodka/bindings.ini" || dest.find("kozmos/bindings/") == 0 ||
+                     dest == "mods/ViceHook.ini" || dest == "mods/KozmosMenu/banner.png" ||
+                     dest == "mods/KozmosCoop.ini" ||
+                     dest == "mods/Florinida FR.ini" ||
+                     dest == "mods/KozmosSpotify/config.ini" ||
+                     dest.find("mods/KozmosSpotify/user/") == 0 ||
+                     dest.find("mods/KozmosSpotify/cache/") == 0 ||
+                     dest.find("mods/KozmosSpotify/CustomMusic/") == 0);
+    if (userFile && Exists(out)) return true;
+    if ((dest == "mods/KozmosCoop.asi" || dest == "mods/KozmosSpotify.asi") && !Exists(out) && Exists(out + L".off")) out += L".off";
+    if (dest == "mods/Florinida FR.dll" && !Exists(out) && Exists(out + L".off")) out += L".off";
+    MkDirs(Parent(out));
+    if (!MoveFileExW(srcPath.c_str(), out.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)) {
+        err = std::wstring(T(L"Yaz\x0131lamad\x0131: ")) + out + T(L" (oyun ya da launcher a\x00E7\x0131k olabilir)");
+        return false;
+    }
+    return true;
+}
+
+static bool WalkExtractedDir(const std::wstring& root, const std::string& relPrefix, bool menuOk, bool& wipedShaders, std::wstring& err) {
+    WIN32_FIND_DATAW fd{};
+    HANDLE h = FindFirstFileW((root + L"\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return true;
+    bool ok = true;
+    do {
+        if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+        std::wstring p = root + L"\\" + fd.cFileName;
+        std::string r = relPrefix.empty() ? U8(fd.cFileName) : (relPrefix + "/" + U8(fd.cFileName));
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (!WalkExtractedDir(p, r, menuOk, wipedShaders, err)) { ok = false; break; }
+        } else {
+            if (!ApplyExtractedFile(r, p, menuOk, wipedShaders, err)) { ok = false; break; }
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return ok;
+}
+
 static bool ExtractPayload(std::wstring& err) {
-    HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(100), RT_RCDATA);
-    if (!r) { err = T(L"Kurulum paketi bulunamad\x0131 (bozuk setup?)"); return false; }
-    HGLOBAL g = LoadResource(nullptr, r);
-    const void* data = LockResource(g);
-    DWORD size = SizeofResource(nullptr, r);
-    mz_zip_archive za{};
-    if (!mz_zip_reader_init_mem(&za, data, size, 0)) { err = T(L"Kurulum paketi a\x00E7\x0131lamad\x0131"); return false; }
     // Kozmos Menu: daha yeni surum kuruluysa atla; ayni surumde kozmos_patch yukseldiyse guncelle
     int instPatch = 0;
     std::string instMenu = InstalledMenuVersion(&instPatch);
@@ -622,6 +682,49 @@ static bool ExtractPayload(std::wstring& err) {
         DeleteFileW((g_installDir + L"\\kozmos\\state\\kerosene-installed.ini").c_str());
         DeleteFileW((g_installDir + L"\\kozmos\\tr\\kerosene-tr-ek.ini").c_str());
     }
+
+    // 1) Birincil format: katmanli Solid BCJ_X86 + LZMA2 (.tar.xz, RCDATA 101)
+    if (HRSRC rxz = FindResourceW(nullptr, MAKEINTRESOURCEW(101), RT_RCDATA)) {
+        HGLOBAL g = LoadResource(nullptr, rxz);
+        const void* data = LockResource(g);
+        DWORD size = SizeofResource(nullptr, rxz);
+        if (!data || !size) { err = T(L"Kurulum paketi bo\x015F"); return false; }
+        wchar_t tmpBase[MAX_PATH] = {};
+        GetTempPathW(MAX_PATH, tmpBase);
+        std::wstring stageRoot = std::wstring(tmpBase) + L"KozmosSetupStage_" + std::to_wstring(GetCurrentProcessId());
+        std::wstring xzPath = stageRoot + L"\\payload.tar.xz";
+        std::wstring stageDir = stageRoot + L"\\stage";
+        DeleteDirTree(stageRoot);
+        MkDirs(stageDir);
+        if (!WriteBytes(xzPath, data, size)) {
+            DeleteDirTree(stageRoot);
+            err = T(L"Ge\x00E7ici kurulum dosyas\x0131 yaz\x0131lamad\x0131");
+            return false;
+        }
+        wchar_t sysDir[MAX_PATH] = {};
+        GetSystemDirectoryW(sysDir, MAX_PATH);
+        std::wstring tarExe = std::wstring(sysDir) + L"\\tar.exe";
+        std::wstring cmd = L"\"" + tarExe + L"\" -xJf \"" + xzPath + L"\" -C \"" + stageDir + L"\"";
+        DWORD code = RunHidden(cmd, stageRoot, 10 * 60 * 1000);
+        if (code != 0) {
+            DeleteDirTree(stageRoot);
+            err = T(L"Kurulum ar\x015Fivi a\x00E7\x0131lamad\x0131 (kod ") + std::to_wstring(code) + L")";
+            return false;
+        }
+        bool wipedShaders = false;
+        bool ok = WalkExtractedDir(stageDir, "", menuOk, wipedShaders, err);
+        DeleteDirTree(stageRoot);
+        return ok;
+    }
+
+    // 2) Yedek format: DEFLATE payload.zip (RCDATA 100)
+    HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(100), RT_RCDATA);
+    if (!r) { err = T(L"Kurulum paketi bulunamad\x0131 (bozuk setup?)"); return false; }
+    HGLOBAL g = LoadResource(nullptr, r);
+    const void* data = LockResource(g);
+    DWORD size = SizeofResource(nullptr, r);
+    mz_zip_archive za{};
+    if (!mz_zip_reader_init_mem(&za, data, size, 0)) { err = T(L"Kurulum paketi a\x00E7\x0131lamad\x0131"); return false; }
     bool ok = true;
     bool wipedShaders = false;
     mz_uint n = mz_zip_reader_get_num_files(&za);
@@ -631,23 +734,17 @@ static bool ExtractPayload(std::wstring& err) {
         std::string name = fs.m_filename;
         if (name.find("..") != std::string::npos || name.find(':') != std::string::npos) continue;
         std::string dest = name;
-        // tr/ -> vodka/ (altyazi ac/kapa ayari tr_yama.ini ile kontrol edilir)
-        if (name.compare(0, 3, "tr/") == 0) {
-            dest = "vodka/" + name.substr(3);
-        }
+        if (name.compare(0, 3, "tr/") == 0) dest = "vodka/" + name.substr(3);
         if (!wipedShaders && dest.compare(0, 21, "vodka/shader-replace/") == 0) {
             kzcln::WipeStaleShaders(g_installDir);
             wipedShaders = true;
         }
         std::wstring out = g_installDir + L"\\" + W(dest);
         for (auto& c : out) if (c == L'/') c = L'\\';
-        // Kozmos Menu dosyalari (KozmosMenu + ViceHook): daha yeni surum kuruluysa atla
         bool menuFile = dest == "mods/KozmosMenu.asi" || dest == "mods/ViceHook.dll" || dest.compare(0, 16, "mods/KozmosMenu/") == 0;
         if (menuFile && !menuOk) continue;
         if (menuFile) g_menuExtracted = true;
-        // Ana tam dublaj arsivi varsa Prolog Demo bildirim eklentisini kurma
         if (dest == "mods/KozmosDubDemo.asi" && Exists(L"D:\\KozmosDublaj\\rpf\\pack\\story000\\story000.rpf")) continue;
-        // kullanicinin degistirmis olabilecegi dosyalar: varsa ezme
         bool userFile = (dest == "vodka/bindings.ini" || dest.find("kozmos/bindings/") == 0 ||
                          dest == "mods/ViceHook.ini" || dest == "mods/KozmosMenu/banner.png" ||
                          dest == "mods/KozmosCoop.ini" ||
@@ -657,7 +754,6 @@ static bool ExtractPayload(std::wstring& err) {
                          dest.find("mods/KozmosSpotify/cache/") == 0 ||
                          dest.find("mods/KozmosSpotify/CustomMusic/") == 0);
         if (userFile && Exists(out)) continue;
-        // Kullanici Co-op, Spotify veya Polis modunu launcher'dan kapattiysa (.off varsa) kapali halini guncelle
         if ((dest == "mods/KozmosCoop.asi" || dest == "mods/KozmosSpotify.asi") && !Exists(out) && Exists(out + L".off")) out += L".off";
         if (dest == "mods/Florinida FR.dll" && !Exists(out) && Exists(out + L".off")) out += L".off";
         size_t sz = 0;
@@ -737,10 +833,11 @@ static void WriteConfigs() {
             "; Kozmos launcher ayarlari (Kozmos.exe -> AYARLAR yazar, launch-vodka.ps1 okur)\r\n"
             "[genel]\r\ndil=" + langCode + "\r\ndiscord_url=" + std::string(kDefaultDiscordUrl) + "\r\nayar_tusu=f12\r\n\r\n"
             "[ses]\r\naltyazi=auto\r\ndublaj=auto\r\ndublaj_mod=" + dubModVal + "\r\nui_ses=1\r\n\r\n"
-            "[grafik]\r\nkalite=" + std::string(tierName[t]) + "\r\ncozunurluk=" + Val(R_RES) + "\r\nekran=borderless\r\n"
+            "[grafik]\r\nbasit_profil=otomatik\r\nkalite=" + std::string(tierName[t]) + "\r\ncozunurluk=" + Val(R_RES) + "\r\nekran=borderless\r\n"
             "alan_derinligi=" + fx + "\r\nisi_pusu=" + fx + "\r\nvinyet=0\r\n"
             "\r\n[baslat]\r\nkonsol=" + Val(R_CONSOLE) + "\r\nintro=1\r\n"
             "\r\n[kontrol]\r\ntus_profili=kozmos-ozel\r\n"
+            "\r\n[amd]\r\namd_guvenli_baslangic=1\r\namd_glass_prepass=0\r\namd_alias_share=auto\r\namd_kills_go_on=rdna-exclusions\r\n"
             "\r\n[motor]\r\n; shader hazirligi: full (oyun icinde derleme takilmasi olmaz), balanced, fast\r\n"
             "shader_hazirlik=" + std::string(safe.prepare) + "\r\n\r\n"
             "[performans]\r\nperformans_profili = varsayilan\r\nkozmos_olcum = 0\r\n");
@@ -826,7 +923,9 @@ static void WriteConfigs() {
         "[picture]\r\ndisplay_mode = borderless\r\nframe_rate = " + Val(R_FPS) + "\r\n"
         "upscaler = " + up + "\r\nupscaler_mode = " + upMode[t] + "\r\nupscaler_sharpening = 0.1\r\nupscaler_sharpener = rcas\r\n"
         "frame_generation = " + fg + "\r\nframe_generator = " + fgen + "\r\n"
-        + std::string(nv ? "reflex = boost\r\n" : "") + "frame_warp = off\r\nrain_fix = on\r\ntexture_detail = " + tex + "\r\nmotion_blur = off\r\n"
+        + std::string(nv ? "reflex = boost\r\n" : "")
+        + std::string((safe.amd || !safe.allowNeural) ? "neural_rendering = off\r\n" : "")
+        + "frame_warp = off\r\nrain_fix = on\r\ntexture_detail = " + tex + "\r\nmotion_blur = off\r\n"
         "\r\n[untested]\r\n";
     for (int i = 0; i < 21; ++i) {
         const char* qv = q2[t][i];

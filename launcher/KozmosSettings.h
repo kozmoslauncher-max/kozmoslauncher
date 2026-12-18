@@ -27,7 +27,7 @@
 #define WM_KZ_GH_PROGRESS (WM_APP + 45)
 
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.0.3"
+#define KOZMOS_VERSION L"1.0.4"
 #endif
 
 namespace kz {
@@ -157,7 +157,8 @@ static const wchar_t* kTabNames[T__COUNT] = {
     L"S\x0130STEM", L"GRAF\x0130K", L"EKRAN", L"KONTROLLER", L"CO-OP", L"OYUN & MODLAR", L"G\x00DCNCELLEME", L"DESTEK"};
 
 enum RowId {
-    R_PRESET, R_FPS, R_UPSCALER, R_UPMODE, R_FG, R_FGEN, R_TEXDETAIL, R_DOF, R_HEAT, R_VIG,
+    R_SIMPLE_MODE, R_PRESET, R_FPS, R_UPSCALER, R_UPMODE, R_FG, R_FGEN, R_TEXDETAIL, R_DOF, R_HEAT, R_VIG,
+    R_AMD_SAFE, R_AMD_GLASS, R_AMD_ALIAS, R_AMD_RDNA,
     R_NR, R_NRSCALE, R_RR, R_FWARP, R_HDR, R_NVRT,
     R_RES, R_DISPLAY, R_CONSOLE, R_STREAM, R_INTRO,
     R_KEYS,
@@ -806,22 +807,36 @@ static void EnsureHw() {
 
 static void Build() {
     EnsureHw();
-    bool canMultiFg = (S.hw.vendor == 0x10DE && S.hw.rtxGen >= 20);
+    bool isAmd = (S.hw.vendor == 0x1002);
+    bool isNvRtx = (S.hw.vendor == 0x10DE && S.hw.rtxGen >= 20);
+    kzsf::Safe sf = kzsf::Profile(S.hw);
     S.rows.clear();
+
+    S.rows.push_back(MkChoice(R_SIMPLE_MODE, T_GRAFIK, T(L"Profil Modu"),
+        T(L"Ak\x0131c\x0131l\x0131k, Otomatik (en zay\x0131f bile\x015Fene g\x00F6re) veya Kalite se\x00E7; altta geli\x015Fmi\x015F ayarlar"),
+        {{T(L"Ak\x0131c\x0131l\x0131k"), "akicilik"}, {T(L"Otomatik (Donan\x0131ma \x00D6zel)"), "otomatik"}, {T(L"Kalite"), "kalite"}}));
     S.rows.push_back(MkChoice(R_PRESET, T_GRAFIK, T(L"Kalite Paketi"), T(L"G\x00F6lge, \x0131\x015F\x0131k, yans\x0131ma, mesafe ayarlar\x0131n\x0131 toplu se\x00E7" L"er"),
         {{T(L"D\x00FC\x015F\x00FCk"), "dusuk"}, {T(L"Orta"), "orta"}, {T(L"Y\x00FCksek"), "yuksek"}, {L"Ultra", "ultra"}, {T(L"\x00D6zel"), "ozel"}}));
     S.rows.push_back(MkChoice(R_FPS, T_GRAFIK, T(L"FPS S\x0131n\x0131r\x0131"), T(L"Oyunun hedef kare h\x0131z\x0131 (30 / 40 / 60)"),
         {{L"30", "30"}, {L"40", "40"}, {L"60", "60"}}));
-    S.rows.push_back(MkChoice(R_UPSCALER, T_GRAFIK, T(L"\x00D6l\x00E7" L"ekleyici"), L"NVIDIA: DLSS | AMD / Intel: XeSS veya FSR",
-        {{L"DLSS", "dlss"}, {L"XeSS", "xess"}, {L"FSR", "fsr"}, {T(L"Oyunun Kendi"), "default"}}));
-    S.rows.push_back(MkChoice(R_UPMODE, T_GRAFIK, T(L"DLSS / XeSS / FSR Kalitesi"), T(L"D\x00FC\x015F\x00FCk = daha fazla FPS"),
+    S.rows.push_back(MkChoice(R_UPSCALER, T_GRAFIK, T(L"\x00D6l\x00E7" L"ekleyici"),
+        isAmd ? L"AMD Radeon: XeSS (onerilen) veya FSR" : L"NVIDIA: DLSS | AMD / Intel: XeSS veya FSR",
+        isAmd
+            ? std::vector<Opt>{{L"XeSS", "xess"}, {L"FSR", "fsr"}, {T(L"Oyunun Kendi"), "default"}}
+            : std::vector<Opt>{{L"DLSS", "dlss"}, {L"XeSS", "xess"}, {L"FSR", "fsr"}, {T(L"Oyunun Kendi"), "default"}}));
+    S.rows.push_back(MkChoice(R_UPMODE, T_GRAFIK, isAmd ? T(L"XeSS / FSR Kalitesi") : T(L"DLSS / XeSS / FSR Kalitesi"),
+        T(L"D\x00FC\x015F\x00FCk = daha fazla FPS"),
         {{T(L"Yerel (DLAA)"), "native"}, {T(L"Kalite"), "quality"}, {T(L"Dengeli"), "balanced"}, {T(L"Performans"), "performance"}, {L"Ultra Perf.", "ultra performance"}}));
-    S.rows.push_back(MkChoice(R_FG, T_GRAFIK, T(L"Kare Olu\x015Fturma"), T(L"AMD'de 2X XeFG (12GB+); 8GB AMD'de kapalı önerilir"),
-        canMultiFg
+    S.rows.push_back(MkChoice(R_FG, T_GRAFIK, T(L"Kare Olu\x015Fturma"),
+        isAmd ? T(L"AMD'de ilk a\x00E7\x0131l\x0131\x015Ftan sonra 2X XeFG (MFG-Unlocker devre d\x0131\x015F\x0131)")
+              : T(L"RTX 20/30/40 i\x00E7in yerle\x015Fik Streamline / MFG k\x00F6pr\x00FCs\x00FC"),
+        isNvRtx
             ? std::vector<Opt>{{T(L"Kapal\x0131"), "off"}, {L"2X", "2x"}, {L"3X", "3x"}, {L"4X", "4x"}}
             : std::vector<Opt>{{T(L"Kapal\x0131"), "off"}, {L"2X", "2x"}}));
-    S.rows.push_back(MkChoice(R_FGEN, T_GRAFIK, T(L"Kare \x00DCretici"), T(L"AMD için XeSS (XeFG) daha akıcıdır; değiştirince yeniden başlat"),
-        canMultiFg
+    S.rows.push_back(MkChoice(R_FGEN, T_GRAFIK, T(L"Kare \x00DCretici"),
+        isAmd ? T(L"AMD için XeSS (XeFG) MFG-Unlocker'ı atlayarak daha akıcı çalışır")
+              : T(L"AMD için XeSS (XeFG) daha akıcıdır; değiştirince yeniden başlat"),
+        isNvRtx
             ? std::vector<Opt>{{T(L"Otomatik"), "default"}, {L"DLSS", "dlss"}, {L"XeSS (XeFG)", "xess"}, {L"FSR", "fsr"}}
             : std::vector<Opt>{{T(L"Otomatik"), "default"}, {L"XeSS (XeFG)", "xess"}, {L"FSR", "fsr"}}));
     S.rows.push_back(MkChoice(R_TEXDETAIL, T_GRAFIK, T(L"Doku Detay\x0131"), T(L"VRAM dolarsa bir seviye d\x00FC\x015F\x00FCr"),
@@ -829,10 +844,27 @@ static void Build() {
     S.rows.push_back(MkChoice(R_DOF, T_GRAFIK, T(L"Alan Derinli\x011Fi"), T(L"Bulan\x0131k arka plan efekti"), {{T(L"Kapal\x0131"), "0"}, {T(L"A\x00E7\x0131k"), "1"}}));
     S.rows.push_back(MkChoice(R_HEAT, T_GRAFIK, T(L"Is\x0131 Puslanmas\x0131"), T(L"S\x0131" L"cak hava dalgalanmas\x0131"), {{T(L"Kapal\x0131"), "0"}, {T(L"A\x00E7\x0131k"), "1"}}));
     S.rows.push_back(MkChoice(R_VIG, T_GRAFIK, T(L"Vinyet"), T(L"Ekran kenar\x0131 karartmas\x0131"), {{T(L"Kapal\x0131"), "0"}, {T(L"A\x00E7\x0131k"), "1"}}));
-    if (canMultiFg) {  // NVIDIA RTX ekstralar\x0131
-        const std::vector<Opt> onOff = {{T(L"Kapal\x0131"), "off"}, {T(L"A\x00E7\x0131k"), "on"}};
+    if (isAmd) {
+        S.rows.push_back(MkChoice(R_AMD_SAFE, T_GRAFIK, T(L"AMD G\x00FCvenli Ba\x015Flang\x0131\x00E7"),
+            T(L"\x0130lk a\x00E7\x0131l\x0131\x015Fta FSR/FG korumal\x0131 ba\x015Flar (\x00E7\x00F6kme ve eksik dokuyu \x00F6nler)"),
+            {{T(L"A\x00E7\x0131k (\u00D6nerilen)"), "1"}, {T(L"Kapal\x0131"), "0"}}));
+        S.rows.push_back(MkChoice(R_AMD_GLASS, T_GRAFIK, T(L"AMD Cam Shader Korumas\x0131"),
+            T(L"Ara\x00E7 cam\x0131 prepass s\x00FCr\x00FCc\x00FC kilitlenmelerini \x00F6nler (LARP_AMD_GLASS_PREPASS=0)"),
+            {{T(L"Korumal\x0131 (\u00D6nerilen)"), "0"}, {T(L"Normal"), "1"}}));
+        S.rows.push_back(MkChoice(R_AMD_ALIAS, T_GRAFIK, T(L"AMD Tiled Bellek Payla\x015F\x0131m\x0131"),
+            T(L"Dar VRAM'li AMD kartlar i\x00E7in doku/buffer payla\x015F\x0131m\x0131 (LARP_ALIAS_SHARE=1)"),
+            {{T(L"Otomatik"), "auto"}, {T(L"A\x00E7\x0131k"), "1"}, {T(L"Kapal\x0131"), "0"}}));
+        S.rows.push_back(MkChoice(R_AMD_RDNA, T_GRAFIK, T(L"AMD RDNA S\x00FCr\x00FCc\x00FC D\x0131\x015Flamas\x0131"),
+            T(L"RX 6000/7000/9000 s\x00FCr\x00FCc\x00FC tak\x0131lma bayraklar\x0131 (LARP_KILLS_GO_ON=rdna-exclusions)"),
+            {{T(L"RDNA Korumas\x0131"), "rdna-exclusions"}, {T(L"Varsay\x0131lan"), "default"}}));
+    }
+    const std::vector<Opt> onOff = {{T(L"Kapal\x0131"), "off"}, {T(L"A\x00E7\x0131k"), "on"}};
+    if (isNvRtx) {  // yalnizca NVIDIA RTX: AMD sistemlerde gizlenir ve yuklenmez
         S.rows.push_back(MkChoice(R_NR, T_GRAFIK, T(L"DLSS 5 N\x00F6ral G\x00F6r\x00FCnt\x00FC (deneysel)"),
-            T(L"I\x015F\x0131k ve detay\x0131 yapay zek\x00E2yla iyile\x015Ftirir; DLSS \x00F6l\x00E7" L"ekleyici ve modeli gerekir"), onOff));
+            sf.allowNeural
+                ? T(L"I\x015F\x0131k ve detay\x0131 geli\x015Fmi\x015F modelle iyile\x015Ftirir; DLSS \x00F6l\x00E7" L"ekleyici ve modeli gerekir")
+                : T(L"<=16 GB RAM veya <=10 GB VRAM sistemlerde kapal\x0131 kalmas\x0131 \x00F6nerilir"),
+            onOff));
         S.rows.push_back(MkChoice(R_NRSCALE, T_GRAFIK, T(L"DLSS 5 \x00C7\x00F6z\x00FCn\x00FCrl\x00FC\x011F\x00FC"),
             T(L"D\x00FC\x015F\x00FCk = daha az GPU y\x00FCk\x00FC; ekran \x00E7\x00F6z\x00FCn\x00FCrl\x00FC\x011F\x00FC de\x011Fi\x015Fmez"),
             {{L"%100", "100%"}, {L"%75", "75%"}, {L"%50", "50%"}, {L"%25", "25%"}}));
@@ -840,8 +872,8 @@ static void Build() {
             T(L"DLSS ile yans\x0131ma ve g\x00F6lge g\x00FCr\x00FClt\x00FCs\x00FCn\x00FC temizler; bile\x015F" L"eni gerekir"), onOff));
         S.rows.push_back(MkChoice(R_FWARP, T_GRAFIK, T(L"Reflex 2 Frame Warp (deneysel)"),
             T(L"G\x00F6r\x00FCnt\x00FCy\x00FC ni\x015F" L"an\x0131na g\x00F6re kayd\x0131r\x0131r, gecikmeyi azalt\x0131r; FSR/XeSS kare olu\x015Fturma ile \x00E7" L"al\x0131\x015Fmaz"), onOff));
-        S.rows.push_back(MkChoice(R_HDR, T_GRAFIK, L"HDR10", T(L"Windows'ta HDR a\x00E7\x0131k olmal\x0131; de\x011Filse SDR'de kal\x0131r"), onOff));
     }
+    S.rows.push_back(MkChoice(R_HDR, T_GRAFIK, L"HDR10", T(L"Windows'ta HDR a\x00E7\x0131k olmal\x0131; de\x011Filse SDR'de kal\x0131r"), onOff));
     S.rows.push_back(MkInfo(R_NVRT, T_GRAFIK, T(L"Grafik Bile\x015Fenleri & Temizlik")));
 
     S.rows.push_back(MkChoice(R_RES, T_EKRAN, T(L"\x00C7\x00F6z\x00FCn\x00FCrl\x00FCk"), T(L"Bir sonraki a\x00E7\x0131l\x0131\x015Fta ge\x00E7" L"erli"),
@@ -1050,14 +1082,20 @@ static void Load(const std::wstring& base) {
     std::string coop = ReadAll(S.p.coopIni);
     std::string upd = ReadAll(S.p.updIni);
 
+    SetLoadedVal(R_SIMPLE_MODE, IniGet(koz, "basit_profil", "otomatik"));
     SetLoaded(R_PRESET, DetectTier(vs));
     std::string fr = IniGet(vs, "frame_rate", "default");
     SetLoadedVal(R_FPS, fr == "default" ? "30" : fr);
     std::string up = IniGet(vs, "upscaler", "default");
+    if (S.hw.vendor == 0x1002 && Lower(up) == "dlss") up = "xess";
     SetLoadedVal(R_UPSCALER, up);
     SetLoadedVal(R_UPMODE, IniGet(vs, "upscaler_mode", "quality"));
     SetLoadedVal(R_FG, IniGet(vs, "frame_generation", "off") == "default" ? "off" : IniGet(vs, "frame_generation", "off"));
-    SetLoadedVal(R_FGEN, IniGet(vs, "frame_generator", "default"));
+    {
+        std::string fgn = IniGet(vs, "frame_generator", "default");
+        if (S.hw.vendor == 0x1002 && Lower(fgn) == "dlss") fgn = "xess";
+        SetLoadedVal(R_FGEN, fgn);
+    }
     std::string td = IniGet(vs, "texture_detail", "full");
     SetLoadedVal(R_TEXDETAIL, td == "default" ? "full" : td);
     {
@@ -1067,6 +1105,10 @@ static void Load(const std::wstring& base) {
         SetLoadedVal(R_RR, def("ray_reconstruction", "off"));
         SetLoadedVal(R_FWARP, def("frame_warp", "off"));
         SetLoadedVal(R_HDR, def("hdr", "off"));
+        SetLoadedVal(R_AMD_SAFE, IniGet(koz, "amd_guvenli_baslangic", "1") == "0" ? "0" : "1");
+        SetLoadedVal(R_AMD_GLASS, IniGet(koz, "amd_glass_prepass", "0") == "1" ? "1" : "0");
+        SetLoadedVal(R_AMD_ALIAS, IniGet(koz, "amd_alias_share", "auto"));
+        SetLoadedVal(R_AMD_RDNA, IniGet(koz, "amd_kills_go_on", "rdna-exclusions"));
         RefreshRuntimes();
     }
 
@@ -1126,6 +1168,23 @@ static void OnTierPicked(int t) {
     if (um) um->sel = OptIndex(*um, kTierUpMode[t]);
     Row* tx = FindRow(R_TEXDETAIL);
     if (tx) tx->sel = OptIndex(*tx, kTierTex[t]);
+}
+
+// Basit profil secimi: Akicilik (0) / Otomatik (1) / Kalite (2)
+static void OnSimpleModePicked(int sm) {
+    if (sm < 0 || sm > 2) return;
+    kzsc::SimpleRec sr = kzsc::RecommendSimple(S.hw, sm);
+    kzsf::Safe sf = kzsf::Profile(S.hw);
+    if (Row* r = FindRow(R_PRESET)) r->sel = sr.tier;
+    if (Row* r = FindRow(R_FPS)) r->sel = OptIndex(*r, std::to_string(sr.fps));
+    if (Row* r = FindRow(R_UPSCALER)) r->sel = OptIndex(*r, sr.upscaler);
+    if (Row* r = FindRow(R_UPMODE)) r->sel = OptIndex(*r, sr.upMode);
+    if (Row* r = FindRow(R_TEXDETAIL)) r->sel = OptIndex(*r, sr.texDetail);
+    if (Row* r = FindRow(R_FG)) r->sel = OptIndex(*r, sr.fg);
+    if (Row* r = FindRow(R_FGEN)) r->sel = OptIndex(*r, (std::string(sr.upscaler) == "dlss") ? "dlss" : "xess");
+    if (Row* r = FindRow(R_CONSOLE)) r->sel = OptIndex(*r, sr.console);
+    if (Row* r = FindRow(R_STREAM)) r->sel = OptIndex(*r, sf.stream);
+    if (Row* r = FindRow(R_NR)) if (!sf.allowNeural) r->sel = OptIndex(*r, "off");
 }
 
 static bool SwitchBindings(const std::string& from, const std::string& to) {
@@ -1216,6 +1275,16 @@ static int Save(std::wstring& err) {
         std::string oldGen = ReadAll(S.p.kozIni);
         std::string ayarKey = Trim(IniGet(oldGen, "ayar_tusu"));
         if (ayarKey.empty()) ayarKey = "f12";
+        std::string basitProf = SelVal(R_SIMPLE_MODE);
+        if (basitProf.empty()) basitProf = "otomatik";
+        std::string amdSafeOut = FindRow(R_AMD_SAFE) ? SelVal(R_AMD_SAFE) : IniGet(oldGen, "amd_guvenli_baslangic", "1");
+        std::string amdGlassOut = FindRow(R_AMD_GLASS) ? SelVal(R_AMD_GLASS) : IniGet(oldGen, "amd_glass_prepass", "0");
+        std::string amdAliasOut = FindRow(R_AMD_ALIAS) ? SelVal(R_AMD_ALIAS) : IniGet(oldGen, "amd_alias_share", "auto");
+        std::string amdRdnaOut = FindRow(R_AMD_RDNA) ? SelVal(R_AMD_RDNA) : IniGet(oldGen, "amd_kills_go_on", "rdna-exclusions");
+        if (amdSafeOut.empty()) amdSafeOut = "1";
+        if (amdGlassOut.empty()) amdGlassOut = "0";
+        if (amdAliasOut.empty()) amdAliasOut = "auto";
+        if (amdRdnaOut.empty()) amdRdnaOut = "rdna-exclusions";
         std::string k =
             "; Kozmos launcher ayarlari (Kozmos.exe -> AYARLAR yazar, launch-vodka.ps1 okur)\r\n"
             "[genel]\r\ndil=" + std::string(kzl::kCodes[kzl::g_lang]) + "\r\n"
@@ -1227,6 +1296,7 @@ static int Save(std::wstring& err) {
             "dublaj_mod=" + dubModeOut + "\r\n"
             "ui_ses=" + SelVal(R_UI_SFX) + "\r\n\r\n"
             "[grafik]\r\n"
+            "basit_profil=" + basitProf + "\r\n"
             "kalite=" + std::string(pr && pr->sel >= 0 && pr->sel < 5 ? tierNames[pr->sel] : "ozel") + "\r\n"
             "cozunurluk=" + SelVal(R_RES) + "\r\n"
             "ekran=" + SelVal(R_DISPLAY) + "\r\n"
@@ -1238,6 +1308,11 @@ static int Save(std::wstring& err) {
             "intro=" + SelVal(R_INTRO) + "\r\n"
             "\r\n[kontrol]\r\n"
             "tus_profili=" + SelVal(R_KEYS) + "\r\n"
+            "\r\n[amd]\r\n"
+            "amd_guvenli_baslangic=" + amdSafeOut + "\r\n"
+            "amd_glass_prepass=" + amdGlassOut + "\r\n"
+            "amd_alias_share=" + amdAliasOut + "\r\n"
+            "amd_kills_go_on=" + amdRdnaOut + "\r\n"
             "\r\n[motor]\r\n"
             "; shader hazirligi: full (oyun icinde derleme takilmasi olmaz), balanced, fast\r\n"
             "shader_hazirlik=" + prep + "\r\n";
@@ -1674,9 +1749,11 @@ static void ApplyRecommended() {
         if (Row* r = FindRow(R_VIG)) r->sel = OptIndex(*r, "0");
     }
     kzsf::Safe sf = kzsf::Profile(S.hw);
+    if (Row* r = FindRow(R_SIMPLE_MODE)) r->sel = OptIndex(*r, "otomatik");
     if (Row* r = FindRow(R_STREAM)) r->sel = OptIndex(*r, sf.stream);
     if (Row* r = FindRow(R_CONSOLE)) r->sel = OptIndex(*r, sf.console);
     if (sf.texDown) if (Row* r = FindRow(R_TEXDETAIL)) r->sel = OptIndex(*r, "1 level down");
+    if (!sf.allowNeural) if (Row* r = FindRow(R_NR)) r->sel = OptIndex(*r, "off");
     S.tab = T_GRAFIK;
     if (sf.lowVram || sf.amd) ShowToast(T(L"\x00D6nerilen ayarlar + g\x00FCvenli profil (8 GB VRAM / AMD) se\x00E7ildi: KAYDET ile kaydet"));
     else ShowToast(T(L"\x00D6nerilen ayarlar se\x00E7ildi: KAYDET ile kaydet"));
@@ -1697,8 +1774,14 @@ static void DiagButtons(int item, std::vector<std::pair<int, std::wstring>>& out
     switch (item) {
     case kzd::D_PAGEFILE:
         if (st == kzd::ST_WARN || st == kzd::ST_BAD) {
+            out.push_back({kzd::OP_PAGEFILE_32G, T(L"24-32 GB SSD AYARLA")});
             out.push_back({kzd::OP_PAGEFILE_AUTO, T(L"WINDOWS Y\x00D6NETS\x0130N")});
             out.push_back({DC_OPEN_PF, T(L"AYARI A\x00C7")});
+        }
+        break;
+    case kzd::D_DEFENDER:
+        if (st != kzd::ST_OK) {
+            out.push_back({kzd::OP_DEFENDER_EXCL, T(L"DI\x015ELAMA EKLE (Y\x00D6NET\x0130" L"C\x0130)")});
         }
         break;
     case kzd::D_HAGS:
@@ -1731,13 +1814,13 @@ static void DiagText(int item, std::wstring& title, std::wstring& detail) {
     wchar_t b[256] = {};
     switch (item) {
     case kzd::D_PAGEFILE: {
-        title = T(L"Sanal Bellek (Pagefile)");
+        title = T(L"Sanal Bellek (Pagefile & Commit)");
         unsigned long long pf = r.commitMB > r.ramMB ? r.commitMB - r.ramMB : 0;
-        swprintf(b, 256, T(L"RAM %llu GB  \x2022  Sanal bellek %llu GB  \x2022  Toplam %llu GB"), (r.ramMB + 512) / 1024, (pf + 512) / 1024, (r.commitMB + 512) / 1024);
+        swprintf(b, 256, T(L"RAM %llu GB  \x2022  Sanal %llu GB  \x2022  Toplam %llu GB"), (r.ramMB + 512) / 1024, (pf + 512) / 1024, (r.commitMB + 512) / 1024);
         detail = b;
         if (st == kzd::ST_WAIT) detail = T(L"Kontrol ediliyor...");
-        else if (r.pfAuto) detail += T(L"  \x2022  Windows y\x00F6netiyor \x2714");
-        else if (st != kzd::ST_OK) detail += T(L"  \x2022  \x00D6nerilen: Windows y\x00F6netsin (en az 16 GB)");
+        else if (r.commitMB >= 36864) detail += T(L"  \x2022  36+ GB Yeterli \x2714");
+        else detail += T(L"  \x2022  <36 GB: 21+ GB oyun y\x00FCk\x00FCnde donmay\x0131 \x00F6nlemek i\x00E7in 24-32 GB \x00F6nerilir");
         break;
     }
     case kzd::D_HAGS:
@@ -1783,6 +1866,12 @@ static void DiagText(int item, std::wstring& title, std::wstring& detail) {
         swprintf(b, 256, T(L"Bo\x015F: %ls  \x2022  En az 20 GB \x00F6nerilir (shader \x00F6nbelle\x011Fi b\x00FCy\x00FCr)"), kzd::FmtSize(r.freeBytes).c_str());
         detail = b;
         break;
+    case kzd::D_DEFENDER:
+        title = T(L"Windows Defender D\x0131\x015Flamas\x0131");
+        if (st == kzd::ST_WAIT) detail = T(L"Kontrol ediliyor...");
+        else if (r.defenderExcl == 1) detail = T(L"Oyun ve Kozmos klas\x00F6rleri d\x0131\x015Flama listesinde \x2714");
+        else detail = T(L"Oyun/Kozmos klas\x00F6rlerini d\x0131\x015Flamalara ekleyerek y\x00FCkleme tak\x0131lmalar\x0131n\x0131 azalt");
+        break;
     default: break;
     }
 }
@@ -1799,9 +1888,9 @@ static void DrawDiag(Graphics& g, REAL cx, REAL cy, REAL right, REAL bottom, REA
     std::wstring rl = T(L"YEN\x0130" L"DEN KONTROL ET");
     REAL rw = 210.0f * s;
     if (!S.diagBusy) ui::GhostBtn(g, HIT_KZ_DIAG_RECHECK, right - rw, cy - 4.0f * s, rw, 36.0f * s, rl, s);
-    REAL y = cy + 44.0f * s;
-    REAL rowH = std::min(70.0f * s, (bottom - y) / kzd::D__COUNT - 6.0f * s);
-    if (rowH < 54.0f * s) rowH = 54.0f * s;
+    REAL y = cy + 40.0f * s;
+    REAL rowH = std::min(62.0f * s, (bottom - y) / kzd::D__COUNT - 5.0f * s);
+    if (rowH < 46.0f * s) rowH = 46.0f * s;
     ULONGLONG tick = GetTickCount64();
     for (int i = 0; i < kzd::D__COUNT; ++i) {
         REAL ry = y + i * (rowH + 6.0f * s);
@@ -1868,6 +1957,9 @@ static void OnDiagDone(const kzd::Result& r) {
     wchar_t b[200] = {};
     switch (r.op) {
     case kzd::OP_PAGEFILE_AUTO: ShowToast(T(L"Sanal bellek Windows y\x00F6netimine al\x0131nd\x0131 \x2714 (yeniden ba\x015Flat\x0131nca ge\x00E7" L"erli)")); break;
+    case kzd::OP_PAGEFILE_32G: ShowToast(T(L"24-32 GB SSD Sanal Bellek ayarland\x0131 \x2714 (tam etkinle\x015Fme i\x00E7in PC'yi yeniden ba\x015Flatabilirsin)")); break;
+    case kzd::OP_DEFENDER_EXCL: ShowToast(T(L"Oyun ve Kozmos klas\x00F6rleri Defender d\x0131\x015Flamalar\x0131na eklendi \x2714")); break;
+    case kzd::OP_PRELAUNCH_FIX: ShowToast(T(L"24-32 GB SSD Sanal Bellek + Defender d\x0131\x015Flamas\x0131 uyguland\x0131 \x2714")); break;
     case kzd::OP_HAGS_ON: ShowToast(T(L"HAGS a\x00E7\x0131ld\x0131 \x2714 (yeniden ba\x015Flat\x0131nca ge\x00E7" L"erli)")); break;
     case kzd::OP_GPU_PREF: ShowToast(T(L"Oyun y\x00FCksek performansl\x0131 karta atand\x0131 \x2714")); break;
     case kzd::OP_NVPROF: ShowToast(T(L"NVIDIA shader heap profili ayarland\x0131 \x2714")); break;
@@ -1978,7 +2070,7 @@ static void DrawSystemTab(Graphics& g, REAL cx, REAL cy, REAL right, REAL bottom
         swprintf(ob, 64, T(L"\x00E7\x0131k\x0131\x015F ~%d FPS"), rc.fps * fgm);
         fgv += L"  (" + std::wstring(ob) + L")";
     }
-    std::wstring upv = std::string(rc.upscaler) == "dlss" ? L"DLSS" : L"FSR";
+    std::wstring upv = std::string(rc.upscaler) == "dlss" ? L"DLSS" : (std::string(rc.upscaler) == "xess" ? L"XeSS" : L"FSR");
     upv += L"  \x2022  " + std::wstring(T(lv >= 2 ? L"Kalite" : lv == 1 ? L"Dengeli" : L"Performans"));
     std::wstring texv = T(lv == 0 ? L"1 Seviye D\x00FC\x015F\x00FCk" : L"Tam");
     struct KV { const wchar_t* k; std::wstring v; };
@@ -2204,6 +2296,32 @@ static void DrawSettings(Graphics& g, REAL sw, REAL sh, REAL s) {
     cy += 42.0f * s;
     if (S.tab == T_SISTEM) DrawSystemTab(g, cx, cy, contentRight, by - 14.0f * s, s);
     if (S.tab == T_DESTEK) DrawSupportTab(g, cx, cy, contentRight, by - 14.0f * s, s);
+
+    if (S.tab == T_GRAFIK) {
+        kzsf::Safe sfBar = kzsf::Profile(S.hw);
+        Row* prB = FindRow(R_PRESET);
+        int tB = (prB && prB->sel >= 0 && prB->sel < 4) ? prB->sel : (S.hw.bottleneckClass == 0 ? 0 : 2);
+        int estMB = kzsc::EstimateVramMB(tB, SelVal(R_RES), SelVal(R_TEXDETAIL), SelVal(R_FG), sfBar.rtLow);
+        unsigned long long totMB = S.hw.vramMB > 0 ? S.hw.vramMB : 8192ull;
+        double estGB = estMB / 1024.0, totGB = totMB / 1024.0;
+        double ratio = std::min(1.15, (double)estMB / (double)totMB);
+        REAL bwV = contentRight - cx, bhV = 42.0f * s;
+        SolidBrush vBg(Color(150, 14, 10, 28));
+        Pen vBd(Color(38, 255, 255, 255), 1.0f * s);
+        DrawRoundFilled(g, cx, cy, bwV, bhV, 8.0f * s, vBg, &vBd);
+        wchar_t vb[160] = {};
+        swprintf(vb, 160, T(L"Canl\x0131 VRAM B\x00FCt\x00E7" L"esi: ~%.1f / %.1f GB  \x2022  Donan\x0131m S\x0131n\x0131f\x0131: %ls"),
+                 estGB, totGB,
+                 S.hw.bottleneckClass == 0 ? T(L"Giri\x015F/Optimizasyon") : (S.hw.bottleneckClass == 2 ? T(L"Y\x00FCksek") : T(L"Orta")));
+        Color barCol = (ratio > 0.92) ? Color(255, 255, 86, 118) : (ratio > 0.78) ? Color(255, 255, 198, 86) : Color(255, 0, 232, 196);
+        SolidBrush vcBr(barCol);
+        ui::Text(g, vb, hintFont, cx + 14.0f * s, cy + 5.0f * s, whiteBr);
+        REAL trX = cx + 14.0f * s, trY = cy + 26.0f * s, trW = bwV - 28.0f * s, trH = 7.0f * s;
+        SolidBrush trBg(Color(36, 255, 255, 255));
+        ui::FillRound(g, trX, trY, trW, trH, 3.5f * s, trBg);
+        ui::FillRound(g, trX, trY, std::max(8.0f * s, (REAL)(trW * std::min(1.0, ratio))), trH, 3.5f * s, vcBr);
+        cy += bhV + 10.0f * s;
+    }
 
     bool useRowScroll = (S.tab != T_SISTEM && S.tab != T_DESTEK && S.tab != T_KONTROL);
     REAL listTop = cy, listBottom = by - 14.0f * s;
@@ -2573,6 +2691,7 @@ static bool SettingsClick(HWND hwnd, int act) {
         if (ri >= 0 && ri < (int)S.rows.size() && oi < (int)S.rows[ri].opts.size()) {
             Row& r = S.rows[ri];
             r.sel = oi;
+            if (r.id == R_SIMPLE_MODE) OnSimpleModePicked(oi);
             if (r.id == R_PRESET) OnTierPicked(oi);
             if (r.id == R_KEYS) LoadBindsFromProfile(r.opts[oi].value, false);
         }

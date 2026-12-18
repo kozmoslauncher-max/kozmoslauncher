@@ -175,6 +175,33 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                 g_hitZones.push_back({HIT_BTN_UPDATE, RectF(ux, navMid - uh * 0.5f, uw, uh)});
             }
 
+            // ---------------- sag ust: canli donanim profili + VRAM butcesi ozeti (tiklanabilir)
+            {
+                kzsf::Safe sfP = kzsf::Profile(kz::S.hw);
+                kz::Row* prP = kz::FindRow(kz::R_PRESET);
+                int tP = (prP && prP->sel >= 0 && prP->sel < 4) ? prP->sel : (kz::S.hw.bottleneckClass == 0 ? 0 : 2);
+                int estMB = kzsc::EstimateVramMB(tP, kz::SelVal(kz::R_RES), kz::SelVal(kz::R_TEXDETAIL), kz::SelVal(kz::R_FG), sfP.rtLow);
+                unsigned long long totMB = kz::S.hw.vramMB > 0 ? kz::S.hw.vramMB : 8192ull;
+                std::string smVal = kz::SelVal(kz::R_SIMPLE_MODE);
+                const wchar_t* smLbl = (smVal == "akicilik") ? L"AKICILIK" : (smVal == "kalite") ? L"KAL\x0130TE" : L"OTOMAT\x0130K";
+                wchar_t chipTxt[128] = {};
+                swprintf(chipTxt, 128, L"%ls  \x2022  VRAM ~%.1f / %.1f GB", smLbl, estMB / 1024.0, totMB / 1024.0);
+                Font chF(&sf, std::max(8.8f, 9.0f * s), FontStyleBold, UnitPoint);
+                REAL cwC = std::max(248.0f * s, ui::TextW(g, chipTxt, chF) + 34.0f * s), chC = 34.0f * s;
+                REAL cxC = sw - 56.0f * s - cwC, cyC = 76.0f * s;
+                float chv = g_animUi.GetHover(HIT_BTN_PROFILE_MODE);
+                SolidBrush chBg(Color(static_cast<BYTE>(175 + 45 * chv), 18, 12, 34));
+                double rat = std::min(1.15, (double)estMB / (double)totMB);
+                Color chCol = (rat > 0.92) ? Color(255, 255, 92, 118) : (rat > 0.78) ? Color(255, 255, 200, 86) : ui::kCyan;
+                Pen chBd(Color(static_cast<BYTE>(75 + 110 * chv), chCol.GetR(), chCol.GetG(), chCol.GetB()), 1.0f * s);
+                ui::FillRound(g, cxC, cyC, cwC, chC, 17.0f * s, chBg);
+                ui::StrokeRound(g, cxC, cyC, cwC, chC, 17.0f * s, chBd);
+                SolidBrush dotC(chCol);
+                g.FillEllipse(&dotC, cxC + 12.0f * s, cyC + (chC - 7.0f * s) * 0.5f, 7.0f * s, 7.0f * s);
+                g.DrawString(chipTxt, -1, &chF, RectF(cxC + 25.0f * s, cyC, cwC - 32.0f * s, chC), &sfLeftMid, &whiteBr);
+                g_hitZones.push_back({HIT_BTN_PROFILE_MODE, RectF(cxC, cyC, cwC, chC)});
+            }
+
             // ---------------- sol: secili hikaye
             int total = static_cast<int>(g_profiles.size());
             bool haveSel = g_selectedIdx >= 0 && g_selectedIdx < total;
@@ -442,6 +469,28 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                     ui::DangerBtn(g, HIT_BTN_MODAL_OK, ix, by, std::max(220.0f * s, ui::TrackW(g, dl, dbF, 1.6f * s) + 60.0f * s), bh, dl, s);
                     ui::GhostBtn(g, HIT_BTN_MODAL_CANCEL, mx + mw - 40.0f * s - 170.0f * s, by, 170.0f * s, bh, T(L"\x0130PTAL"), s);
                 }
+            }
+
+            if (g_uiState == UI_PRELAUNCH_WARN) {
+                dimAll();
+                REAL mw = 680.0f * s, mh = 316.0f * s, mx = (sw - mw) / 2, my = (sh - mh) / 2;
+                ui::Panel(g, mx, my, mw, mh, s);
+                REAL ix = mx + 40.0f * s, iw = mw - 80.0f * s;
+                ui::Track(g, T(L"BELLEK & DONANIM \x00D6N KONTROL\x00DC"), modTitleF, ix, my + 34.0f * s, whiteBr, 1.8f * s);
+                wchar_t msg[360] = {};
+                swprintf(msg, 360,
+                    T(L"Fiziksel RAM (%llu GB) + Sanal Bellek toplam\x0131 (%llu GB), oyunun 21+ GB bellek y\x00FCk\x00FC i\x00E7in 36 GB s\x0131n\x0131r\x0131n\x0131n alt\x0131nda.\n\n"
+                      L"S\x00FCr\x00FC\x015F s\x0131ras\x0131nda anl\x0131k donma ve %%100 bellek ta\x015Fmas\x0131n\x0131 \x00F6nlemek i\x00E7in tek t\x0131kla 24-32 GB SSD Sanal Bellek b\x00FCy\x00FCtme ve Windows Defender d\x0131\x015Flamas\x0131 uygulayabilirsin."),
+                    g_prelaunchRamGB, g_prelaunchCommitGB);
+                g.DrawString(msg, -1, &bodyF, RectF(ix, my + 78.0f * s, iw, 136.0f * s), nullptr, &bodyBr);
+                REAL by = my + mh - 86.0f * s, bh = 52.0f * s;
+                std::wstring fl = g_prelaunchFixing ? T(L"UYGULANIYOR...") : T(L"TEK TIKLA ONAR (Y\x00D6NET\x0130" L"C\x0130)");
+                Font pfF(&hf, 11.2f * s, FontStyleRegular, UnitPoint);
+                REAL fw = std::max(280.0f * s, ui::TrackW(g, fl, pfF, 1.6f * s) + 56.0f * s);
+                ui::PrimaryBtn(g, HIT_PRELAUNCH_FIX, ix, by, fw, bh, fl, s, !g_prelaunchFixing);
+                std::wstring sl = T(L"\x015E\x0130MD\x0130 GE\x00C7 VE BA\x015ELAT");
+                REAL swB = std::max(220.0f * s, ui::TrackW(g, sl, pfF, 1.3f * s) + 40.0f * s);
+                ui::GhostBtn(g, HIT_PRELAUNCH_SKIP, mx + mw - 40.0f * s - swB, by, swB, bh, sl, s);
             }
 
             if (g_uiState == UI_IMPORT) {

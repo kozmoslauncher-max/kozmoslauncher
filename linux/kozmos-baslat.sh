@@ -77,11 +77,24 @@ fi
 
 if [[ -n ${HOST_RAM_FLOOR_MB:-} && ${HOST_RAM_FLOOR_MB} != "0" ]]; then
     export LARP_HOST_RAM_FLOOR_MB="$HOST_RAM_FLOOR_MB"
+    export LARP_DSTORAGE_ZLIB_CAP_MB="${LARP_DSTORAGE_ZLIB_CAP_MB:-4096}"
+    export LARP_IN_WORLD_PIPELINE_WORKERS="${LARP_IN_WORLD_PIPELINE_WORKERS:-2}"
+fi
+
+cpu_threads=$(nproc 2>/dev/null || echo 16)
+if (( cpu_threads <= 12 )); then
+    export LARP_DEFER_LISTS="${LARP_DEFER_LISTS:-0}"
 fi
 
 if [[ -n ${WORKERS:-} && ${WORKERS} != "auto" ]]; then
     export LARP_SUBRENDER_WORKERS="$WORKERS"
     export LARP_PIPELINE_WORKERS="$WORKERS"
+fi
+
+if command -v lspci >/dev/null 2>&1 && lspci 2>/dev/null | grep -qiE 'VGA|3D|Display' && lspci 2>/dev/null | grep -qiE 'AMD|Radeon'; then
+    export LARP_AMD_GLASS_PREPASS="${LARP_AMD_GLASS_PREPASS:-0}"
+    export LARP_ALIAS_SHARE="${LARP_ALIAS_SHARE:-1}"
+    export LARP_KILLS_GO_ON="${LARP_KILLS_GO_ON:-rdna-exclusions}"
 fi
 
 if [[ ${FRAME_GEN:-off} == "2x" ]]; then

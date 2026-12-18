@@ -10,7 +10,9 @@
 // Gerekli: <windows.h>, <dxgi.h> (dxgi.lib).
 #pragma once
 #include <windows.h>
+#include <winioctl.h>
 #include <dxgi.h>
+#include <algorithm>
 #include <string>
 
 namespace kzsc {
@@ -19,9 +21,13 @@ struct Hw {
     std::wstring gpuName, cpuName;
     UINT vendor = 0;
     unsigned long long vramMB = 0, ramMB = 0;
+    unsigned long long commitLimitMB = 0, pagefileMB = 0;
     int threads = 0;
     int rtxGen = 0;  // 20/30/40/50, 0 = RTX degil
     int amdGen = 0;  // 50/60/70/90, 0 = RX degil
+    bool isSsd = true;
+    int bottleneckClass = 1;  // 0 = Giris/Dusuk, 1 = Orta, 2 = Yuksek
+    const char* bottleneckTag = "orta";
 };
 
 struct Rec {
@@ -31,6 +37,71 @@ struct Rec {
     const char* fg = "off";      // off / 2x / 3x / 4x
     const char* upscaler = "fsr";
 };
+
+struct SimpleRec {
+    int tier = 1;
+    int fps = 30;
+    const char* fg = "off";
+    const char* upscaler = "xess";
+    const char* upMode = "quality";
+    const char* texDetail = "full";
+    const char* console = "series-x";
+    const char* res = "1920x1080";
+};
+
+inline int EstimateVramMB(int tier, const std::string& res, const std::string& texDetail, const std::string& fg, bool rtLow) {
+    int t = std::max(0, std::min(3, tier));
+    static const int kBase[4] = {4600, 6200, 8200, 10400};
+    int mb = kBase[t];
+    if (res == "1280x720") mb -= 600;
+    else if (res == "2560x1440") mb += 1100;
+    else if (res == "3440x1440") mb += 1600;
+    else if (res == "3840x2160") mb += 2900;
+    if (texDetail == "1 level down") mb -= 1300;
+    else if (texDetail == "2 levels down") mb -= 2400;
+    if (fg == "2x" || fg == "2X") mb += 700;
+    else if (fg == "3x" || fg == "3X") mb += 950;
+    else if (fg == "4x" || fg == "4X") mb += 1200;
+    if (rtLow) mb -= 1100;
+    return std::max(3200, mb);
+}
+
+inline SimpleRec RecommendSimple(const Hw& h, int simpleMode) {
+    // simpleMode: 0 = Akicilik, 1 = Otomatik (Donanima Ozel), 2 = Kalite
+    SimpleRec sr;
+    bool rtx = (h.vendor == 0x10DE && h.rtxGen >= 20);
+    bool amd = (h.vendor == 0x1002);
+    sr.upscaler = rtx ? "dlss" : "xess";
+
+    int baseTier = (h.bottleneckClass == 0) ? 0 : (h.bottleneckClass == 2) ? (amd ? 2 : 3) : ((amd && h.vramMB < 11500) ? 1 : 2);
+    if (simpleMode == 0) {
+        sr.tier = std::max(0, baseTier - 1);
+        sr.upMode = (sr.tier == 0) ? "balanced" : "performance";
+        sr.texDetail = (h.vramMB > 0 && h.vramMB < 6500) ? "2 levels down" : (h.vramMB <= 8600 || sr.tier == 0) ? "1 level down" : "full";
+        sr.console = (h.bottleneckClass == 0) ? "series-s" : "series-x";
+        sr.res = (h.bottleneckClass == 2) ? "2560x1440" : "1920x1080";
+        sr.fps = (h.threads >= 16) ? 40 : 30;
+        sr.fg = rtx ? (h.rtxGen >= 30 && h.vramMB >= 11500 ? "3x" : "2x") : (amd && h.vramMB >= 11500 ? "2x" : "off");
+    } else if (simpleMode == 2) {
+        int maxT = (amd && h.vramMB < 12000) ? 2 : 3;
+        sr.tier = std::min(maxT, baseTier + 1);
+        sr.upMode = (h.vramMB >= 15500) ? "native" : "quality";
+        sr.texDetail = (h.vramMB > 0 && h.vramMB < 6000) ? "1 level down" : "full";
+        sr.console = (h.vramMB > 0 && h.vramMB < 6500) ? "series-s" : "series-x";
+        sr.res = (h.vramMB >= 15500) ? "2560x1440" : "1920x1080";
+        sr.fps = (h.threads >= 20 && rtx) ? 40 : 30;
+        sr.fg = rtx ? (h.rtxGen >= 30 ? "2x" : "off") : "off";
+    } else {
+        sr.tier = baseTier;
+        sr.upMode = (h.bottleneckClass == 2) ? "quality" : (h.bottleneckClass == 0 ? "quality" : "balanced");
+        sr.texDetail = (h.vramMB > 0 && h.vramMB < 6000) ? "1 level down" : (sr.tier == 0 && h.vramMB <= 8600 ? "1 level down" : "full");
+        sr.console = (h.bottleneckClass == 0) ? "series-s" : "series-x";
+        sr.res = (h.bottleneckClass == 2) ? "2560x1440" : "1920x1080";
+        sr.fps = (h.bottleneckClass == 2 && h.threads >= 16) ? (h.threads >= 24 ? 60 : 40) : 30;
+        sr.fg = amd ? "off" : (rtx ? ((h.bottleneckClass == 2 && h.rtxGen >= 30) ? "3x" : (h.vramMB >= 7500 ? "2x" : "off")) : "off");
+    }
+    return sr;
+}
 
 inline int FgMult(const char* fg) {
     if (!fg) return 1;
@@ -77,9 +148,23 @@ inline void Detect(Hw& h) {
     MEMORYSTATUSEX ms{sizeof(ms)};
     GlobalMemoryStatusEx(&ms);
     h.ramMB = ms.ullTotalPhys / (1024ull * 1024ull);
+    h.commitLimitMB = ms.ullTotalPageFile / (1024ull * 1024ull);
+    h.pagefileMB = h.commitLimitMB > h.ramMB ? (h.commitLimitMB - h.ramMB) : 0;
     SYSTEM_INFO si;
     GetSystemInfo(&si);
     h.threads = static_cast<int>(si.dwNumberOfProcessors);
+    h.isSsd = true;
+    {
+        HANDLE pd = CreateFileW(L"\\\\.\\PhysicalDrive0", 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (pd != INVALID_HANDLE_VALUE) {
+            STORAGE_PROPERTY_QUERY q{StorageDeviceSeekPenaltyProperty, PropertyStandardQuery};
+            DEVICE_SEEK_PENALTY_DESCRIPTOR d{};
+            DWORD ret = 0;
+            if (DeviceIoControl(pd, IOCTL_STORAGE_QUERY_PROPERTY, &q, sizeof(q), &d, sizeof(d), &ret, nullptr))
+                h.isSsd = (d.IncursSeekPenalty == FALSE);
+            CloseHandle(pd);
+        }
+    }
     wchar_t cpu[256] = {};
     DWORD sz = sizeof(cpu);
     if (RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString", RRF_RT_REG_SZ, nullptr,
@@ -96,6 +181,19 @@ inline void Detect(Hw& h) {
         else if (c == L'7') h.amdGen = 70;
         else if (c == L'6') h.amdGen = 60;
         else if (c >= L'4' && c <= L'5') h.amdGen = 50;
+    }
+    bool lowVram = (h.vramMB > 0 && h.vramMB <= 8600);
+    bool lowRam = (h.ramMB > 0 && h.ramMB <= 17000);
+    bool lowCpu = (h.threads > 0 && h.threads <= 12);
+    if (lowVram || lowRam || lowCpu) {
+        h.bottleneckClass = 0;
+        h.bottleneckTag = lowRam ? "ram" : (lowVram ? "vram" : "cpu");
+    } else if (h.vramMB >= 15500 && h.ramMB >= 30000 && h.threads >= 16) {
+        h.bottleneckClass = 2;
+        h.bottleneckTag = "yuksek";
+    } else {
+        h.bottleneckClass = 1;
+        h.bottleneckTag = "orta";
     }
 }
 

@@ -15,6 +15,7 @@
 *.zip
 *.tar
 *.tar.gz
+*.tar.xz
 
 # Derleme ve onbellek klasorleri
 target/

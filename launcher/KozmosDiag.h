@@ -21,11 +21,14 @@
 namespace kzd {
 
 enum St { ST_WAIT = 0, ST_OK, ST_WARN, ST_BAD, ST_NA };
-enum Item { D_PAGEFILE = 0, D_HAGS, D_GPU, D_NVPROF, D_CACHE, D_DISK, D__COUNT };
-enum Op { OP_CHECK = 0, OP_PAGEFILE_AUTO, OP_HAGS_ON, OP_GPU_PREF, OP_NVPROF, OP_CACHE_REPAIR, OP_CACHE_CLEAR };
+enum Item { D_PAGEFILE = 0, D_HAGS, D_GPU, D_NVPROF, D_CACHE, D_DISK, D_DEFENDER, D__COUNT };
+enum Op {
+    OP_CHECK = 0, OP_PAGEFILE_AUTO, OP_HAGS_ON, OP_GPU_PREF, OP_NVPROF, OP_CACHE_REPAIR, OP_CACHE_CLEAR,
+    OP_PAGEFILE_32G, OP_DEFENDER_EXCL, OP_PRELAUNCH_FIX
+};
 
 struct Result {
-    int st[D__COUNT] = {ST_WAIT, ST_WAIT, ST_WAIT, ST_WAIT, ST_WAIT, ST_WAIT};
+    int st[D__COUNT] = {ST_WAIT, ST_WAIT, ST_WAIT, ST_WAIT, ST_WAIT, ST_WAIT, ST_WAIT};
     unsigned long long ramMB = 0, commitMB = 0;
     bool pfAuto = false, pfNone = false;
     int hags = -1;              // -1 bilinmiyor, 0 kapali, 1 acik
@@ -34,6 +37,7 @@ struct Result {
     bool gpuPref = false;
     int nvCode = -1;            // -1 calismadi, 0/1/2/3 cekirdek cikis kodu
     bool gameRunning = false;
+    int defenderExcl = -1;      // -1 bilinmiyor, 0 yok, 1 dislamada
     unsigned long long cacheBytes = 0, cacheFiles = 0, brokenFiles = 0, nvCacheBytes = 0;
     unsigned long long freeBytes = 0;
     // son islemin sonucu (toast icin)
@@ -185,9 +189,66 @@ inline void CheckPagefile(Result& r) {
         r.pfNone = !any;
     }
     unsigned long long pfMB = r.commitMB > r.ramMB ? r.commitMB - r.ramMB : 0;
-    if (r.pfAuto || pfMB >= 16000 || r.commitMB >= 48000) r.st[D_PAGEFILE] = ST_OK;
-    else if (pfMB < 4000) r.st[D_PAGEFILE] = ST_BAD;
+    if (r.commitMB >= 36864) r.st[D_PAGEFILE] = ST_OK;
+    else if (r.commitMB < 24576 || pfMB < 4000) r.st[D_PAGEFILE] = ST_BAD;
     else r.st[D_PAGEFILE] = ST_WARN;
+}
+
+inline std::wstring DiagReadGameDir(const std::wstring& base) {
+    HANDLE h = CreateFileW((base + L"\\game-dir.txt").c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return L"";
+    char buf[2048] = {};
+    DWORD rd = 0;
+    ReadFile(h, buf, sizeof(buf) - 1, &rd, nullptr);
+    CloseHandle(h);
+    std::string s(buf, rd);
+    if (s.size() >= 3 && static_cast<unsigned char>(s[0]) == 0xEF) s.erase(0, 3);
+    size_t nl = s.find_first_of("\r\n");
+    if (nl != std::string::npos) s.resize(nl);
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '"' || s.back() == '\\')) s.pop_back();
+    if (s.empty()) return L"";
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(n, 0);
+    if (n > 0) MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), &w[0], n);
+    return w;
+}
+
+inline std::wstring PsQuote(const std::wstring& s) {
+    std::wstring out = L"'";
+    for (wchar_t c : s) {
+        if (c == L'\'') out += L"''";
+        else out += c;
+    }
+    out += L"'";
+    return out;
+}
+
+inline void CheckDefender(const std::wstring& base, const std::wstring& gameDir, Result& r) {
+    HKEY hk = nullptr;
+    r.defenderExcl = -1;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows Defender\\Exclusions\\Paths", 0, KEY_READ | KEY_WOW64_64KEY, &hk) == ERROR_SUCCESS) {
+        bool hasBase = false, hasGame = gameDir.empty();
+        for (DWORD i = 0; ; ++i) {
+            wchar_t nm[512] = {};
+            DWORD nml = 512;
+            if (RegEnumValueW(hk, i, nm, &nml, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+            if (!_wcsicmp(nm, base.c_str())) hasBase = true;
+            if (!gameDir.empty() && !_wcsicmp(nm, gameDir.c_str())) hasGame = true;
+        }
+        RegCloseKey(hk);
+        r.defenderExcl = (hasBase && hasGame) ? 1 : 0;
+    }
+    r.st[D_DEFENDER] = (r.defenderExcl == 1) ? ST_OK : ST_WARN;
+}
+
+inline bool NeedsPrelaunchCommitWarn(unsigned long long& ramGB, unsigned long long& commitGB) {
+    MEMORYSTATUSEX ms{sizeof(ms)};
+    GlobalMemoryStatusEx(&ms);
+    unsigned long long rMB = ms.ullTotalPhys / (1024ull * 1024ull);
+    unsigned long long cMB = ms.ullTotalPageFile / (1024ull * 1024ull);
+    ramGB = (rMB + 512) / 1024;
+    commitGB = (cMB + 512) / 1024;
+    return cMB < 36864ull;
 }
 
 inline void CheckGpus(Result& r) {
@@ -256,10 +317,32 @@ inline void CheckAll(const std::wstring& base, Result& r, bool runNvProfile) {
     if (GetDiskFreeSpaceExW((base + L"\\").c_str(), &fb, &tb, &tf)) r.freeBytes = fb.QuadPart;
     unsigned long long gb = r.freeBytes / (1024ull * 1024ull * 1024ull);
     r.st[D_DISK] = gb >= 20 ? ST_OK : (gb >= 6 ? ST_WARN : ST_BAD);
+    CheckDefender(base, DiagReadGameDir(base), r);
 }
 
 // ---------------------------------------------------------------- is parcacigi
 struct Job { HWND hwnd; std::wstring base; int op; };
+
+inline DWORD RunPagefile32G(bool* cancelled) {
+    std::wstring ps = SysDir() + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
+    std::wstring cmd =
+        L"-NoProfile -ExecutionPolicy Bypass -Command \""
+        L"$cs = Get-CimInstance Win32_ComputerSystem; "
+        L"if ($cs.AutomaticManagedPagefile) { Set-CimInstance -InputObject $cs -Property @{AutomaticManagedPagefile=$false} }; "
+        L"$pf = Get-CimInstance Win32_PageFileSetting | Where-Object { $_.Name -like 'C:*' } | Select-Object -First 1; "
+        L"if ($pf) { Set-CimInstance -InputObject $pf -Property @{InitialSize=24576; MaximumSize=32768} } "
+        L"else { New-CimInstance -ClassName Win32_PageFileSetting -Property @{Name='C:\\pagefile.sys'; InitialSize=24576; MaximumSize=32768} | Out-Null }; "
+        L"exit 0\"";
+    return RunWait(ps, cmd, L"", true, 120000, cancelled);
+}
+
+inline DWORD RunDefenderExcl(const std::wstring& base, const std::wstring& gameDir, bool* cancelled) {
+    std::wstring ps = SysDir() + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
+    std::wstring paths = PsQuote(base);
+    if (!gameDir.empty()) paths += L", " + PsQuote(gameDir);
+    std::wstring cmd = L"-NoProfile -ExecutionPolicy Bypass -Command \"Add-MpPreference -ExclusionPath @(" + paths + L") -ErrorAction SilentlyContinue; exit 0\"";
+    return RunWait(ps, cmd, L"", true, 60000, cancelled);
+}
 
 inline DWORD WINAPI Thread(LPVOID p) {
     Job* j = static_cast<Job*>(p);
@@ -272,6 +355,34 @@ inline DWORD WINAPI Thread(LPVOID p) {
         DWORD c = RunWait(ps, L"-NoProfile -ExecutionPolicy Bypass -Command \"$c = Get-CimInstance Win32_ComputerSystem; "
                               L"Set-CimInstance -InputObject $c -Property @{AutomaticManagedPagefile=$true}; exit 0\"",
                           L"", true, 120000, &cancelled);
+        r->opResult = cancelled ? 2 : (c == 0 ? 0 : 1);
+        break;
+    }
+    case OP_PAGEFILE_32G: {
+        DWORD c = RunPagefile32G(&cancelled);
+        r->opResult = cancelled ? 2 : (c == 0 ? 0 : 1);
+        break;
+    }
+    case OP_DEFENDER_EXCL: {
+        DWORD c = RunDefenderExcl(j->base, DiagReadGameDir(j->base), &cancelled);
+        r->opResult = cancelled ? 2 : (c == 0 ? 0 : 1);
+        break;
+    }
+    case OP_PRELAUNCH_FIX: {
+        std::wstring ps = SysDir() + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
+        std::wstring gd = DiagReadGameDir(j->base);
+        std::wstring paths = PsQuote(j->base);
+        if (!gd.empty()) paths += L", " + PsQuote(gd);
+        std::wstring cmd =
+            L"-NoProfile -ExecutionPolicy Bypass -Command \""
+            L"$cs = Get-CimInstance Win32_ComputerSystem; "
+            L"if ($cs.AutomaticManagedPagefile) { Set-CimInstance -InputObject $cs -Property @{AutomaticManagedPagefile=$false} }; "
+            L"$pf = Get-CimInstance Win32_PageFileSetting | Where-Object { $_.Name -like 'C:*' } | Select-Object -First 1; "
+            L"if ($pf) { Set-CimInstance -InputObject $pf -Property @{InitialSize=24576; MaximumSize=32768} } "
+            L"else { New-CimInstance -ClassName Win32_PageFileSetting -Property @{Name='C:\\pagefile.sys'; InitialSize=24576; MaximumSize=32768} | Out-Null }; "
+            L"Add-MpPreference -ExclusionPath @(" + paths + L") -ErrorAction SilentlyContinue; "
+            L"exit 0\"";
+        DWORD c = RunWait(ps, cmd, L"", true, 120000, &cancelled);
         r->opResult = cancelled ? 2 : (c == 0 ? 0 : 1);
         break;
     }

@@ -16,7 +16,7 @@
 
 namespace kzrt {
 
-enum Pkg { P_NR = 0, P_RR = 1, P__COUNT };
+enum Pkg { P_NR = 0, P_RR = 1, P_CORE_DLSS = 2, P_CORE_AMD = 3, P__COUNT };
 
 struct Member { const char* inArchive; const wchar_t* folder; const wchar_t* name; const char* sha; };
 
@@ -206,6 +206,68 @@ static void RunRr(std::wstring vodkaDir) {
 
 static bool Busy(Pkg p) { return g_jobs[p].state == 1; }
 
+static bool FileOk(const std::wstring& p) {
+    WIN32_FILE_ATTRIBUTE_DATA a{};
+    return GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &a) && (a.nFileSizeHigh || a.nFileSizeLow > 100 * 1024);
+}
+static bool Installed(Pkg p, const std::wstring& base) {
+    if (p == P_NR) return FileOk(base + L"\\vodka\\dlss\\nvngx_dlssnr.dll") || FileOk(base + L"\\vodka\\dlss-nr-compat\\nvngx_dlssnr.dll");
+    if (p == P_RR) return FileOk(base + L"\\vodka\\dlss\\nvngx_dlssd.dll");
+    if (p == P_CORE_AMD) {
+        return FileOk(base + L"\\vodka\\fsr\\amd_fidelityfx_loader_dx12.dll") &&
+               FileOk(base + L"\\vodka\\xess\\libxess.dll") &&
+               FileOk(base + L"\\vodka\\xess\\libxess_fg.dll") &&
+               FileOk(base + L"\\vodka\\xess\\libxell.dll");
+    }
+    return FileOk(base + L"\\vodka\\dlss\\nvngx_dlss.dll") &&
+           FileOk(base + L"\\vodka\\streamline\\sl.interposer.dll") &&
+           FileOk(base + L"\\vodka\\streamline\\nvngx_dlssg.dll") &&
+           FileOk(base + L"\\vodka\\dlss\\nvngx_latewarp.dll");
+}
+
+static void RunCorePack(Pkg pkg, const wchar_t* comps, std::wstring base, std::wstring vodkaDir) {
+    Job& j = g_jobs[pkg];
+    std::wstring err;
+    std::wstring script = vodkaDir + L"\\scripts\\get-runtimes.ps1";
+    WIN32_FILE_ATTRIBUTE_DATA a{};
+    bool ok = false;
+    if (GetFileAttributesExW(script.c_str(), GetFileExInfoStandard, &a)) {
+        wchar_t sysDir[MAX_PATH] = {};
+        GetSystemDirectoryW(sysDir, MAX_PATH);
+        std::wstring ps = std::wstring(sysDir) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
+        std::wstring cmd = L"\"" + ps + L"\" -NoProfile -ExecutionPolicy Bypass -File \"" + script +
+                           L"\" -Destination \"" + vodkaDir + L"\" -Components " + comps;
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        si.dwFlags = STARTF_USESHOWWINDOW;
+        si.wShowWindow = SW_HIDE;
+        PROCESS_INFORMATION pi{};
+        std::vector<wchar_t> buf(cmd.begin(), cmd.end());
+        buf.push_back(0);
+        if (CreateProcessW(nullptr, buf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, vodkaDir.c_str(), &si, &pi)) {
+            CloseHandle(pi.hThread);
+            DWORD wait = WaitForSingleObject(pi.hProcess, 15 * 60 * 1000);
+            DWORD code = 1;
+            if (wait == WAIT_OBJECT_0) GetExitCodeProcess(pi.hProcess, &code);
+            else TerminateProcess(pi.hProcess, 2);
+            CloseHandle(pi.hProcess);
+            std::wstring oldDxgi = vodkaDir + L"\\dxgi.dll";
+            if (GetFileAttributesW(oldDxgi.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                MoveFileExW(oldDxgi.c_str(), (vodkaDir + L"\\dxgi.dll.old_disabled").c_str(), MOVEFILE_REPLACE_EXISTING);
+            }
+            if (code == 0 && Installed(pkg, base)) ok = true;
+            else err = (pkg == P_CORE_AMD) ? L"FSR / XeSS indirilemedi" : L"DLSS / Streamline indirilemedi";
+        } else {
+            err = L"PowerShell ba\x015Flat\x0131lamad\x0131";
+        }
+    } else {
+        err = L"get-runtimes.ps1 yok";
+    }
+    { std::lock_guard<std::mutex> lk(j.m); j.err = err; }
+    j.state = ok ? 2 : 3;
+    if (g_notify) PostMessageW(g_notify, g_notifyMsg, 0, 0);
+}
+
 static void Start(Pkg p, const std::wstring& base, HWND notify, UINT msg) {
     if (Busy(p)) return;
     g_notify = notify; g_notifyMsg = msg;
@@ -213,16 +275,9 @@ static void Start(Pkg p, const std::wstring& base, HWND notify, UINT msg) {
     j.got = 0; j.total = 0; j.phase = 0; j.state = 1;
     std::wstring vodka = base + L"\\vodka";
     if (p == P_NR) std::thread(RunNr, vodka, base + L"\\kozmos\\indir").detach();
-    else std::thread(RunRr, vodka).detach();
-}
-
-static bool FileOk(const std::wstring& p) {
-    WIN32_FILE_ATTRIBUTE_DATA a{};
-    return GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &a) && (a.nFileSizeHigh || a.nFileSizeLow > 1024 * 1024);
-}
-static bool Installed(Pkg p, const std::wstring& base) {
-    if (p == P_NR) return FileOk(base + L"\\vodka\\dlss\\nvngx_dlssnr.dll") || FileOk(base + L"\\vodka\\dlss-nr-compat\\nvngx_dlssnr.dll");
-    return FileOk(base + L"\\vodka\\dlss\\nvngx_dlssd.dll");
+    else if (p == P_RR) std::thread(RunRr, vodka).detach();
+    else if (p == P_CORE_AMD) std::thread(RunCorePack, P_CORE_AMD, L"D3D12,FSR,XeSS,SDL3", base, vodka).detach();
+    else std::thread(RunCorePack, P_CORE_DLSS, L"D3D12,DLSS,DLSSLATEWARP,Streamline,MFG,FSR,XeSS,SDL3", base, vodka).detach();
 }
 
 }  // namespace kzrt

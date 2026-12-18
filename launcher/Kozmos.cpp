@@ -30,7 +30,8 @@ enum UiState {
     UI_LOADING = 3,
     UI_WATCHING_GAME = 4,
     UI_SETTINGS = 5,
-    UI_IMPORT = 6  // KAYIT BUL: bulunan hikaye kayitlari
+    UI_IMPORT = 6,  // KAYIT BUL: bulunan hikaye kayitlari
+    UI_PRELAUNCH_WARN = 7  // <36 GB commit uyarisi
 };
 
 struct ProfileInfo {
@@ -69,6 +70,9 @@ enum HitId {
     HIT_NEW_FRESH = 27,  // yeni hikaye: sifirdan
     HIT_NEW_100 = 28,    // yeni hikaye: %100 tamamlanmis kayitla
     HIT_BTN_UPDATE = 29, // ust cubuk: surum ve tek tikla guncelleme rozeti
+    HIT_PRELAUNCH_FIX = 30,
+    HIT_PRELAUNCH_SKIP = 31,
+    HIT_BTN_PROFILE_MODE = 32,
     HIT_IMP_ROW_BASE = 7000,
     HIT_LANG_BASE = 5000,  // dil listesi satirlari (kartlardan once ele alinir)
     HIT_BTN_MODAL_OK = 20,
@@ -211,6 +215,10 @@ static ULONGLONG g_toastExpireTick = 0;
 static std::wstring g_loadText = L"Y\x00FCkleniyor...";
 static bool g_langOpen = false;  // dil secici acik
 static int g_pendingLaunchIdx = -1;
+static bool g_prelaunchDismissed = false;
+static bool g_prelaunchFixing = false;
+static unsigned long long g_prelaunchRamGB = 0, g_prelaunchCommitGB = 0;
+static int g_prelaunchIdx = 0;
 
 static std::vector<ProfileInfo> g_profiles;
 static int g_selectedIdx = 0;
@@ -1048,7 +1056,7 @@ static void UpdateScaleAndCaches(HWND hwnd, int w, int h) {
 }
 
 // Otomatik guncelleme aciksa ve yeni surum varsa once cekirdegi guncelle, sonra oyunu baslat
-static void StartGame(HWND hwnd, int idx) {
+static void LaunchOrUpdateGame(HWND hwnd, int idx) {
     std::string u = kz::ReadAll(g_baseDir + L"\\kozmos\\updater.ini");
     bool autoUpd = kz::IniGet(u, "auto_update", "0") == "1";
     if (autoUpd && kz::S.updAvailable && !kz::S.updBusy && kz::Exists(kz::S.p.updExe)) {
@@ -1065,6 +1073,17 @@ static void StartGame(HWND hwnd, int idx) {
     }
     g_loadText = T(L"Y\x00FCkleniyor...");
     LaunchWithProfile(hwnd, idx);
+}
+static void StartGame(HWND hwnd, int idx) {
+    if (!g_prelaunchDismissed && kzd::NeedsPrelaunchCommitWarn(g_prelaunchRamGB, g_prelaunchCommitGB)) {
+        g_prelaunchIdx = idx;
+        g_prelaunchFixing = false;
+        g_uiState = UI_PRELAUNCH_WARN;
+        g_hoverId = HIT_NONE;
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return;
+    }
+    LaunchOrUpdateGame(hwnd, idx);
 }
 
 // kozmos.ini [baslat] konsol / intro
@@ -1271,6 +1290,18 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             else if (act == HIT_BTN_MODAL_CANCEL) { KillTimer(hwnd, 2); g_uiState = UI_SELECT; InvalidateRect(hwnd, nullptr, FALSE); }
             return 0;
         }
+        if (g_uiState == UI_PRELAUNCH_WARN) {
+            if (!g_prelaunchFixing && act == HIT_PRELAUNCH_FIX) {
+                g_prelaunchFixing = true;
+                kzd::Start(hwnd, g_baseDir, kzd::OP_PRELAUNCH_FIX);
+            } else if (!g_prelaunchFixing && (act == HIT_PRELAUNCH_SKIP || act == HIT_BTN_MODAL_CANCEL)) {
+                g_prelaunchDismissed = true;
+                g_uiState = UI_SELECT;
+                LaunchOrUpdateGame(hwnd, g_prelaunchIdx);
+            }
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
         if (g_uiState == UI_CONFIRM_DEL) {
             if (act == HIT_BTN_MODAL_OK) ConfirmDeleteProfile(hwnd);
             else if (act == HIT_BTN_MODAL_CANCEL) { g_uiState = UI_SELECT; InvalidateRect(hwnd, nullptr, FALSE); }
@@ -1286,6 +1317,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             DestroyWindow(hwnd);
         } else if (act == HIT_BTN_CONT) {
             StartGame(hwnd, g_selectedIdx);
+        } else if (act == HIT_BTN_PROFILE_MODE) {
+            kz::Load(g_baseDir);
+            kz::S.tab = kz::T_GRAFIK;
+            g_uiState = UI_SETTINGS;
+            g_hoverId = HIT_NONE;
+            SetTimer(hwnd, 3, 500, nullptr);
+            InvalidateRect(hwnd, nullptr, FALSE);
         } else if (act == HIT_BTN_SETTINGS) {
             kz::Load(g_baseDir);
             g_uiState = UI_SETTINGS;
@@ -1416,6 +1454,15 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (g_uiState == UI_IMPORT) {
             if (wp == VK_ESCAPE) { CloseImport(); InvalidateRect(hwnd, nullptr, FALSE); }
+            return 0;
+        }
+        if (g_uiState == UI_PRELAUNCH_WARN) {
+            if (!g_prelaunchFixing && wp == VK_ESCAPE) { g_uiState = UI_SELECT; InvalidateRect(hwnd, nullptr, FALSE); }
+            else if (!g_prelaunchFixing && wp == VK_RETURN) {
+                g_prelaunchDismissed = true;
+                g_uiState = UI_SELECT;
+                LaunchOrUpdateGame(hwnd, g_prelaunchIdx);
+            }
             return 0;
         }
         if (g_uiState == UI_CONFIRM_DEL) {
@@ -1563,7 +1610,20 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_KZ_DIAG_DONE: {
         kzd::Result* r = reinterpret_cast<kzd::Result*>(lp);
-        if (r) { OnDiagDone(*r); delete r; }
+        if (r) {
+            bool wasPre = (r->op == kzd::OP_PRELAUNCH_FIX);
+            int resCode = r->opResult;
+            OnDiagDone(*r);
+            delete r;
+            if (wasPre && g_uiState == UI_PRELAUNCH_WARN) {
+                g_prelaunchFixing = false;
+                if (resCode == 0) {
+                    g_prelaunchDismissed = true;
+                    g_uiState = UI_SELECT;
+                    LaunchOrUpdateGame(hwnd, g_prelaunchIdx);
+                }
+            }
+        }
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     }
@@ -1714,6 +1774,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     DeleteFileW((g_baseDir + L"\\Kozmos.exe.old").c_str());
     DeleteFileW((g_baseDir + L"\\Kozmos.exe.kzyeni").c_str());
     kz::RefreshUpdateInfo();
+    kz::Load(g_baseDir);
     kzfx::InitAudio();
     {
         std::string kzCfg = kz::ReadAll(g_baseDir + L"\\kozmos\\kozmos.ini");
