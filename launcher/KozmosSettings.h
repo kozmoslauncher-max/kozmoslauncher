@@ -24,9 +24,10 @@
 #define WM_KZ_RT (WM_APP + 42)
 #define WM_KZ_GH_CHECK_DONE (WM_APP + 43)
 #define WM_KZ_GH_INSTALL_DONE (WM_APP + 44)
+#define WM_KZ_GH_PROGRESS (WM_APP + 45)
 
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.0.2"
+#define KOZMOS_VERSION L"1.0.3"
 #endif
 
 namespace kz {
@@ -171,7 +172,7 @@ enum Action {
     A_PKG_INSTALL, A_PKG_ROLLBACK, A_PKG_RESTART, A_PKG_FOLDER, A_GH_CHECK, A_GH_UPDATE,
     A_MOD_T0, A_MOD_T1, A_MOD_T2, A_MOD_T3, A_MOD_T4, A_MOD_ADD, A_MOD_REFRESH, A_MODS_FOLDER,
     A_SAVES_BACKUP, A_SAVES_RESTORE, A_SAVES_FOLDER,
-    A_RT_NR, A_RT_RR, A_RT_CORE, A_RT_AMD, A_CLEAN_CONFLICTS
+    A_RT_NR, A_RT_RR, A_RT_CORE, A_RT_AMD
 };
 struct ModItem { std::wstring file, name, ext; bool on = false, locked = false; std::wstring note; };
 
@@ -297,6 +298,9 @@ struct State {
     bool ghBusy = false;
     bool ghChecked = false;
     std::wstring ghBusyText;
+    bool ghInstalling = false;
+    int ghPct = 0;
+    std::wstring ghPhase;
 };
 static State S;
 
@@ -680,13 +684,7 @@ static void RefreshRuntimes() {
         r->lines.push_back(RtLine(kzrt::P_CORE_AMD, T(L"FSR + XeSS (XeFG)"), L"~35 MB"));
         r->lines.push_back(T(L"AMD / Intel önerisi: Ölçekleyici ve Kare Üretici için XeSS + XeFG (2X), FSR FG takılmalarını önler."));
     }
-    if (kzcln::HasConflicts(S.p.base)) {
-        r->lines.push_back(T(L"\x26A0 Eski / çakışan DLL veya mod artığı bulundu (aşağıdan temizleyebilirsin)"));
-    }
-    if (canMultiFg && S.diag.hags == 0) {
-        r->lines.push_back(T(L"\x26A0 Windows HAGS kapal\x0131 \x2014 DLSS Kare Olu\x015Fturma i\x00E7in S\x0130STEM > PC TANILAMA'dan a\x00E7"));
-    }
-    r->lines.push_back(T(L"Resmi yay\x0131n adreslerinden indirilir ve SHA-256 ile do\x011Frulan\x0131r. Çakışma temizliği kayıtlara (data\\) asla dokunmaz."));
+    r->lines.push_back(T(L"Resmi yay\x0131n adreslerinden indirilir ve SHA-256 ile do\x011Frulan\x0131r."));
     r->actions.clear();
     if (canMultiFg && !kzrt::Busy(kzrt::P_CORE_DLSS) && (!kzrt::Installed(kzrt::P_CORE_DLSS, S.p.base) || Exists(S.p.base + L"\\vodka\\dxgi.dll"))) {
         r->actions.push_back({A_RT_CORE, T(L"DLSS / STREAMLINE KUR")});
@@ -696,7 +694,6 @@ static void RefreshRuntimes() {
     }
     if (canMultiFg && !kzrt::Busy(kzrt::P_NR) && !kzrt::Installed(kzrt::P_NR, S.p.base)) r->actions.push_back({A_RT_NR, T(L"DLSS 5 MODEL\x0130N\x0130 \x0130ND\x0130R")});
     if (canMultiFg && !kzrt::Busy(kzrt::P_RR) && !kzrt::Installed(kzrt::P_RR, S.p.base)) r->actions.push_back({A_RT_RR, T(L"I\x015EIN YEN\x0130" L"DEN OLU\x015ETURMA \x0130ND\x0130R")});
-    r->actions.push_back({A_CLEAN_CONFLICTS, T(L"\x00C7" L"AKI\x015EMALARI TEM\x0130ZLE (KAYITLAR KORUNUR)")});
 }
 static void StartRuntime(kzrt::Pkg p) {
     if (kzd::GameRunning()) { ShowToast(T(L"Oyun a\x00E7\x0131kken bile\x015F" L"en kurulamaz")); return; }
@@ -1495,6 +1492,36 @@ struct GhCheckJob { HWND hwnd; std::string installedVer; bool userTriggered; };
 struct GhCheckResult { kzgh::ReleaseInfo rel; bool userTriggered = false; };
 struct GhInstallJob { HWND hwnd; std::wstring base; kzgh::ReleaseInfo rel; bool fullDub; };
 struct GhInstallResult { bool dlOk = false; std::string dlErr; kzpk::Result pkg; };
+struct GhProgressMsg { int pct = 0; std::wstring text; };
+
+static void PostGhProgress(HWND hwnd, int pct, const std::wstring& text) {
+    if (!hwnd) return;
+    PostMessageW(hwnd, WM_KZ_GH_PROGRESS, 0, reinterpret_cast<LPARAM>(new GhProgressMsg{pct, text}));
+}
+
+static void GhDlProgress(int pct, unsigned long long doneBytes, unsigned long long totalBytes, const char* phase, void* ctx) {
+    HWND hwnd = static_cast<HWND>(ctx);
+    wchar_t buf[160]{};
+    if (phase && !strcmp(phase, "sha256")) {
+        swprintf_s(buf, L"SHA-256 do\x011Frulan\x0131yor... (%%%d)", pct);
+    } else if (phase && !strcmp(phase, "verify_done")) {
+        swprintf_s(buf, L"Do\x011Frulama tamam, kurulum ba\x015Fl\x0131yor... (%%%d)", pct);
+    } else if (totalBytes > 0) {
+        double doneMb = static_cast<double>(doneBytes) / (1024.0 * 1024.0);
+        double totMb = static_cast<double>(totalBytes) / (1024.0 * 1024.0);
+        swprintf_s(buf, L"\x0130ndiriliyor... %.1f / %.1f MB (%%%d)", doneMb, totMb, pct);
+    } else {
+        swprintf_s(buf, L"GitHub'a ba\x011Flan\x0131l\x0131yor... (%%%d)", pct);
+    }
+    PostGhProgress(hwnd, pct, buf);
+}
+
+static void GhPkgProgress(int pct, const wchar_t* phase, void* ctx) {
+    HWND hwnd = static_cast<HWND>(ctx);
+    wchar_t buf[160]{};
+    swprintf_s(buf, L"%ls (%%%d)", phase ? phase : L"Kuruluyor...", pct);
+    PostGhProgress(hwnd, pct, buf);
+}
 
 static DWORD WINAPI GhCheckThread(LPVOID param) {
     GhCheckJob* job = static_cast<GhCheckJob*>(param);
@@ -1526,9 +1553,9 @@ static DWORD WINAPI GhInstallThread(LPVOID param) {
     kzpk::MkDirs(tmpDir);
     std::wstring tmpZip = tmpDir + L"\\KozmosUpdate.zip.tmp";
     DeleteFileW(tmpZip.c_str());
-    res->dlOk = kzgh::DownloadAndVerify(job->rel, tmpZip, res->dlErr);
+    res->dlOk = kzgh::DownloadAndVerify(job->rel, tmpZip, res->dlErr, GhDlProgress, job->hwnd);
     if (res->dlOk) {
-        res->pkg = kzpk::Install(job->base, tmpZip, job->fullDub, false);
+        res->pkg = kzpk::Install(job->base, tmpZip, job->fullDub, false, GhPkgProgress, job->hwnd);
         DeleteFileW(tmpZip.c_str());
     }
     PostMessageW(job->hwnd, WM_KZ_GH_INSTALL_DONE, 0, reinterpret_cast<LPARAM>(res));
@@ -1551,6 +1578,9 @@ static bool StartGithubInstall(HWND hwnd) {
     if (!t) { delete job; return false; }
     CloseHandle(t);
     S.ghBusy = true;
+    S.ghInstalling = true;
+    S.ghPct = 1;
+    S.ghPhase = T(L"Ba\x011Flan\x0131l\x0131yor...");
     S.ghBusyText = T(L"GitHub'dan indiriliyor ve kuruluyor...");
     ShowToast(T(L"Kozmos v") + W(S.ghRel.version) + T(L" GitHub'dan indiriliyor..."));
     RefreshUpdateInfo();
@@ -1589,19 +1619,6 @@ static void DoAction(HWND hwnd, Action a) {
     case A_RT_RR: StartRuntime(kzrt::P_RR); break;
     case A_RT_CORE: StartRuntime(kzrt::P_CORE_DLSS); break;
     case A_RT_AMD: StartRuntime(kzrt::P_CORE_AMD); break;
-    case A_CLEAN_CONFLICTS: {
-        if (kzd::GameRunning()) { ShowToast(T(L"Oyun a\x00E7\x0131kken temizlik yap\x0131lamaz")); break; }
-        kzcln::Report cr = kzcln::CleanConflicts(S.p.base);
-        RefreshRuntimes();
-        if (cr.quarantined > 0 || cr.userPs1Cleaned || cr.mfgSilenced) {
-            wchar_t msg[192];
-            swprintf(msg, 192, T(L"Temizlendi (%d \x00E7" L"ak\x0131\x015Fan dosya yedeklendi, kay\x0131tlar korundu) \x2714"), cr.quarantined);
-            ShowToast(msg);
-        } else {
-            ShowToast(T(L"\x00C7" L"ak\x0131\x015Fan dosya yok \x2014 kurulum temiz \x2714"));
-        }
-        break;
-    }
     case A_SAVES_RESTORE: SavesRestorePrev(); break;
     case A_SAVES_FOLDER: {
         std::wstring d = SavesBackupDir();
@@ -2218,7 +2235,8 @@ static void DrawSettings(Graphics& g, REAL sw, REAL sh, REAL s) {
             if ((r.id == R_UPD_AUTO || r.id == R_UPD_CHANNEL) && IsKozmosCore()) continue;
             if (r.kind == K_INFO) {
                 totalRowH += 26.0f * s + static_cast<REAL>(r.lines.size()) * 22.0f * s
-                           + (r.id == R_MODS ? modPillsH : 0.0f) + 6.0f * s
+                           + (r.id == R_MODS ? modPillsH : 0.0f)
+                           + ((r.id == R_UPD_PKG && S.ghInstalling) ? 40.0f * s : 0.0f) + 6.0f * s
                            + (r.actions.empty() ? 0.0f : 44.0f * s) + 14.0f * s;
             } else {
                 totalRowH += 50.0f * s;
@@ -2251,8 +2269,9 @@ static void DrawSettings(Graphics& g, REAL sw, REAL sh, REAL s) {
         if (r.tab != S.tab) continue;
         if ((r.id == R_UPD_AUTO || r.id == R_UPD_CHANNEL) && IsKozmosCore()) continue;  // Kozmos cekirdeginde gecersiz
         if (r.kind == K_INFO) {
+            REAL ghBarH = (r.id == R_UPD_PKG && S.ghInstalling) ? 40.0f * s : 0.0f;
             REAL rowHEst = 26.0f * s + static_cast<REAL>(r.lines.size()) * 22.0f * s
-                         + (r.id == R_MODS ? modPillsH : 0.0f) + 6.0f * s
+                         + (r.id == R_MODS ? modPillsH : 0.0f) + ghBarH + 6.0f * s
                          + (r.actions.empty() ? 0.0f : 44.0f * s) + 14.0f * s;
             if (useRowScroll && (cy + rowHEst < listTop - 4.0f || cy > listBottom + 4.0f)) {
                 cy += rowHEst;
@@ -2263,6 +2282,22 @@ static void DrawSettings(Graphics& g, REAL sw, REAL sh, REAL s) {
             for (auto& l : r.lines) {
                 g.DrawString(l.c_str(), -1, &infoFont, PointF(cx + 4.0f * s, ly), &mutedBr);
                 ly += 22.0f * s;
+            }
+            if (r.id == R_UPD_PKG && S.ghInstalling) {
+                REAL bwBar = std::max(220.0f * s, rowRight - cx - 16.0f * s);
+                REAL bhBar = 14.0f * s;
+                REAL bxBar = cx + 4.0f * s, byBar = ly + 4.0f * s;
+                SolidBrush trBg(Color(210, 18, 12, 34));
+                Pen trPen(Color(90, 255, 255, 255), 1.0f * s);
+                DrawRoundFilled(g, bxBar, byBar, bwBar, bhBar, 7.0f * s, trBg, &trPen);
+                int pctClamped = std::max(2, std::min(100, S.ghPct));
+                REAL fillW = bwBar * (static_cast<REAL>(pctClamped) / 100.0f);
+                LinearGradientBrush fillBr(PointF(bxBar, byBar), PointF(bxBar + bwBar, byBar + bhBar),
+                                           Color(255, 255, 60, 172), Color(255, 0, 245, 212));
+                DrawRoundFilled(g, bxBar, byBar, fillW, bhBar, 7.0f * s, fillBr);
+                SolidBrush cyBr(Color(245, 0, 245, 212));
+                g.DrawString(S.ghPhase.c_str(), -1, &infoFont, PointF(bxBar, byBar + bhBar + 4.0f * s), &cyBr);
+                ly += 40.0f * s;
             }
             if (r.id == R_MODS && !modPills.empty()) {
                 REAL mpTop = ly + 4.0f * s;

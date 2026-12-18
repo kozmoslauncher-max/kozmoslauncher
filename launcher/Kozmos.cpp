@@ -1309,6 +1309,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 g_uiState = UI_SETTINGS;
                 g_hoverId = HIT_NONE;
                 SetTimer(hwnd, 3, 500, nullptr);
+                if (!kz::S.ghBusy && kz::S.ghRel.ok && kz::S.ghRel.updateAvailable && !kz::S.ghRel.zipUrl.empty()) {
+                    kz::StartGithubInstall(hwnd);
+                }
                 InvalidateRect(hwnd, nullptr, FALSE);
             }
         } else if (act == HIT_CAR_PREV || act == HIT_CAR_NEXT) {
@@ -1587,9 +1590,23 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     }
+    case WM_KZ_GH_PROGRESS: {
+        kz::GhProgressMsg* pm = reinterpret_cast<kz::GhProgressMsg*>(lp);
+        if (pm) {
+            kz::S.ghPct = pm->pct;
+            kz::S.ghPhase = pm->text;
+            delete pm;
+            kz::RefreshUpdateInfo();
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
     case WM_KZ_GH_INSTALL_DONE: {
         kz::GhInstallResult* res = reinterpret_cast<kz::GhInstallResult*>(lp);
         kz::S.ghBusy = false;
+        kz::S.ghInstalling = false;
+        kz::S.ghPct = 0;
+        kz::S.ghPhase.clear();
         if (res) {
             if (!res->dlOk) {
                 ShowToast(T(L"GitHub indirme hatas\x0131: ") + kz::W(res->dlErr));
@@ -1688,6 +1705,9 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     g_playLogErr = g_baseDir + L"\\logs\\play.log.err";
 
     kz::InitPaths(g_baseDir);
+    if (kzcln::HasConflicts(g_baseDir) && !kzd::GameRunning()) {
+        kzcln::CleanConflicts(g_baseDir);
+    }
     kzcln::SyncStagedPolisMod(g_baseDir);
     kzcln::SilenceMfgPopup(g_baseDir);
     // paket guncellemesinden kalan eski launcher / yarim dosya

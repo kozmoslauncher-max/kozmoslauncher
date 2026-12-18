@@ -27,6 +27,8 @@
 
 namespace kzpk {
 
+using ProgressFn = void(*)(int pct, const wchar_t* phase, void* ctx);
+
 struct Result {
     std::wstring version;
     int written = 0, skipped = 0;
@@ -302,9 +304,11 @@ struct Planned {
     mz_uint index = 0;
 };
 
-inline Result Install(const std::wstring& base, const std::wstring& zipPath, bool fullDubArchive, bool gameRunning) {
+inline Result Install(const std::wstring& base, const std::wstring& zipPath, bool fullDubArchive, bool gameRunning,
+                      ProgressFn cb = nullptr, void* cbCtx = nullptr) {
     Result r;
     if (gameRunning) { r.code = 6; return r; }
+    if (cb) cb(78, L"Paket a\x00E7\x0131l\x0131yor...", cbCtx);
     std::string data;
     if (!ReadFileAll(zipPath, data)) { r.code = 1; return r; }
     mz_zip_archive za{};
@@ -326,10 +330,15 @@ inline Result Install(const std::wstring& base, const std::wstring& zipPath, boo
     r.version = W(m.version);
 
     // 2) dogrulama: paketteki her dosya manifestte olmali, izinli olmali ve SHA-256 tutmali
+    if (cb) cb(79, L"Dosyalar do\x011Frulan\x0131yor...", cbCtx);
     std::vector<Planned> plan;
     std::map<std::string, bool> seen;
     mz_uint n = mz_zip_reader_get_num_files(&za);
     for (mz_uint i = 0; i < n; ++i) {
+        if (cb && n > 0 && (i == 0 || (i % 40) == 0 || i + 1 == n)) {
+            int pct = 79 + static_cast<int>(7ULL * (i + 1) / n);
+            cb(pct, L"Dosyalar do\x011Frulan\x0131yor...", cbCtx);
+        }
         if (mz_zip_reader_is_file_a_directory(&za, i)) continue;
         mz_zip_archive_file_stat fs;
         if (!mz_zip_reader_file_stat(&za, i, &fs)) { r.code = 3; return r; }
@@ -368,17 +377,11 @@ inline Result Install(const std::wstring& base, const std::wstring& zipPath, boo
     }
 
     // 4) yedek + yaz
+    if (cb) cb(87, L"Yedekleniyor ve eski dosyalar temizleniyor...", cbCtx);
     std::wstring bdirName = L"guncelleme-" + Stamp();
     std::wstring bdir = base + L"\\kozmos\\yedek\\" + bdirName;
     MkDirs(bdir);
     std::string yedek = "[yedek]\r\nonceki_surum=" + ReadSmallA(VersionFile(base)) + "\r\nsurum=" + m.version + "\r\n[dosyalar]\r\n";
-    // shader-replace iceriyorsa eski artikalari temizle
-    for (auto& pl : todo) {
-        if (pl.relLow.compare(0, 21, "vodka\\shader-replace\\") == 0) {
-            kzcln::WipeStaleShaders(base);
-            break;
-        }
-    }
     for (auto& pl : todo) {
         std::wstring target = base + L"\\" + W(pl.writeRel);
         bool existed = FileExists(target);
@@ -397,7 +400,15 @@ inline Result Install(const std::wstring& base, const std::wstring& zipPath, boo
             break;
         }
     }
-    for (auto& pl : todo) {
+    const size_t totalTodo = todo.size();
+    for (size_t idx = 0; idx < totalTodo; ++idx) {
+        auto& pl = todo[idx];
+        if (cb && totalTodo > 0 && (idx == 0 || (idx % 20) == 0 || idx + 1 == totalTodo)) {
+            int pct = 88 + static_cast<int>(8ULL * (idx + 1) / totalTodo);
+            wchar_t msg[96];
+            swprintf_s(msg, L"Dosyalar kuruluyor (%zu / %zu)...", idx + 1, totalTodo);
+            cb(pct, msg, cbCtx);
+        }
         std::wstring target = base + L"\\" + W(pl.writeRel);
         MkDirs(Parent(target));
         size_t sz = 0;
@@ -422,7 +433,9 @@ inline Result Install(const std::wstring& base, const std::wstring& zipPath, boo
     if (r.code == 0) {
         WriteFileAll(VersionFile(base), m.version.data(), m.version.size());
         PruneBackups(base, 5);
+        if (cb) cb(98, L"\x00C7" L"ak\x0131\x015Fmalar temizleniyor ve modlar haz\x0131rlan\x0131yor...", cbCtx);
         kzcln::CleanConflicts(base);
+        if (cb) cb(100, L"G\x00FCncelleme tamamland\x0131 \x2714", cbCtx);
     }
     return r;
 }

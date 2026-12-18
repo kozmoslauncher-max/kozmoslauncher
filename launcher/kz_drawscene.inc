@@ -121,6 +121,9 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                 if (kz::S.pkgRestart) {
                     uLbl = T(L"G\x00DCNCELLEND\x0130  \x2022  YEN\x0130" L"DEN BA\x015ELAT");
                     dotCol = ui::kCyan;
+                } else if (kz::S.ghInstalling) {
+                    uLbl = T(L"G\x00DCNCELLEN\x0130YOR %") + std::to_wstring(kz::S.ghPct);
+                    dotCol = ui::kCyan;
                 } else if (kz::S.ghBusy) {
                     uLbl = T(L"G\x00DCNCELLEME KONTROL...");
                     dotCol = ui::kCyan;
@@ -140,13 +143,22 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                 REAL uy = (navMid - uh * 0.5f) + (uprs ? 1.5f * s : (-1.5f * uhv * s));
                 REAL urad = uh * 0.5f;
 
-                if (hasGhUpd || kz::S.pkgRestart) {
+                if (hasGhUpd || kz::S.pkgRestart || kz::S.ghInstalling) {
                     Color g0 = hasGhUpd ? Color(static_cast<BYTE>(60 + 50 * uhv), 255, 42, 146) : Color(static_cast<BYTE>(55 + 45 * uhv), 0, 245, 212);
                     SolidBrush glb(g0);
                     ui::FillRound(g, ux - 3.0f * s, uy - 2.0f * s, uw + 6.0f * s, uh + 4.0f * s, urad + 2.0f * s, glb);
                 }
-                SolidBrush uBg(Color(static_cast<BYTE>((hasGhUpd || kz::S.pkgRestart) ? 232 : (175 + 45 * uhv)), 18, 12, 34));
+                SolidBrush uBg(Color(static_cast<BYTE>((hasGhUpd || kz::S.pkgRestart || kz::S.ghInstalling) ? 232 : (175 + 45 * uhv)), 18, 12, 34));
                 ui::FillRound(g, ux, uy, uw, uh, urad, uBg);
+                if (kz::S.ghInstalling && kz::S.ghPct > 0) {
+                    GraphicsState uClip = g.Save();
+                    REAL fillW = uw * (static_cast<REAL>(std::max(2, std::min(100, kz::S.ghPct))) / 100.0f);
+                    g.SetClip(RectF(ux, uy, fillW, uh));
+                    LinearGradientBrush pBr(PointF(ux, uy), PointF(ux + uw, uy + uh),
+                                            Color(150, 255, 60, 172), Color(150, 0, 245, 212));
+                    ui::FillRound(g, ux, uy, uw, uh, urad, pBr);
+                    g.Restore(uClip);
+                }
                 if (hasGhUpd) {
                     LinearGradientBrush rBr(PointF(ux, uy), PointF(ux + uw, uy + uh), ui::kPink, ui::kCyan);
                     Pen rPen(&rBr, (1.5f + 0.5f * uhv) * s);

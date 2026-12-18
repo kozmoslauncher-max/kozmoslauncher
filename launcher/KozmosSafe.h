@@ -30,8 +30,16 @@ inline Safe Profile(const kzsc::Hw& h) {
     unsigned long long v = h.vramMB;
     s.amd = (h.vendor == 0x1002);
     s.lowVram = (v > 0 && v < 9000);
+    if (v > 0 && v < 6500) {
+        s.stream = "3000";
+    } else if (v > 0 && v < 9000) {
+        s.stream = "3800";
+    } else if ((v > 0 && v <= 10800) || (h.ramMB > 0 && h.ramMB <= 18000)) {
+        s.stream = "4500";
+    } else if (v > 0 && v <= 12800) {
+        s.stream = "5500";
+    }
     if (s.lowVram) {
-        s.stream = (v < 6500) ? "3000" : "4000";
         s.texDown = true;
         s.rtLow = true;
     }
@@ -41,7 +49,7 @@ inline Safe Profile(const kzsc::Hw& h) {
         if (v < 11500) s.texDown = true;
         s.prepare = "balanced";
     }
-    if (h.ramMB > 0 && h.ramMB < 15000) s.prepare = "balanced";
+    if (h.ramMB > 0 && h.ramMB <= 18000) s.prepare = "balanced";
     return s;
 }
 

@@ -13,6 +13,8 @@ namespace kzgh {
 
 static constexpr const char* kGithubRepo = "kozmoslauncher-max/kozmoslauncher";
 
+using ProgressFn = void(*)(int pct, unsigned long long doneBytes, unsigned long long totalBytes, const char* phase, void* ctx);
+
 struct ReleaseInfo {
     bool ok = false;
     bool updateAvailable = false;
@@ -126,7 +128,8 @@ inline std::string Sha256File(const std::wstring& path) {
 
 // WinHTTP uzerinden HTTPS GET / dosya indirme (301/302/307/308 yonlendirmelerini izler)
 inline bool HttpFetch(const std::wstring& initialUrl, std::string* outBody, const std::wstring& destFile,
-                      unsigned long long maxBytes, std::string& errOut, bool acceptJson = false) {
+                      unsigned long long maxBytes, std::string& errOut, bool acceptJson = false,
+                      ProgressFn cb = nullptr, void* cbCtx = nullptr, int pctStart = 0, int pctEnd = 70) {
     std::wstring curUrl = initialUrl;
     HINTERNET hSes = WinHttpOpen(L"KozmosLauncher/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
@@ -225,7 +228,17 @@ inline bool HttpFetch(const std::wstring& initialUrl, std::string* outBody, cons
         }
         if (outBody) outBody->clear();
 
+        unsigned long long contentLen = 0;
+        {
+            wchar_t clBuf[64]{};
+            DWORD clSz = sizeof(clBuf);
+            if (WinHttpQueryHeaders(hReq, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, clBuf, &clSz, WINHTTP_NO_HEADER_INDEX)) {
+                contentLen = _wcstoui64(clBuf, nullptr, 10);
+            }
+        }
         unsigned long long total = 0;
+        ULONGLONG lastCbTick = 0;
+        if (cb) cb(pctStart, 0, contentLen, "download", cbCtx);
         std::vector<char> chunk(65536);
         bool ioOk = true;
         while (true) {
@@ -251,6 +264,15 @@ inline bool HttpFetch(const std::wstring& initialUrl, std::string* outBody, cons
                 }
             } else if (outBody) {
                 outBody->append(chunk.data(), got);
+            }
+            if (cb && contentLen > 0) {
+                ULONGLONG nowTick = GetTickCount64();
+                if (nowTick - lastCbTick >= 80 || total >= contentLen) {
+                    lastCbTick = nowTick;
+                    unsigned long long span = static_cast<unsigned long long>((std::max)(0, pctEnd - pctStart));
+                    int pct = pctStart + static_cast<int>((std::min)(span, (total * span) / contentLen));
+                    cb(pct, total, contentLen, "download", cbCtx);
+                }
             }
         }
 
@@ -421,15 +443,17 @@ inline bool FindExpectedSha256(const std::string& sumsText, const std::string& t
     return false;
 }
 
-inline bool DownloadAndVerify(const ReleaseInfo& rel, const std::wstring& destZip, std::string& errOut) {
+inline bool DownloadAndVerify(const ReleaseInfo& rel, const std::wstring& destZip, std::string& errOut,
+                              ProgressFn cb = nullptr, void* cbCtx = nullptr) {
     if (rel.zipUrl.empty()) {
         errOut = "Guncelleme paketi (KozmosUpdate.zip) baglantisi yok";
         return false;
     }
-    if (!HttpFetch(Utf8ToWide(rel.zipUrl), nullptr, destZip, 1600uLL * 1024 * 1024, errOut, false)) {
+    if (!HttpFetch(Utf8ToWide(rel.zipUrl), nullptr, destZip, 1600uLL * 1024 * 1024, errOut, false, cb, cbCtx, 2, 70)) {
         DeleteFileW(destZip.c_str());
         return false;
     }
+    if (cb) cb(72, 0, 0, "sha256", cbCtx);
     if (!rel.sumsUrl.empty()) {
         std::string sumsBody, sumErr;
         if (!HttpFetch(Utf8ToWide(rel.sumsUrl), &sumsBody, L"", 1024uLL * 1024, sumErr, false)) {
@@ -447,6 +471,7 @@ inline bool DownloadAndVerify(const ReleaseInfo& rel, const std::wstring& destZi
             }
         }
     }
+    if (cb) cb(78, 0, 0, "verify_done", cbCtx);
     return true;
 }
 

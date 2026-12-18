@@ -35,7 +35,7 @@
 #include "KozmosSafe.h"   // 8 GB VRAM / AMD guvenli profil (launcher ile ortak)
 #include "KozmosClean.h"  // kayitlara dokunmadan cakisim / eski shader temizligi
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.0.2"
+#define KOZMOS_VERSION L"1.0.3"
 #endif
 #include "kz_fx.h"
 
@@ -687,10 +687,10 @@ static void WriteConfigs() {
     std::string fgen = rtx ? "dlss" : "xess";
     static const char* upMode[4] = {"performance", "balanced", "quality", "quality"};
     std::string tex = v < 4000 ? "2 levels down" : (v < 6000 || t == 0) ? "1 level down" : "full";
-    std::string sb = v <= 4500 ? "2000" : v <= 6500 ? "3000" : v <= 8500 ? "4000" : "default";
     std::string fg = Val(R_FG);
     bool hiFg = (fg == "3x" || fg == "4x");
-    const kzsf::Safe safe = kzsf::Profile(g_scHw);  // 8 GB VRAM / AMD: RT dusuk, doku bir seviye asagi
+    const kzsf::Safe safe = kzsf::Profile(g_scHw);  // donanima gore VRAM / RAM akis korumasi
+    std::string sb = safe.stream;
     if (safe.texDown && tex == "full") tex = "1 level down";
 
     // kurulu Kozmos surumu (launcher > GUNCELLEME paket bilgisi ve sag alt etiket)
