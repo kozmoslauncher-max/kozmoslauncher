@@ -892,7 +892,8 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
     const int movementM = ui::create("Movement", "player_movement");
     const int firstPersonM = ui::create("First Person", "player_first_person");
     const int storyM = ui::create("Jason & Lucia", "jason_lucia");
-    for (int sub : {abilitiesM, movementM, firstPersonM, storyM}) ui::get(sub).rememberAs = "player";
+    for (int sub : {abilitiesM, movementM, storyM}) ui::get(sub).rememberAs = "player";
+    ui::get(firstPersonM).remember = false;  // never force first-person on startup; toggle with V
     ui::get(heatM).newIn = "0.11.0";  // NEW on the Heat link until it's opened
     ui::get(heatM).remember = false;  // a heat doesn't outlive the session: its switches never come back (Remember Options)
     const int criminalM = criminal::buildMenu();

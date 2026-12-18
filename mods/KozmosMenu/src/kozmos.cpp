@@ -923,7 +923,7 @@ const char* kKozmosDefBinds =
     "RightStickMouse = Mouse5\r\nMoveUp = W\r\nMoveDown = S\r\nMoveLeft = A\r\nMoveRight = D\r\n"
     "Sprint = none\r\nSprintMode = tap\r\nRT = Mouse1\r\nLT = Mouse2\r\nA = Space, Enter\r\n"
     "B = Ctrl, Backspace\r\nX = R, G\r\nY = F\r\nLB = Tab, Q\r\nRB = E\r\nLS = Shift\r\nRS = C\r\n"
-    "Menu = Esc, P\r\nView = M\r\nDpadUp = Up, T\r\nDpadDown = Down\r\nDpadLeft = Mouse3, Left\r\n"
+    "Menu = Esc, P\r\nView = M\r\nDpadUp = Up\r\nDpadDown = Down\r\nDpadLeft = Mouse3, Left\r\n"
     "DpadRight = Right\r\nLookUp = I\r\nLookDown = K\r\nLookLeft = J\r\nLookRight = L\r\n";
 
 const char* kGta5DefBinds =
@@ -1303,8 +1303,8 @@ void drawToggleSwitch(float px, float py, float ph, bool on, bool sel, float px1
         drawImage(tex, swX, swY, swW, swH, sel ? 1.0f : 0.92f);
         return;
     }
-    const uint32_t trackCol = on ? (sel ? 0xD8AE62EEu : 0xB8904ED8u) : (sel ? 0x202532F0u : 0x161A24EEu);
-    const uint32_t borderCol = on ? 0xE5B869FFu : (sel ? 0xFFFFFF48u : 0xFFFFFF22u);
+    const uint32_t trackCol = on ? (sel ? 0xFF3CACEEu : 0xD62A8FD8u) : (sel ? 0x202532F0u : 0x161A24EEu);
+    const uint32_t borderCol = on ? 0xFF3CACFFu : (sel ? 0xFFFFFF48u : 0xFFFFFF22u);
     drawRect(swX, swY, swW, swH, trackCol);
     drawRect(swX, swY, swW, py1, borderCol);
     drawRect(swX, swY + swH - py1, swW, py1, borderCol);
@@ -1325,15 +1325,15 @@ void ctlDrawOverlay(double now) {
     const float x = 0.095f, y = 0.060f, w = 0.810f, h = 0.880f;
     const float px1 = ui::PX(1.0f), py1 = ui::PY(1.0f);
 
-    // 1. Arka plan perde + derin golge + Vice Obsidian Editorial panel
+    // 1. Arka plan perde + derin golge + Vice City Neon panel
     drawRect(0.0f, 0.0f, 1.0f, 1.0f, 0x040509CCu);
     drawRect(x - ui::PX(6.0f), y + ui::PY(8.0f), w + ui::PX(12.0f), h + ui::PY(14.0f), 0x00000084u);
     if (g_f10Tex.panel >= 0) {
         drawImage(g_f10Tex.panel, x, y, w, h, 0.98f);
     } else {
         drawRect(x - ui::PX(2.0f), y + ui::PY(3.0f), w + ui::PX(4.0f), h + ui::PY(5.0f), 0x0000009Eu);
-        drawRect(x, y, w, h, 0x0B0D14F4u);
-        drawRect(x, y, w, py1 * 2.5f, 0xE5B869CCu);
+        drawRect(x, y, w, h, 0x100B1CF4u);
+        drawRect(x, y, w, py1 * 2.5f, 0xFF3CACCCu);
         drawRect(x, y, px1, h, 0xFFFFFF1Eu);
         drawRect(x + w - px1, y, px1, h, 0xFFFFFF1Eu);
         drawRect(x, y + h - py1, w, py1, 0xFFFFFF22u);
@@ -1353,7 +1353,7 @@ void ctlDrawOverlay(double now) {
     if (g_f10Tex.header >= 0) {
         drawImage(g_f10Tex.header, x, y, w, headerH, 0.99f);
     } else {
-        drawRect(x, y + py1 * 3.0f, w, headerH - py1 * 3.0f, 0x0D1017EAu);
+        drawRect(x, y + py1 * 3.0f, w, headerH - py1 * 3.0f, 0x160F26EAu);
         drawRect(x, y + headerH, w, py1, 0xFFFFFF1Cu);
     }
 
@@ -1362,11 +1362,11 @@ void ctlDrawOverlay(double now) {
     if (g_f10Tex.kzBadge >= 0) {
         drawImage(g_f10Tex.kzBadge, badgeX, badgeY, badgeW, badgeH, 0.98f);
     } else {
-        drawRect(badgeX, badgeY, badgeW, badgeH, 0x1A1D24F0u);
-        drawRect(badgeX, badgeY, badgeW, py1 * 1.5f, 0xE5B869E0u);
-        drawRect(badgeX, badgeY + badgeH - py1 * 1.5f, badgeW, py1 * 1.5f, 0xE5B86990u);
+        drawRect(badgeX, badgeY, badgeW, badgeH, 0x221638F0u);
+        drawRect(badgeX, badgeY, badgeW, py1 * 1.5f, 0xFF3CACE0u);
+        drawRect(badgeX, badgeY + badgeH - py1 * 1.5f, badgeW, py1 * 1.5f, 0xFF56B890u);
     }
-    txt("KZ", badgeX + badgeW * 0.5f, badgeY + badgeH * 0.5f, 0.0156f, 0xE5B869FFu, 1);
+    txt("KZ", badgeX + badgeW * 0.5f, badgeY + badgeH * 0.5f, 0.0156f, 0xFF3CACFFu, 1);
 
     const float hdrTxtX = badgeX + badgeW + 0.012f;
     txt(reinterpret_cast<const char*>(u8"KOZMOS  \u2022  OYUN \u0130\u00C7\u0130 AYARLAR"),
@@ -1380,13 +1380,13 @@ void ctlDrawOverlay(double now) {
     if (g_f10Tex.badge >= 0) {
         drawImage(g_f10Tex.badge, syncX, syncY, syncW, syncH, 0.96f);
     } else {
-        drawRect(syncX, syncY, syncW, syncH, 0x19382C40u);
-        drawRect(syncX, syncY, syncW, py1, 0x4EC68AA0u);
-        drawRect(syncX, syncY + syncH - py1, syncW, py1, 0x4EC68A70u);
+        drawRect(syncX, syncY, syncW, syncH, 0x0A2E3440u);
+        drawRect(syncX, syncY, syncW, py1, 0x00F5D4A0u);
+        drawRect(syncX, syncY + syncH - py1, syncW, py1, 0x00F5D470u);
     }
-    drawRect(syncX + 0.011f, syncY + syncH * 0.5f - 0.0030f, 0.0045f, 0.0065f, 0x4EC68AFFu);
+    drawRect(syncX + 0.011f, syncY + syncH * 0.5f - 0.0030f, 0.0045f, 0.0065f, 0x00F5D4FFu);
     txt(reinterpret_cast<const char*>(u8"CANLI SENKRON"),
-        syncX + 0.022f, syncY + syncH * 0.5f, 0.0122f, 0x92E8BFFF, 0);
+        syncX + 0.022f, syncY + syncH * 0.5f, 0.0122f, 0x66FBE8FFu, 0);
 
     if (g_menuPage == 2) {
         const float pw = 0.195f, ph = 0.030f, px = syncX - pw - 0.008f, py = syncY;
@@ -1397,11 +1397,11 @@ void ctlDrawOverlay(double now) {
         if (g_f10Tex.pillSel >= 0) {
             drawImage(g_f10Tex.pillSel, px, py, pw, ph, 0.96f);
         } else {
-            drawRect(px, py, pw, ph, 0x151922F0u);
-            drawRect(px, py, pw, py1, 0xE5B869C0u);
-            drawRect(px, py + ph - py1, pw, py1, 0xE5B86980u);
+            drawRect(px, py, pw, ph, 0x1E1534F0u);
+            drawRect(px, py, pw, py1, 0xFF56B8C0u);
+            drawRect(px, py + ph - py1, pw, py1, 0xFF56B880u);
         }
-        txt(profLbl.c_str(), px + pw * 0.5f, py + ph * 0.5f, 0.0126f, 0xF2D8A6FFu, 1);
+        txt(profLbl.c_str(), px + pw * 0.5f, py + ph * 0.5f, 0.0126f, 0xFF99D6FFu, 1);
     }
 
     // 2. Sol Kenar Cubugu (Sidebar) ve Sag Calisma Alani
@@ -1416,14 +1416,14 @@ void ctlDrawOverlay(double now) {
     if (g_f10Tex.sidebar >= 0) {
         drawImage(g_f10Tex.sidebar, x, bodyY, sideW, bodyH, 0.97f);
     } else {
-        drawRect(x, bodyY, sideW, bodyH, 0x0C0F16ECu);
+        drawRect(x, bodyY, sideW, bodyH, 0x130C22ECu);
         drawRect(workX - px1, bodyY, px1, bodyH, 0xFFFFFF18u);
     }
     if (g_f10Tex.footer >= 0) {
         drawImage(g_f10Tex.footer, x, footY, w, footH, 0.98f);
     } else {
         drawRect(x, footY, w, py1, 0xFFFFFF1Cu);
-        drawRect(x, footY + py1, w, footH - py1, 0x0A0C12F2u);
+        drawRect(x, footY + py1, w, footH - py1, 0x0E0919F2u);
     }
 
     static const char* const kPageNames[4] = {
@@ -1449,9 +1449,9 @@ void ctlDrawOverlay(double now) {
         if (tabTex >= 0) {
             drawImage(tabTex, x + sbPad, sbCurY, sbCardW, sbCardH, active ? 0.99f : 0.90f);
         } else {
-            drawRect(x + sbPad, sbCurY, sbCardW, sbCardH, active ? 0xECEFF4F8u : 0x121620D8u);
+            drawRect(x + sbPad, sbCurY, sbCardW, sbCardH, active ? 0xECEFF4F8u : 0x1B132ED8u);
             if (active) {
-                drawRect(x + sbPad, sbCurY, 0.0036f, sbCardH, 0xD6A24AFFu);
+                drawRect(x + sbPad, sbCurY, 0.0036f, sbCardH, 0xFF3CACFFu);
                 drawRect(x + sbPad, sbCurY, sbCardW, py1, 0xFFFFFF88u);
             } else {
                 drawRect(x + sbPad, sbCurY + sbCardH - py1, sbCardW, py1, 0xFFFFFF10u);
@@ -1477,7 +1477,7 @@ void ctlDrawOverlay(double now) {
     };
     for (int li = 0; li < 5; ++li) {
         const float ly = legY + 0.028f + float(li) * 0.020f;
-        txt(kLeg[li][0], x + sbPad + 0.004f, ly, 0.0114f, 0xE5B869E8u, 0);
+        txt(kLeg[li][0], x + sbPad + 0.004f, ly, 0.0114f, 0xFF56B8E8u, 0);
         txt(kLeg[li][1], x + sbPad + 0.042f, ly, 0.0114f, 0xA6AFC2FFu, 0);
     }
 
@@ -1522,7 +1522,7 @@ void ctlDrawOverlay(double now) {
                 drawImage(g_f10Tex.rowSel, workX + wp, animY, listW, rowH, 0.99f);
             } else {
                 drawRect(workX + wp, animY, listW, rowH, 0xECEFF4F8u);
-                drawRect(workX + wp, animY, 0.0038f, rowH, 0xD6A24AFFu);
+                drawRect(workX + wp, animY, 0.0038f, rowH, 0xFF3CACFFu);
                 drawRect(workX + wp, animY, listW, py1, 0xFFFFFF88u);
             }
         }
@@ -1536,9 +1536,9 @@ void ctlDrawOverlay(double now) {
                 if (g_f10Tex.secBar >= 0) {
                     drawImage(g_f10Tex.secBar, workX + wp, ry + 0.005f, listW, rowH - 0.010f, 0.95f);
                 } else {
-                    drawRect(workX + wp + 0.002f, ry + rowH * 0.56f, 0.009f, py1 * 2.5f, 0xE5B869EEu);
+                    drawRect(workX + wp + 0.002f, ry + rowH * 0.56f, 0.009f, py1 * 2.5f, 0xFF3CACEEu);
                 }
-                txt(o.label, workX + wp + 0.018f, ry + rowH * 0.52f, 0.0124f, 0xE5B869F0u, 0);
+                txt(o.label, workX + wp + 0.018f, ry + rowH * 0.52f, 0.0124f, 0xFF56B8F0u, 0);
                 if (g_f10Tex.secBar < 0) {
                     const float tw = ui::textWidth(o.label, 0.0122f);
                     const float lx = workX + wp + 0.024f + tw;
@@ -1553,15 +1553,15 @@ void ctlDrawOverlay(double now) {
                 if (g_f10Tex.rowIdle >= 0) {
                     drawImage(g_f10Tex.rowIdle, workX + wp, ry, listW, rowH, 0.92f);
                 } else {
-                    drawRect(workX + wp, ry, listW, rowH, 0x12151EA8u);
+                    drawRect(workX + wp, ry, listW, rowH, 0x1B132EA8u);
                     drawRect(workX + wp, ry + rowH - py1, listW, py1, 0xFFFFFF10u);
                 }
             }
 
             // Canli / Yeniden Baslatma durum noktasi
             const uint32_t dotCol = isSel
-                ? (o.liveImmediate ? 0x158858FFu : 0xB86A14FFu)
-                : (o.liveImmediate ? 0x4EC68AFFu : 0xE5B869FFu);
+                ? (o.liveImmediate ? 0x009E88FFu : 0xC71F7EFFu)
+                : (o.liveImmediate ? 0x00F5D4FFu : 0xFF3CACFFu);
             drawRect(workX + wp + 0.012f, ry + rowH * 0.5f - 0.0025f, 0.0040f, 0.0055f, dotCol);
 
             txtSh(ui::fitText(o.label, listW * 0.54f, 0.0156f).c_str(),
@@ -1574,7 +1574,7 @@ void ctlDrawOverlay(double now) {
                 const char* stTxt = setDisplayVal(o).c_str();
                 const uint32_t stCol = isSel
                     ? (isOn ? 0x0B0D14FFu : 0x454D5EFFu)
-                    : (isOn ? 0xE5B869FFu : 0x8E97ABFFu);
+                    : (isOn ? 0xFF3CACFFu : 0x8E97ABFFu);
                 txtSh(stTxt, swAreaX - 0.010f, ry + rowH * 0.5f, 0.0140f, stCol, 2, !isSel);
                 drawToggleSwitch(swAreaX, ry, rowH, isOn, isSel, px1, py1);
             } else {
@@ -1585,14 +1585,14 @@ void ctlDrawOverlay(double now) {
                 if (pTex >= 0) {
                     drawImage(pTex, pillX, pillY, pillW, pillH, isSel ? 0.99f : 0.92f);
                 } else {
-                    drawRect(pillX, pillY, pillW, pillH, isSel ? 0x151923F8u : 0x0E111AE0u);
-                    drawRect(pillX, pillY, pillW, py1, isSel ? 0xE5B869C8u : 0xFFFFFF22u);
-                    drawRect(pillX, pillY + pillH - py1, pillW, py1, isSel ? 0xE5B86980u : 0xFFFFFF14u);
+                    drawRect(pillX, pillY, pillW, pillH, isSel ? 0x211738F8u : 0x171028E0u);
+                    drawRect(pillX, pillY, pillW, py1, isSel ? 0xFF56B8C8u : 0xFFFFFF22u);
+                    drawRect(pillX, pillY + pillH - py1, pillW, py1, isSel ? 0xFF56B880u : 0xFFFFFF14u);
                 }
 
                 if (isSel) {
-                    txt("<", pillX + 0.014f, pillY + pillH * 0.5f - 0.0015f, 0.0145f, 0xE5B869FFu, 1);
-                    txt(">", pillX + pillW - 0.014f, pillY + pillH * 0.5f - 0.0015f, 0.0145f, 0xE5B869FFu, 1);
+                    txt("<", pillX + 0.014f, pillY + pillH * 0.5f - 0.0015f, 0.0145f, 0xFF3CACFFu, 1);
+                    txt(">", pillX + pillW - 0.014f, pillY + pillH * 0.5f - 0.0015f, 0.0145f, 0xFF3CACFFu, 1);
                 }
                 const std::string valTxt = ui::fitText(setDisplayVal(o), pillW - 0.048f, 0.0142f);
                 txt(valTxt.c_str(), pillX + pillW * 0.5f, pillY + pillH * 0.5f - 0.0015f,
@@ -1616,7 +1616,7 @@ void ctlDrawOverlay(double now) {
                             drawImage(sTex, sx, segY, barW, segH, curSeg ? (isSel ? 1.0f : 0.88f) : 0.80f);
                         } else {
                             drawRect(sx, segY, barW, segH,
-                                     curSeg ? (isSel ? 0xE5B869FFu : 0xE5B8698Cu) : 0xFFFFFF20u);
+                                     curSeg ? (isSel ? 0xFF3CACFFu : 0xFF56B88Cu) : 0xFFFFFF20u);
                         }
                     }
                 }
@@ -1633,7 +1633,7 @@ void ctlDrawOverlay(double now) {
             const float thumbH = std::max(0.036f, sbH * (float(kMaxVis) / float(idxs.size())));
             const float thumbY = listY + (sbH - thumbH) * (float(scroll) / float(std::max(1, maxSc)));
             if (g_f10Tex.scrThumb >= 0) drawImage(g_f10Tex.scrThumb, sbX, thumbY, sbW, thumbH, 0.98f);
-            else drawRect(sbX, thumbY, sbW, thumbH, 0xE5B869CCu);
+            else drawRect(sbX, thumbY, sbW, thumbH, 0xFF3CACCCu);
         }
 
         // Alt Aciklama Kutusu
@@ -1641,8 +1641,8 @@ void ctlDrawOverlay(double now) {
         if (g_f10Tex.descCard >= 0) {
             drawImage(g_f10Tex.descCard, workX + wp, descY, innerW, descH, 0.97f);
         } else {
-            drawRect(workX + wp, descY, innerW, descH, 0x0E111AEBu);
-            drawRect(workX + wp, descY, 0.0036f, descH, 0xE5B869EEu);
+            drawRect(workX + wp, descY, innerW, descH, 0x171028EBu);
+            drawRect(workX + wp, descY, 0.0036f, descH, 0xFF3CACEEu);
             drawRect(workX + wp, descY, innerW, py1, 0xFFFFFF1Au);
         }
         if (!idxs.empty() && !g_setOpts[idxs[sel]].isHeader) {
@@ -1650,8 +1650,8 @@ void ctlDrawOverlay(double now) {
             const char* liveBadge = curO.liveImmediate
                 ? reinterpret_cast<const char*>(u8"ANINDA UYGULANIR")
                 : reinterpret_cast<const char*>(u8"YEN\u0130DEN BA\u015ELATMADA");
-            const uint32_t bCol = curO.liveImmediate ? 0x62D89EFFu : 0xE5B869FFu;
-            const uint32_t bBg  = curO.liveImmediate ? 0x1A382C40u : 0x33281440u;
+            const uint32_t bCol = curO.liveImmediate ? 0x00F5D4FFu : 0xFF3CACFFu;
+            const uint32_t bBg  = curO.liveImmediate ? 0x0A2E3440u : 0x3A143240u;
             txt(curO.label, workX + wp + 0.016f, descY + 0.020f, 0.0146f, 0xF4F6FAFFu, 0);
 
             const float bw = ui::textWidth(liveBadge, 0.0118f) + 0.022f, bh = 0.024f;
@@ -1688,9 +1688,9 @@ void ctlDrawOverlay(double now) {
         if (cTex >= 0) {
             drawImage(cTex, tx, tabY, oneTabW, tabH, active ? 0.99f : 0.88f);
         } else {
-            drawRect(tx, tabY, oneTabW, tabH, active ? 0xECEFF4F8u : 0x121620D8u);
+            drawRect(tx, tabY, oneTabW, tabH, active ? 0xECEFF4F8u : 0x1B132ED8u);
             drawRect(tx, tabY + tabH - py1 * (active ? 2.5f : 1.0f), oneTabW, py1 * (active ? 2.5f : 1.0f),
-                     active ? 0xD6A24AFFu : 0xFFFFFF18u);
+                     active ? 0xFF3CACFFu : 0xFFFFFF18u);
         }
         txtSh(ui::fitText(kCtlTabNames[i], oneTabW - 0.008f, 0.0130f).c_str(),
               tx + oneTabW * 0.5f, tabY + tabH * 0.5f, 0.0130f,
@@ -1702,7 +1702,7 @@ void ctlDrawOverlay(double now) {
     if (g_f10Tex.secBar >= 0) {
         drawImage(g_f10Tex.secBar, workX + wp, catY, innerW, catH, 0.94f);
     }
-    txt(kCtlCatTitles[g_ctlCat], workX + wp + 0.012f, catY + catH * 0.5f, 0.0138f, 0xE5B869FFu, 0);
+    txt(kCtlCatTitles[g_ctlCat], workX + wp + 0.012f, catY + catH * 0.5f, 0.0138f, 0xFF3CACFFu, 0);
     if (g_ctlCat == 4 || g_ctlCat == 6) {
         txt(reinterpret_cast<const char*>(u8"Radyo: Yukar\u0131/A\u015Fa\u011F\u0131/Sa\u011Fa/Sola kayd\u0131r"),
             workX + wp + innerW - 0.012f, catY + catH * 0.5f, 0.0118f, 0x9CA5BAFFu, 2);
@@ -1735,7 +1735,7 @@ void ctlDrawOverlay(double now) {
             drawImage(g_f10Tex.rowSel, workX + wp, animY, listW, rowH, 0.99f);
         } else {
             drawRect(workX + wp, animY, listW, rowH, 0xECEFF4F8u);
-            drawRect(workX + wp, animY, 0.0038f, rowH, 0xD6A24AFFu);
+            drawRect(workX + wp, animY, 0.0038f, rowH, 0xFF3CACFFu);
             drawRect(workX + wp, animY, listW, py1, 0xFFFFFF88u);
         }
     }
@@ -1746,13 +1746,13 @@ void ctlDrawOverlay(double now) {
         const bool sel = (r == g_ctlRow);
         const bool cap = (sel && g_ctlCapturing);
         if (cap) {
-            drawRect(workX + wp, ry, listW, rowH, 0x1D222EE8u);
-            drawRect(workX + wp, ry, 0.0038f, rowH, 0xE5B869FFu);
+            drawRect(workX + wp, ry, listW, rowH, 0x2A1842E8u);
+            drawRect(workX + wp, ry, 0.0038f, rowH, 0xFF3CACFFu);
         } else if (!sel) {
             if (g_f10Tex.rowIdle >= 0) {
                 drawImage(g_f10Tex.rowIdle, workX + wp, ry, listW, rowH, 0.92f);
             } else {
-                drawRect(workX + wp, ry, listW, rowH, 0x12151EA8u);
+                drawRect(workX + wp, ry, listW, rowH, 0x1B132EA8u);
                 drawRect(workX + wp, ry + rowH - py1, listW, py1, 0xFFFFFF10u);
             }
         }
@@ -1765,10 +1765,10 @@ void ctlDrawOverlay(double now) {
             const char* capTxt = reinterpret_cast<const char*>(u8"Tu\u015Fa bas (Klavye / Fare)...");
             const float pillW = 0.220f, pillH = rowH - 0.013f;
             const float pillX = workX + wp + listW - 0.008f - pillW, pillY = ry + 0.0065f;
-            drawRect(pillX, pillY, pillW, pillH, 0x2B2416EEu);
-            drawRect(pillX, pillY, pillW, py1, 0xE5B869EEu);
-            drawRect(pillX, pillY + pillH - py1, pillW, py1, 0xE5B869AAu);
-            txt(capTxt, pillX + pillW * 0.5f, pillY + pillH * 0.5f, 0.0138f, 0xF5D28BFFu, 1);
+            drawRect(pillX, pillY, pillW, pillH, 0x2A1228EEu);
+            drawRect(pillX, pillY, pillW, py1, 0xFF3CACEEu);
+            drawRect(pillX, pillY + pillH - py1, pillW, py1, 0xFF3CACAAu);
+            txt(capTxt, pillX + pillW * 0.5f, pillY + pillH * 0.5f, 0.0138f, 0xFF77C8FFu, 1);
         } else if (!b.tuneVals.empty()) {
             const bool isBinary = (b.tuneVals.size() == 2 &&
                 ((b.tuneVals[0] == "0" && b.tuneVals[1] == "1") ||
@@ -1778,7 +1778,7 @@ void ctlDrawOverlay(double now) {
                 const float swAreaX = workX + wp + listW - 0.056f;
                 const uint32_t stCol = darkInkRow
                     ? (isOn ? 0x0B0D14FFu : 0x454D5EFFu)
-                    : (isOn ? 0xE5B869FFu : 0x8E97ABFFu);
+                    : (isOn ? 0xFF3CACFFu : 0x8E97ABFFu);
                 txtSh(ctlEntryDisp(b).c_str(), swAreaX - 0.010f, ry + rowH * 0.5f, 0.0138f,
                       stCol, 2, !darkInkRow);
                 drawToggleSwitch(swAreaX, ry, rowH, isOn, sel, px1, py1);
@@ -1789,13 +1789,13 @@ void ctlDrawOverlay(double now) {
                 if (pTex >= 0) {
                     drawImage(pTex, pillX, pillY, pillW, pillH, sel ? 0.99f : 0.92f);
                 } else {
-                    drawRect(pillX, pillY, pillW, pillH, sel ? 0x151923F8u : 0x0E111AE0u);
-                    drawRect(pillX, pillY, pillW, py1, sel ? 0xE5B869C8u : 0xFFFFFF22u);
-                    drawRect(pillX, pillY + pillH - py1, pillW, py1, sel ? 0xE5B86980u : 0xFFFFFF14u);
+                    drawRect(pillX, pillY, pillW, pillH, sel ? 0x211738F8u : 0x171028E0u);
+                    drawRect(pillX, pillY, pillW, py1, sel ? 0xFF56B8C8u : 0xFFFFFF22u);
+                    drawRect(pillX, pillY + pillH - py1, pillW, py1, sel ? 0xFF56B880u : 0xFFFFFF14u);
                 }
                 if (sel) {
-                    txt("<", pillX + 0.013f, pillY + pillH * 0.5f, 0.0140f, 0xE5B869FFu, 1);
-                    txt(">", pillX + pillW - 0.013f, pillY + pillH * 0.5f, 0.0140f, 0xE5B869FFu, 1);
+                    txt("<", pillX + 0.013f, pillY + pillH * 0.5f, 0.0140f, 0xFF3CACFFu, 1);
+                    txt(">", pillX + pillW - 0.013f, pillY + pillH * 0.5f, 0.0140f, 0xFF3CACFFu, 1);
                 }
                 txt(ui::fitText(ctlEntryDisp(b), pillW - 0.044f, 0.0138f).c_str(),
                     pillX + pillW * 0.5f, pillY + pillH * 0.5f, 0.0138f, sel ? 0xF5F7FAFFu : 0xBCC5D8FFu, 1);
@@ -1822,17 +1822,17 @@ void ctlDrawOverlay(double now) {
                     drawImage(capTex, cx, capY, cw, capH, isUnbound ? 0.65f : (sel ? 0.99f : 0.94f));
                 } else {
                     const uint32_t capBg = isUnbound ? 0x10131CB0u : (sel ? 0x1C2029F5u : 0x151922ECu);
-                    const uint32_t capTop = isUnbound ? 0xFFFFFF18u : (sel ? 0xE5B869C8u : 0xFFFFFF38u);
+                    const uint32_t capTop = isUnbound ? 0xFFFFFF18u : (sel ? 0xFF56B8C8u : 0xFFFFFF38u);
                     const uint32_t capBot = isUnbound ? 0x00000080u : 0x04060CE8u;
                     drawRect(cx, capY, cw, capH, capBg);
                     drawRect(cx, capY, cw, py1, capTop);
                     drawRect(cx, capY + capH - py1 * 2.0f, cw, py1 * 2.0f, capBot);
-                    drawRect(cx, capY, px1, capH, isUnbound ? 0xFFFFFF14u : (sel ? 0xE5B86960u : 0xFFFFFF20u));
-                    drawRect(cx + cw - px1, capY, px1, capH, isUnbound ? 0xFFFFFF14u : (sel ? 0xE5B86960u : 0xFFFFFF20u));
+                    drawRect(cx, capY, px1, capH, isUnbound ? 0xFFFFFF14u : (sel ? 0xFF56B860u : 0xFFFFFF20u));
+                    drawRect(cx + cw - px1, capY, px1, capH, isUnbound ? 0xFFFFFF14u : (sel ? 0xFF56B860u : 0xFFFFFF20u));
                 }
                 txt(ui::fitText(label, cw - 0.010f, 0.0134f).c_str(),
                     cx + cw * 0.5f, capY + capH * 0.5f - py1 * 0.5f,
-                    0.0134f, isUnbound ? 0x8E96AAFFu : (sel ? 0xF5D28BFFu : 0xEDF0F7FFu), 1);
+                    0.0134f, isUnbound ? 0x8E96AAFFu : (sel ? 0xFF77C8FFu : 0xEDF0F7FFu), 1);
                 rightCursor = cx - 0.006f;
             }
         }
@@ -1847,7 +1847,7 @@ void ctlDrawOverlay(double now) {
         const float thumbH = std::max(0.036f, sbH * (float(kCtlMaxVis) / float(idxs.size())));
         const float thumbY = listY + (sbH - thumbH) * (float(ctlScroll) / float(std::max(1, int(idxs.size()) - kCtlMaxVis)));
         if (g_f10Tex.scrThumb >= 0) drawImage(g_f10Tex.scrThumb, sbX, thumbY, sbW, thumbH, 0.98f);
-        else drawRect(sbX, thumbY, sbW, thumbH, 0xE5B869CCu);
+        else drawRect(sbX, thumbY, sbW, thumbH, 0xFF3CACCCu);
     }
 
     // Alt Kontrol Aciklama Karti
@@ -1855,8 +1855,8 @@ void ctlDrawOverlay(double now) {
     if (g_f10Tex.descCard >= 0) {
         drawImage(g_f10Tex.descCard, workX + wp, ctlDescY, innerW, ctlDescH, 0.97f);
     } else {
-        drawRect(workX + wp, ctlDescY, innerW, ctlDescH, 0x0E111AEBu);
-        drawRect(workX + wp, ctlDescY, 0.0036f, ctlDescH, 0xE5B869EEu);
+        drawRect(workX + wp, ctlDescY, innerW, ctlDescH, 0x171028EBu);
+        drawRect(workX + wp, ctlDescY, 0.0036f, ctlDescH, 0xFF3CACEEu);
         drawRect(workX + wp, ctlDescY, innerW, py1, 0xFFFFFF1Au);
     }
     if (!idxs.empty() && g_ctlRow >= 0 && g_ctlRow < int(idxs.size())) {
@@ -1868,8 +1868,8 @@ void ctlDrawOverlay(double now) {
         const float cbw = ui::textWidth(ctlBadge, 0.0114f) + 0.022f, cbh = 0.024f;
         const float cbx = workX + wp + innerW - 0.012f - cbw, cby = ctlDescY + 0.009f;
         if (g_f10Tex.badge >= 0) drawImage(g_f10Tex.badge, cbx, cby, cbw, cbh, 0.95f);
-        else drawRect(cbx, cby, cbw, cbh, 0x1A382C40u);
-        txt(ctlBadge, cbx + cbw * 0.5f, cby + cbh * 0.5f, 0.0114f, 0x62D89EFFu, 1);
+        else drawRect(cbx, cby, cbw, cbh, 0x0A2E3440u);
+        txt(ctlBadge, cbx + cbw * 0.5f, cby + cbh * 0.5f, 0.0114f, 0x00F5D4FFu, 1);
 
         const std::string descText = (curB.desc && curB.desc[0])
             ? std::string(curB.desc)

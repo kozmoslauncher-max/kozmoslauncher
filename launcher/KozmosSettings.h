@@ -19,13 +19,14 @@
 #include "KozmosDiag.h"   // SISTEM > PC TANILAMA
 #include "KozmosPkg.h"    // Kozmos guncelleme paketi
 #include "KozmosGitHubUpdate.h"  // GitHub Releases tek tikla guncelleme
-#include "KozmosRuntimes.h"  // DLSS 5 / Ray Reconstruction bilesenleri
+#include "KozmosRuntimes.h"  // DLSS 5 / Ray Reconstruction / XeSS / FSR bilesenleri
+#include "KozmosClean.h"     // Kayitsiz guvenli cakisim temizligi
 #define WM_KZ_RT (WM_APP + 42)
 #define WM_KZ_GH_CHECK_DONE (WM_APP + 43)
 #define WM_KZ_GH_INSTALL_DONE (WM_APP + 44)
 
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.0.1"
+#define KOZMOS_VERSION L"1.0.2"
 #endif
 
 namespace kz {
@@ -155,7 +156,7 @@ static const wchar_t* kTabNames[T__COUNT] = {
     L"S\x0130STEM", L"GRAF\x0130K", L"EKRAN", L"KONTROLLER", L"CO-OP", L"OYUN & MODLAR", L"G\x00DCNCELLEME", L"DESTEK"};
 
 enum RowId {
-    R_PRESET, R_FPS, R_UPSCALER, R_UPMODE, R_FG, R_TEXDETAIL, R_DOF, R_HEAT, R_VIG,
+    R_PRESET, R_FPS, R_UPSCALER, R_UPMODE, R_FG, R_FGEN, R_TEXDETAIL, R_DOF, R_HEAT, R_VIG,
     R_NR, R_NRSCALE, R_RR, R_FWARP, R_HDR, R_NVRT,
     R_RES, R_DISPLAY, R_CONSOLE, R_STREAM, R_INTRO,
     R_KEYS,
@@ -170,7 +171,7 @@ enum Action {
     A_PKG_INSTALL, A_PKG_ROLLBACK, A_PKG_RESTART, A_PKG_FOLDER, A_GH_CHECK, A_GH_UPDATE,
     A_MOD_T0, A_MOD_T1, A_MOD_T2, A_MOD_T3, A_MOD_T4, A_MOD_ADD, A_MOD_REFRESH, A_MODS_FOLDER,
     A_SAVES_BACKUP, A_SAVES_RESTORE, A_SAVES_FOLDER,
-    A_RT_NR, A_RT_RR
+    A_RT_NR, A_RT_RR, A_RT_CORE, A_RT_AMD, A_CLEAN_CONFLICTS
 };
 struct ModItem { std::wstring file, name, ext; bool on = false, locked = false; std::wstring note; };
 
@@ -212,8 +213,9 @@ static const TierKV kTier[] = {
     {"mirror_quality", {"low", "medium", "high", "high"}},
     {"particle_quality", {"low", "medium", "high", "ultra"}},
     {"reflection_quality", {"low", "medium", "high", "ultra"}},
-    {"shadow_soft_shadows", {"low", "medium", "high", "high"}},
+    {"shadow_soft_shadows", {"medium", "medium", "high", "high"}},
     {"tessellation", {"low", "medium", "high", "ultra"}},
+    {"tree_quality", {"low", "medium", "high", "high"}},
     {"volumetrics_quality", {"low", "medium", "high", "ultra"}},
     {"water_quality", {"low", "medium", "high", "ultra"}},
     {"decal_quality", {"low", "medium", "high", "ultra"}},
@@ -221,8 +223,8 @@ static const TierKV kTier[] = {
     {"rt_directional_shadows", {"low", "medium", "high", "high"}},
     {"rt_local_shadows", {"low", "medium", "high", "high"}},
     {"rt_dynamic_shadows", {"off", "off", "default", "on"}},
-    {"directional_screen_space_shadow_quality", {"1", "2", "2", "3"}},
-    {"world_height_shadow_quality", {"0", "1", "1", "2"}},
+    {"directional_screen_space_shadow_quality", {"0", "0", "0", "0"}},
+    {"world_height_shadow_quality", {"0", "0", "0", "0"}},
     {"grass_lod", {"0.5", "0.75", "1", "1.5"}},
     {"lod_scale", {"0.5", "0.75", "1", "1.5"}},
 };
@@ -527,7 +529,8 @@ static void ScanMods() {
         if (!_wcsicmp(m.name.c_str(), L"KozmosMenu")) return 0;
         if (!_wcsicmp(m.name.c_str(), L"KozmosKeys")) return 1;
         if (!_wcsicmp(m.name.c_str(), L"KozmosSpotify")) return 2;
-        return m.locked ? 4 : 3;
+        if (!_wcsicmp(m.name.c_str(), L"Florinida FR")) return 3;
+        return m.locked ? 5 : 4;
     };
     std::stable_sort(v.begin(), v.end(), [&](const ModItem& a, const ModItem& b) {
         int ra = rank(a), rb = rank(b);
@@ -541,6 +544,7 @@ static std::wstring ModLabel(const ModItem& m) {
     if (!_wcsicmp(n.c_str(), L"KozmosMenu")) n = T(L"Kozmos Men\x00FC (F4 / F10)");
     else if (!_wcsicmp(n.c_str(), L"KozmosKeys")) n = T(L"Kozmos Tu\x015Flar");
     else if (!_wcsicmp(n.c_str(), L"KozmosSpotify")) n = L"Kozmos M\x00FC" L"zik (Home)";
+    else if (!_wcsicmp(n.c_str(), L"Florinida FR")) n = T(L"Kozmos Polis Modu (T)");
     return n;
 }
 static void RefreshMods() {
@@ -666,12 +670,33 @@ static void RefreshRuntimes() {
     Row* r = FindRow(R_NVRT);
     if (!r) return;
     r->lines.clear();
-    r->lines.push_back(RtLine(kzrt::P_NR, T(L"DLSS 5 modeli"), L"745 MB"));
-    r->lines.push_back(RtLine(kzrt::P_RR, T(L"I\x015F\x0131n Yeniden Olu\x015Fturma"), L"~70 MB"));
-    r->lines.push_back(T(L"Resmi yay\x0131n adreslerinden indirilir ve SHA-256 ile do\x011Frulan\x0131r. DLSS 5, RTX 20/30/40'ta g\x00FCncel NVIDIA s\x00FCr\x00FC" L"c\x00FCs\x00FC (610.88+) ister."));
+    bool canMultiFg = (S.hw.vendor == 0x10DE && S.hw.rtxGen >= 20);
+    if (canMultiFg) {
+        r->lines.push_back(RtLine(kzrt::P_CORE_DLSS, T(L"DLSS + Streamline + Frame Warp"), L"~90 MB"));
+        r->lines.push_back(RtLine(kzrt::P_CORE_AMD, T(L"FSR + XeSS (XeFG)"), L"~35 MB"));
+        r->lines.push_back(RtLine(kzrt::P_NR, T(L"DLSS 5 modeli"), L"745 MB"));
+        r->lines.push_back(RtLine(kzrt::P_RR, T(L"I\x015F\x0131n Yeniden Olu\x015Fturma"), L"~70 MB"));
+    } else {
+        r->lines.push_back(RtLine(kzrt::P_CORE_AMD, T(L"FSR + XeSS (XeFG)"), L"~35 MB"));
+        r->lines.push_back(T(L"AMD / Intel önerisi: Ölçekleyici ve Kare Üretici için XeSS + XeFG (2X), FSR FG takılmalarını önler."));
+    }
+    if (kzcln::HasConflicts(S.p.base)) {
+        r->lines.push_back(T(L"\x26A0 Eski / çakışan DLL veya mod artığı bulundu (aşağıdan temizleyebilirsin)"));
+    }
+    if (canMultiFg && S.diag.hags == 0) {
+        r->lines.push_back(T(L"\x26A0 Windows HAGS kapal\x0131 \x2014 DLSS Kare Olu\x015Fturma i\x00E7in S\x0130STEM > PC TANILAMA'dan a\x00E7"));
+    }
+    r->lines.push_back(T(L"Resmi yay\x0131n adreslerinden indirilir ve SHA-256 ile do\x011Frulan\x0131r. Çakışma temizliği kayıtlara (data\\) asla dokunmaz."));
     r->actions.clear();
-    if (!kzrt::Busy(kzrt::P_NR) && !kzrt::Installed(kzrt::P_NR, S.p.base)) r->actions.push_back({A_RT_NR, T(L"DLSS 5 MODEL\x0130N\x0130 \x0130ND\x0130R")});
-    if (!kzrt::Busy(kzrt::P_RR) && !kzrt::Installed(kzrt::P_RR, S.p.base)) r->actions.push_back({A_RT_RR, T(L"I\x015EIN YEN\x0130" L"DEN OLU\x015ETURMA \x0130ND\x0130R")});
+    if (canMultiFg && !kzrt::Busy(kzrt::P_CORE_DLSS) && (!kzrt::Installed(kzrt::P_CORE_DLSS, S.p.base) || Exists(S.p.base + L"\\vodka\\dxgi.dll"))) {
+        r->actions.push_back({A_RT_CORE, T(L"DLSS / STREAMLINE KUR")});
+    }
+    if (!kzrt::Busy(kzrt::P_CORE_AMD) && !kzrt::Installed(kzrt::P_CORE_AMD, S.p.base)) {
+        r->actions.push_back({A_RT_AMD, T(L"FSR + XeSS KUR")});
+    }
+    if (canMultiFg && !kzrt::Busy(kzrt::P_NR) && !kzrt::Installed(kzrt::P_NR, S.p.base)) r->actions.push_back({A_RT_NR, T(L"DLSS 5 MODEL\x0130N\x0130 \x0130ND\x0130R")});
+    if (canMultiFg && !kzrt::Busy(kzrt::P_RR) && !kzrt::Installed(kzrt::P_RR, S.p.base)) r->actions.push_back({A_RT_RR, T(L"I\x015EIN YEN\x0130" L"DEN OLU\x015ETURMA \x0130ND\x0130R")});
+    r->actions.push_back({A_CLEAN_CONFLICTS, T(L"\x00C7" L"AKI\x015EMALARI TEM\x0130ZLE (KAYITLAR KORUNUR)")});
 }
 static void StartRuntime(kzrt::Pkg p) {
     if (kzd::GameRunning()) { ShowToast(T(L"Oyun a\x00E7\x0131kken bile\x015F" L"en kurulamaz")); return; }
@@ -790,14 +815,18 @@ static void Build() {
         {{T(L"D\x00FC\x015F\x00FCk"), "dusuk"}, {T(L"Orta"), "orta"}, {T(L"Y\x00FCksek"), "yuksek"}, {L"Ultra", "ultra"}, {T(L"\x00D6zel"), "ozel"}}));
     S.rows.push_back(MkChoice(R_FPS, T_GRAFIK, T(L"FPS S\x0131n\x0131r\x0131"), T(L"Oyunun hedef kare h\x0131z\x0131 (30 / 40 / 60)"),
         {{L"30", "30"}, {L"40", "40"}, {L"60", "60"}}));
-    S.rows.push_back(MkChoice(R_UPSCALER, T_GRAFIK, T(L"\x00D6l\x00E7" L"ekleyici"), L"NVIDIA: DLSS, AMD: FSR",
-        {{L"DLSS", "dlss"}, {L"FSR", "fsr"}, {T(L"Oyunun Kendi"), "default"}}));
-    S.rows.push_back(MkChoice(R_UPMODE, T_GRAFIK, T(L"DLSS / FSR Kalitesi"), T(L"D\x00FC\x015F\x00FCk = daha fazla FPS"),
+    S.rows.push_back(MkChoice(R_UPSCALER, T_GRAFIK, T(L"\x00D6l\x00E7" L"ekleyici"), L"NVIDIA: DLSS | AMD / Intel: XeSS veya FSR",
+        {{L"DLSS", "dlss"}, {L"XeSS", "xess"}, {L"FSR", "fsr"}, {T(L"Oyunun Kendi"), "default"}}));
+    S.rows.push_back(MkChoice(R_UPMODE, T_GRAFIK, T(L"DLSS / XeSS / FSR Kalitesi"), T(L"D\x00FC\x015F\x00FCk = daha fazla FPS"),
         {{T(L"Yerel (DLAA)"), "native"}, {T(L"Kalite"), "quality"}, {T(L"Dengeli"), "balanced"}, {T(L"Performans"), "performance"}, {L"Ultra Perf.", "ultra performance"}}));
-    S.rows.push_back(MkChoice(R_FG, T_GRAFIK, T(L"Kare Olu\x015Fturma"), T(L"FSR en fazla 2X yapar; \x00F6l\x00E7" L"ekleyici gerekir"),
+    S.rows.push_back(MkChoice(R_FG, T_GRAFIK, T(L"Kare Olu\x015Fturma"), T(L"AMD'de 2X XeFG (12GB+); 8GB AMD'de kapalı önerilir"),
         canMultiFg
             ? std::vector<Opt>{{T(L"Kapal\x0131"), "off"}, {L"2X", "2x"}, {L"3X", "3x"}, {L"4X", "4x"}}
             : std::vector<Opt>{{T(L"Kapal\x0131"), "off"}, {L"2X", "2x"}}));
+    S.rows.push_back(MkChoice(R_FGEN, T_GRAFIK, T(L"Kare \x00DCretici"), T(L"AMD için XeSS (XeFG) daha akıcıdır; değiştirince yeniden başlat"),
+        canMultiFg
+            ? std::vector<Opt>{{T(L"Otomatik"), "default"}, {L"DLSS", "dlss"}, {L"XeSS (XeFG)", "xess"}, {L"FSR", "fsr"}}
+            : std::vector<Opt>{{T(L"Otomatik"), "default"}, {L"XeSS (XeFG)", "xess"}, {L"FSR", "fsr"}}));
     S.rows.push_back(MkChoice(R_TEXDETAIL, T_GRAFIK, T(L"Doku Detay\x0131"), T(L"VRAM dolarsa bir seviye d\x00FC\x015F\x00FCr"),
         {{T(L"Tam"), "full"}, {T(L"1 Seviye D\x00FC\x015F\x00FCk"), "1 level down"}, {T(L"2 Seviye D\x00FC\x015F\x00FCk"), "2 levels down"}}));
     S.rows.push_back(MkChoice(R_DOF, T_GRAFIK, T(L"Alan Derinli\x011Fi"), T(L"Bulan\x0131k arka plan efekti"), {{T(L"Kapal\x0131"), "0"}, {T(L"A\x00E7\x0131k"), "1"}}));
@@ -813,10 +842,10 @@ static void Build() {
         S.rows.push_back(MkChoice(R_RR, T_GRAFIK, T(L"I\x015F\x0131n Yeniden Olu\x015Fturma"),
             T(L"DLSS ile yans\x0131ma ve g\x00F6lge g\x00FCr\x00FClt\x00FCs\x00FCn\x00FC temizler; bile\x015F" L"eni gerekir"), onOff));
         S.rows.push_back(MkChoice(R_FWARP, T_GRAFIK, T(L"Reflex 2 Frame Warp (deneysel)"),
-            T(L"G\x00F6r\x00FCnt\x00FCy\x00FC ni\x015F" L"an\x0131na g\x00F6re kayd\x0131r\x0131r, gecikmeyi azalt\x0131r; FSR kare olu\x015Fturma ile \x00E7" L"al\x0131\x015Fmaz"), onOff));
+            T(L"G\x00F6r\x00FCnt\x00FCy\x00FC ni\x015F" L"an\x0131na g\x00F6re kayd\x0131r\x0131r, gecikmeyi azalt\x0131r; FSR/XeSS kare olu\x015Fturma ile \x00E7" L"al\x0131\x015Fmaz"), onOff));
         S.rows.push_back(MkChoice(R_HDR, T_GRAFIK, L"HDR10", T(L"Windows'ta HDR a\x00E7\x0131k olmal\x0131; de\x011Filse SDR'de kal\x0131r"), onOff));
-        S.rows.push_back(MkInfo(R_NVRT, T_GRAFIK, T(L"NVIDIA Bile\x015F" L"enleri")));
     }
+    S.rows.push_back(MkInfo(R_NVRT, T_GRAFIK, T(L"Grafik Bile\x015Fenleri & Temizlik")));
 
     S.rows.push_back(MkChoice(R_RES, T_EKRAN, T(L"\x00C7\x00F6z\x00FCn\x00FCrl\x00FCk"), T(L"Bir sonraki a\x00E7\x0131l\x0131\x015Fta ge\x00E7" L"erli"),
         {{L"1280x720", "1280x720"}, {L"1920x1080", "1920x1080"}, {L"2560x1440", "2560x1440"}, {L"3440x1440", "3440x1440"}, {L"3840x2160", "3840x2160"}}));
@@ -1031,6 +1060,7 @@ static void Load(const std::wstring& base) {
     SetLoadedVal(R_UPSCALER, up);
     SetLoadedVal(R_UPMODE, IniGet(vs, "upscaler_mode", "quality"));
     SetLoadedVal(R_FG, IniGet(vs, "frame_generation", "off") == "default" ? "off" : IniGet(vs, "frame_generation", "off"));
+    SetLoadedVal(R_FGEN, IniGet(vs, "frame_generator", "default"));
     std::string td = IniGet(vs, "texture_detail", "full");
     SetLoadedVal(R_TEXDETAIL, td == "default" ? "full" : td);
     {
@@ -1125,9 +1155,13 @@ static int Save(std::wstring& err) {
             std::string up = SelVal(R_UPSCALER);
             if (Changed(R_UPSCALER)) {
                 IniSet(vs, "upscaler", up, "picture", true);
-                if (up == "fsr") IniSet(vs, "frame_generator", "fsr", "picture", true);
-                else if (up == "dlss") IniSet(vs, "frame_generator", "dlss", "picture", true);
+                if (!Changed(R_FGEN)) {
+                    if (up == "fsr") IniSet(vs, "frame_generator", "fsr", "picture", true);
+                    else if (up == "xess") IniSet(vs, "frame_generator", "xess", "picture", true);
+                    else if (up == "dlss") IniSet(vs, "frame_generator", "dlss", "picture", true);
+                }
             }
+            if (Changed(R_FGEN)) IniSet(vs, "frame_generator", SelVal(R_FGEN), "picture", true);
             if (Changed(R_UPMODE)) IniSet(vs, "upscaler_mode", SelVal(R_UPMODE), "picture", true);
             if (Changed(R_FG) || Changed(R_UPSCALER)) {
                 std::string fg = SelVal(R_FG);
@@ -1157,6 +1191,7 @@ static int Save(std::wstring& err) {
                     const char* val = kv.v[pr->sel];
                     if (sf.rtLow && !strcmp(kv.k, "rt_dynamic_shadows")) val = "off";
                     else if (sf.rtLow && kzsf::IsRtKey(kv.k)) val = "low";
+                    else if ((sf.amd || sf.lowVram) && !strcmp(kv.k, "tree_quality")) val = "medium";
                     IniSet(vs, kv.k, val, "untested", true);
                 }
             }
@@ -1552,6 +1587,21 @@ static void DoAction(HWND hwnd, Action a) {
     case A_SAVES_BACKUP: SavesBackupNow(); break;
     case A_RT_NR: StartRuntime(kzrt::P_NR); break;
     case A_RT_RR: StartRuntime(kzrt::P_RR); break;
+    case A_RT_CORE: StartRuntime(kzrt::P_CORE_DLSS); break;
+    case A_RT_AMD: StartRuntime(kzrt::P_CORE_AMD); break;
+    case A_CLEAN_CONFLICTS: {
+        if (kzd::GameRunning()) { ShowToast(T(L"Oyun a\x00E7\x0131kken temizlik yap\x0131lamaz")); break; }
+        kzcln::Report cr = kzcln::CleanConflicts(S.p.base);
+        RefreshRuntimes();
+        if (cr.quarantined > 0 || cr.userPs1Cleaned || cr.mfgSilenced) {
+            wchar_t msg[192];
+            swprintf(msg, 192, T(L"Temizlendi (%d \x00E7" L"ak\x0131\x015Fan dosya yedeklendi, kay\x0131tlar korundu) \x2714"), cr.quarantined);
+            ShowToast(msg);
+        } else {
+            ShowToast(T(L"\x00C7" L"ak\x0131\x015Fan dosya yok \x2014 kurulum temiz \x2714"));
+        }
+        break;
+    }
     case A_SAVES_RESTORE: SavesRestorePrev(); break;
     case A_SAVES_FOLDER: {
         std::wstring d = SavesBackupDir();
@@ -1600,6 +1650,7 @@ static void ApplyRecommended() {
     if (Row* r = FindRow(R_FPS)) r->sel = OptIndex(*r, std::to_string(S.rec.fps));
     if (Row* r = FindRow(R_FG)) r->sel = OptIndex(*r, S.rec.fg);
     if (Row* r = FindRow(R_UPSCALER)) r->sel = OptIndex(*r, S.rec.upscaler);
+    if (Row* r = FindRow(R_FGEN)) r->sel = OptIndex(*r, (std::string(S.rec.upscaler) == "dlss") ? "dlss" : "xess");
     if (S.sysMode == 1 || kzsc::FgMult(S.rec.fg) >= 3) {
         if (Row* r = FindRow(R_DOF)) r->sel = OptIndex(*r, "0");
         if (Row* r = FindRow(R_HEAT)) r->sel = OptIndex(*r, "0");

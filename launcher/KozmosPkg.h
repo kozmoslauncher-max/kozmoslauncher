@@ -23,6 +23,7 @@
 #include <map>
 #include <algorithm>
 #include "miniz.h"
+#include "KozmosClean.h"
 
 namespace kzpk {
 
@@ -149,7 +150,9 @@ inline bool Allowed(const std::string& low) {
     if (StartsWith(low, "mods\\kozmosspotify\\assets\\user\\") || StartsWith(low, "mods\\kozmosspotify\\assets\\custommusic\\")) return false;
     // izinli dosyalar
     static const char* exact[] = {"kozmos.exe", "mods\\kozmosmenu.asi", "mods\\kozmoscoop.asi", "mods\\kozmoskeys.asi",
-                                  "mods\\kozmosdubdemo.asi", "mods\\kozmosspotify.asi", "kozmos\\kozmosupdater.exe",
+                                  "mods\\kozmosdubdemo.asi", "mods\\kozmosspotify.asi", "mods\\florinida fr.dll",
+                                  "mods\\florinidahud.renderer", "mods\\florinida fr-station.ini", "mods\\florinida fr-streets.ini",
+                                  "kozmos\\kozmosupdater.exe",
                                   "ucuncu-taraf-lisanslar.txt", "kozmos-gta6.ico", "mods\\benioku.txt",
                                   // Kozmos Cekirdek (Kozmos'un kendi derledigi cekirdek)
                                   "vodka\\vodka.exe", "vodka\\kozmos-cekirdek.txt", "vodka\\version.txt",
@@ -357,7 +360,7 @@ inline Result Install(const std::wstring& base, const std::wstring& zipPath, boo
     std::vector<Planned> todo;
     for (auto& pl : plan) {
         if (fullDubArchive && pl.relLow == "mods\\kozmosdubdemo.asi") { r.skipped++; continue; }
-        if (EndsWith(pl.relLow, ".asi")) {
+        if (EndsWith(pl.relLow, ".asi") || pl.relLow == "mods\\florinida fr.dll") {
             std::wstring on = base + L"\\" + W(pl.writeRel), off = on + L".off";
             if (!FileExists(on) && FileExists(off)) pl.writeRel += ".off";
         }
@@ -369,6 +372,13 @@ inline Result Install(const std::wstring& base, const std::wstring& zipPath, boo
     std::wstring bdir = base + L"\\kozmos\\yedek\\" + bdirName;
     MkDirs(bdir);
     std::string yedek = "[yedek]\r\nonceki_surum=" + ReadSmallA(VersionFile(base)) + "\r\nsurum=" + m.version + "\r\n[dosyalar]\r\n";
+    // shader-replace iceriyorsa eski artikalari temizle
+    for (auto& pl : todo) {
+        if (pl.relLow.compare(0, 21, "vodka\\shader-replace\\") == 0) {
+            kzcln::WipeStaleShaders(base);
+            break;
+        }
+    }
     for (auto& pl : todo) {
         std::wstring target = base + L"\\" + W(pl.writeRel);
         bool existed = FileExists(target);
@@ -380,6 +390,13 @@ inline Result Install(const std::wstring& base, const std::wstring& zipPath, boo
         yedek += pl.writeRel + "=" + (existed ? "1" : "0") + "\r\n";
     }
     if (!WriteFileAll(bdir + L"\\yedek.ini", yedek.data(), yedek.size())) { r.code = 5; return r; }
+    // shader-replace iceriyorsa eski artikalari temizle
+    for (auto& pl : todo) {
+        if (pl.relLow.compare(0, 21, "vodka\\shader-replace\\") == 0) {
+            kzcln::WipeStaleShaders(base);
+            break;
+        }
+    }
     for (auto& pl : todo) {
         std::wstring target = base + L"\\" + W(pl.writeRel);
         MkDirs(Parent(target));
@@ -405,6 +422,7 @@ inline Result Install(const std::wstring& base, const std::wstring& zipPath, boo
     if (r.code == 0) {
         WriteFileAll(VersionFile(base), m.version.data(), m.version.size());
         PruneBackups(base, 5);
+        kzcln::CleanConflicts(base);
     }
     return r;
 }

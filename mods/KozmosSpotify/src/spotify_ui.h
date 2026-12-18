@@ -114,6 +114,9 @@ private:
     ULONGLONG m_lastVolToastMs = 0;
     int m_lastRadioToastIdx = -2;
     bool m_pendingRadioToast = false;
+    bool m_phoneHintShownOnce = false;
+    bool m_prevPhoneOpen = false;
+    ULONGLONG m_phoneHintEndMs = 0;
 
     // UI textures
     int m_txLogo = -1, m_txLogoGlow = -1, m_txPhoneApp = -1, m_txPhoneAppFocus = -1;

@@ -757,7 +757,7 @@ const int kAutoMiniXS[] = {VK_F4, VK_F2, VK_HOME, VK_F11, VK_END, 0, 0, 0, 0, 0,
 // auto-center), F9 (performance HUD) and F10 (settings menu), plus [ and ] for aim sensitivity and Alt+Enter. Read in
 // Vodka's source, 2026-12-09 (crates/larp-hle/src/modules/gameinput.rs, gameinput/mnk.rs, settings/menu.rs).
 // Its default bindings.ini has no F1-F4, F11 or F12.
-const int kAutoVodka[] = {VK_F4, 0, 0, VK_F11, VK_F12, 0, 0, 0, 0, 0, VK_F1, 0};
+const int kAutoVodka[] = {VK_F4, 0, 0, VK_F11, 'V', 0, 0, 0, 0, 0, VK_F1, 0};
 // Teleport to Waypoint, Undo Last Teleport, Auto Drive (0.11.0, akarakalp's #92 and #94), Vehicle Jump (0.11.0,
 // Gamen0ut's #72: its F3 under larp is larp's clean recording key now, and larp has no F key left) and Restore Original
 // Character (0.11.0, issue #41) have no automatic key (0 above) on any layer (Spooner Mode, 0.12.0, Kyuhl's #106, has one:
@@ -2626,6 +2626,8 @@ void drawMenu() {
         rect(x - bx, menuTop, bx, h, bc);
         rect(x + w, menuTop, bx, h, bc);
     }
+    vehicles::setGhostHover((g_open && cur && cur->previewVehKey) ? cur->previewVehKey : 0,
+                            (g_open && cur && cur->previewVehKey) ? cur->previewVehSetup : std::string());
 
     // 7. Text entry box over the list
     if (g_text.active) {
@@ -2728,6 +2730,7 @@ void tick(double now, float dt) {
     static double nextMetrics = 0;
     if (now >= nextMetrics) { updateWindowMetrics(); nextMetrics = now + 0.5; }
     if (g_fade > 0.001f) drawMenu();
+    if (!g_open) vehicles::setGhostHover(0, "");
 }
 
 }  // namespace ui

@@ -1688,6 +1688,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     g_playLogErr = g_baseDir + L"\\logs\\play.log.err";
 
     kz::InitPaths(g_baseDir);
+    kzcln::SyncStagedPolisMod(g_baseDir);
+    kzcln::SilenceMfgPopup(g_baseDir);
     // paket guncellemesinden kalan eski launcher / yarim dosya
     DeleteFileW((g_baseDir + L"\\Kozmos.exe.old").c_str());
     DeleteFileW((g_baseDir + L"\\Kozmos.exe.kzyeni").c_str());

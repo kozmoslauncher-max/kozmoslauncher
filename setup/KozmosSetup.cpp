@@ -2,7 +2,7 @@
 //
 // Americas Launcher ya da baska bir arac gerekmez. Kurulum:
 //   1) Gomulu paketi (Kozmos launcher, guncelleyici, ayar sablonlari, Turkce altyazi) acar
-//   2) Kozmos Cekirdek'i (VODKA v0.7.6 tabanli) paketten kurar; internetten cekirdek indirmez
+//   2) Kozmos Cekirdek'i (VODKA v0.7.7 tabanli) paketten kurar; internetten cekirdek indirmez
 //   3) DLSS / FSR / Streamline / Agility SDK / SDL3 dosyalarini cekirdegin betigiyle
 //      yayincilarin resmi adreslerinden indirir ve dogrular
 //   4) Donanima gore (GPU, VRAM, RAM, CPU, ekran) kasmayan ayarlari yazar
@@ -33,8 +33,9 @@
 #include "KozmosSaves.h"
 #include "KozmosScore.h"  // sistem puani ve onerilen ayarlar (launcher ile ortak)
 #include "KozmosSafe.h"   // 8 GB VRAM / AMD guvenli profil (launcher ile ortak)
+#include "KozmosClean.h"  // kayitlara dokunmadan cakisim / eski shader temizligi
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.0.1"
+#define KOZMOS_VERSION L"1.0.2"
 #endif
 #include "kz_fx.h"
 
@@ -48,7 +49,7 @@ using namespace Gdiplus;
 #pragma comment(lib, "uuid.lib")
 #endif
 
-static const char* kVodkaVersion = "0.7.6-kozmos3";  // Kozmos Cekirdek (pakette gelir; VODKA v0.7.6 tabanli)
+static const char* kVodkaVersion = "0.7.7-kozmos2";  // Kozmos Cekirdek (pakette gelir; VODKA v0.7.7 tabanli)
 // Kozmos Menu (MIT lisansli menu tabani + Kozmos temasi/Turkcesi); pakete dahil, test edilip onaylanan surum
 static const char* kMenuVersion = "0.12.0-alpha";
 static const char* kMenuZipSha = "cae30419f28cccc600ffda81b626aa2141324d5e43047840299684163c37ce50";
@@ -221,12 +222,7 @@ static void DetectHw() {
             ", ram " + std::to_string(g_rec.ram) + "), seviye " + std::to_string(g_rec.tier) + ", mod " + std::to_string(g_fluidMode) +
             ", fps " + std::to_string(g_rec.fps) + ", fg " + g_rec.fg);
     }
-    std::wstring n = g_hw.gpuName;
-    size_t p = n.find(L"RTX ");
-    if (p != std::wstring::npos && p + 4 < n.size()) {
-        wchar_t c = n[p + 4];
-        if (c >= L'2' && c <= L'9') g_hw.rtxGen = (c - L'0') * 10;
-    }
+    g_hw.rtxGen = kzsc::ParseRtxGen(g_hw.gpuName, g_hw.vendor);
     Log("GPU=" + U8(g_hw.gpuName) + " vendor=" + std::to_string(g_hw.vendor) + " vram=" + std::to_string(g_hw.vramMB) +
         " ram=" + std::to_string(g_hw.ramMB) + " threads=" + std::to_string(g_hw.threads) + " screen=" +
         std::to_string(g_hw.scrW) + "x" + std::to_string(g_hw.scrH));
@@ -627,6 +623,7 @@ static bool ExtractPayload(std::wstring& err) {
         DeleteFileW((g_installDir + L"\\kozmos\\tr\\kerosene-tr-ek.ini").c_str());
     }
     bool ok = true;
+    bool wipedShaders = false;
     mz_uint n = mz_zip_reader_get_num_files(&za);
     for (mz_uint i = 0; i < n && ok; ++i) {
         mz_zip_archive_file_stat fs;
@@ -637,6 +634,10 @@ static bool ExtractPayload(std::wstring& err) {
         // tr/ -> vodka/ (altyazi ac/kapa ayari tr_yama.ini ile kontrol edilir)
         if (name.compare(0, 3, "tr/") == 0) {
             dest = "vodka/" + name.substr(3);
+        }
+        if (!wipedShaders && dest.compare(0, 21, "vodka/shader-replace/") == 0) {
+            kzcln::WipeStaleShaders(g_installDir);
+            wipedShaders = true;
         }
         std::wstring out = g_installDir + L"\\" + W(dest);
         for (auto& c : out) if (c == L'/') c = L'\\';
@@ -650,13 +651,15 @@ static bool ExtractPayload(std::wstring& err) {
         bool userFile = (dest == "vodka/bindings.ini" || dest.find("kozmos/bindings/") == 0 ||
                          dest == "mods/ViceHook.ini" || dest == "mods/KozmosMenu/banner.png" ||
                          dest == "mods/KozmosCoop.ini" ||
+                         dest == "mods/Florinida FR.ini" ||
                          dest == "mods/KozmosSpotify/config.ini" ||
                          dest.find("mods/KozmosSpotify/user/") == 0 ||
                          dest.find("mods/KozmosSpotify/cache/") == 0 ||
                          dest.find("mods/KozmosSpotify/CustomMusic/") == 0);
         if (userFile && Exists(out)) continue;
-        // Kullanici Co-op veya Spotify'i launcher'dan kapattiysa (.asi.off varsa) kapali halini guncelle
+        // Kullanici Co-op, Spotify veya Polis modunu launcher'dan kapattiysa (.off varsa) kapali halini guncelle
         if ((dest == "mods/KozmosCoop.asi" || dest == "mods/KozmosSpotify.asi") && !Exists(out) && Exists(out + L".off")) out += L".off";
+        if (dest == "mods/Florinida FR.dll" && !Exists(out) && Exists(out + L".off")) out += L".off";
         size_t sz = 0;
         void* buf = mz_zip_reader_extract_to_heap(&za, i, &sz, 0);
         if (!buf) { err = std::wstring(T(L"Paketten \x00E7\x0131kar\x0131lamad\x0131: ")) + W(name); ok = false; break; }
@@ -680,11 +683,11 @@ static void WriteConfigs() {
     bool nv = Val(R_VENDOR) == "nvidia";
     bool rtx = IsNvidiaRtx();
     unsigned long long v = g_hw.vramMB;
-    std::string up = rtx ? "dlss" : "fsr";
+    std::string up = rtx ? "dlss" : "xess";
+    std::string fgen = rtx ? "dlss" : "xess";
     static const char* upMode[4] = {"performance", "balanced", "quality", "quality"};
     std::string tex = v < 4000 ? "2 levels down" : (v < 6000 || t == 0) ? "1 level down" : "full";
     std::string sb = v <= 4500 ? "2000" : v <= 6500 ? "3000" : v <= 8500 ? "4000" : "default";
-    std::string mips = v < 8000 ? "512" : v < 12000 ? "1024" : "2048";
     std::string fg = Val(R_FG);
     bool hiFg = (fg == "3x" || fg == "4x");
     const kzsf::Safe safe = kzsf::Profile(g_scHw);  // 8 GB VRAM / AMD: RT dusuk, doku bir seviye asagi
@@ -706,7 +709,6 @@ static void WriteConfigs() {
         "# Kozmos Setup tarafindan donanima gore olusturuldu (" + U8(g_hw.gpuName) + ", " + std::to_string(v) + " MB VRAM).\r\n"
         "# Grafik ayarlarini Kozmos -> AYARLAR ekranindan degistirmen onerilir.\r\n"
         "Remove-Item Env:LARP_FRAME_RATE -ErrorAction SilentlyContinue\r\n"
-        "$env:LARP_KEPT_MIPS_MB = '" + mips + "'\r\n"
         "$env:LARP_CONTROLS = 'mnk'\r\n"
         "$env:LARP_PROMPTS = 'keys'\r\n";
     if (nv) ps1 += "$env:LARP_DLSS_PRESET = 'K'\r\n";
@@ -778,7 +780,7 @@ static void WriteConfigs() {
     } else {
         WriteText(d + L"\\mods\\KozmosMenu\\settings.ini",
             "# Kozmos Menu ayarlari: menu kendisi yazar; oyun kapaliyken duzenlenebilir\r\n"
-            "language=" + langCode + "\r\ntheme_file=kozmos.ini\r\nholiday_2026=1\r\nsnow2=1\r\nshow_logo=1\r\nupdate_check=0\r\n");
+            "language=" + langCode + "\r\ntheme_file=kozmos.ini\r\nholiday_2026=1\r\nsnow2=1\r\nshow_logo=1\r\nupdate_check=0\r\nfirst_person_key=V\r\n");
     }
 
     // Kozmos Spotify: game_dir ve dil senkronu (kullanici hotkey / phone konumu korunur)
@@ -808,38 +810,49 @@ static void WriteConfigs() {
     }
 
     // VODKA grafik ayarlari (F10 menusu ayni dosyayi kullanir)
-    static const char* q[4][20] = {
-        {"low", "low", "low", "low", "low", "low", "low", "low", "low", "low", "low", "low", "low", "low", "low", "off", "1", "0", "0.5", "0.5"},
-        {"medium", "medium", "medium", "medium", "medium", "medium", "medium", "medium", "medium", "medium", "medium", "low", "medium", "medium", "medium", "off", "2", "1", "0.75", "0.75"},
-        {"high", "high", "high", "high", "high", "high", "high", "high", "high", "high", "high", "medium", "high", "high", "high", "default", "2", "1", "1", "1"},
-        {"ultra", "ultra", "ultra", "ultra", "ultra", "high", "ultra", "ultra", "high", "ultra", "ultra", "ultra", "high", "high", "high", "on", "3", "2", "1.5", "1.5"}};
-    static const char* qk[20] = {"directional_shadow_quality", "global_illumination_quality", "lighting_quality",
+    static const char* qk[21] = {"directional_shadow_quality", "global_illumination_quality", "lighting_quality",
                                  "local_shadow_quality", "mirror_quality", "particle_quality", "reflection_quality",
-                                 "tessellation", "shadow_soft_shadows", "volumetrics_quality", "water_quality", "decal_quality",
+                                 "tessellation", "tree_quality", "shadow_soft_shadows", "volumetrics_quality", "water_quality", "decal_quality",
                                  "bvh_quality", "rt_directional_shadows", "rt_local_shadows", "rt_dynamic_shadows",
                                  "directional_screen_space_shadow_quality", "world_height_shadow_quality",
                                  "grass_lod", "lod_scale"};
+    static const char* q2[4][21] = {
+        {"low", "low", "low", "low", "low", "low", "low", "low", "low", "medium", "low", "low", "low", "low", "low", "low", "off", "0", "0", "0.5", "0.5"},
+        {"medium", "medium", "medium", "medium", "medium", "medium", "medium", "medium", "medium", "medium", "medium", "medium", "low", "medium", "medium", "medium", "off", "0", "0", "0.75", "0.75"},
+        {"high", "high", "high", "high", "high", "high", "high", "high", "high", "high", "high", "high", "medium", "high", "high", "high", "default", "0", "0", "1", "1"},
+        {"ultra", "ultra", "ultra", "ultra", "ultra", "high", "ultra", "ultra", "high", "high", "ultra", "ultra", "ultra", "high", "high", "high", "on", "0", "0", "1.5", "1.5"}};
     std::string s =
         "; Kozmos Setup tarafindan donanima gore olusturuldu. Oyunda F10 ile ya da Kozmos -> AYARLAR ile degistirebilirsin.\r\n"
         "[picture]\r\ndisplay_mode = borderless\r\nframe_rate = " + Val(R_FPS) + "\r\n"
         "upscaler = " + up + "\r\nupscaler_mode = " + upMode[t] + "\r\nupscaler_sharpening = 0.1\r\nupscaler_sharpener = rcas\r\n"
-        "frame_generation = " + fg + "\r\nframe_generator = " + std::string(rtx ? "dlss" : "fsr") + "\r\n"
+        "frame_generation = " + fg + "\r\nframe_generator = " + fgen + "\r\n"
         + std::string(nv ? "reflex = boost\r\n" : "") + "frame_warp = off\r\nrain_fix = on\r\ntexture_detail = " + tex + "\r\nmotion_blur = off\r\n"
         "\r\n[untested]\r\n";
-    for (int i = 0; i < 20; ++i) {
-        const char* qv = q[t][i];
+    for (int i = 0; i < 21; ++i) {
+        const char* qv = q2[t][i];
         if (safe.rtLow && !strcmp(qk[i], "rt_dynamic_shadows")) qv = "off";
         else if (safe.rtLow && kzsf::IsRtKey(qk[i])) qv = "low";
+        else if ((safe.amd || safe.lowVram) && !strcmp(qk[i], "tree_quality")) qv = "medium";
         s += std::string(qk[i]) + " = " + qv + "\r\n";
     }
     WriteIfMissing(d + L"\\data\\7952987A\\settings.ini", s);
 
-    // tus duzeni: varsayilan Kozmos Ozel (yoksa GTA V Klasik)
-    if (!Exists(d + L"\\vodka\\bindings.ini")) {
+    // tus duzeni: varsayilan Kozmos Ozel (yoksa GTA V Klasik); eski stok VODKA (AutoPadLayout = 1) varsa Kozmos Ozel'e gecir
+    std::wstring bindPath = d + L"\\vodka\\bindings.ini";
+    bool replaceStockBind = false;
+    if (Exists(bindPath)) {
+        std::string curBind = ReadTextFile(bindPath);
+        if (curBind.find("AutoPadLayout = 1") != std::string::npos &&
+            curBind.find("Kozmos Ozel") == std::string::npos) {
+            CopyFileW(bindPath.c_str(), (bindPath + L".onceki.bak").c_str(), TRUE);
+            replaceStockBind = true;
+        }
+    }
+    if (!Exists(bindPath) || replaceStockBind) {
         if (Exists(d + L"\\kozmos\\bindings\\kozmos-ozel.ini"))
-            CopyFileW((d + L"\\kozmos\\bindings\\kozmos-ozel.ini").c_str(), (d + L"\\vodka\\bindings.ini").c_str(), TRUE);
+            CopyFileW((d + L"\\kozmos\\bindings\\kozmos-ozel.ini").c_str(), bindPath.c_str(), FALSE);
         else if (Exists(d + L"\\kozmos\\bindings\\gta5-klasik.ini"))
-            CopyFileW((d + L"\\kozmos\\bindings\\gta5-klasik.ini").c_str(), (d + L"\\vodka\\bindings.ini").c_str(), TRUE);
+            CopyFileW((d + L"\\kozmos\\bindings\\gta5-klasik.ini").c_str(), bindPath.c_str(), FALSE);
     }
     MkDirs(d + L"\\mods");
     MkDirs(d + L"\\data\\7952987A\\saves");
@@ -896,6 +909,7 @@ static DWORD WINAPI InstallThread(LPVOID) {
         if (core) {
             DeleteFileW((d + L"\\vodka\\vodka-launcher.exe").c_str());  // cekirdegin kendi launcher'i kullanilmaz
             DeleteFileW((d + L"\\vodka\\vodka.exe.tr.json").c_str());   // eski Turkce yama kaydi
+            kzcln::CleanConflicts(d);
             SetStep(1, 2, T(L"Kozmos \x00C7" L"ekirdek v") + W(kVodkaVersion) + T(L" kuruldu"));
         } else {
             ok = false;
@@ -907,11 +921,14 @@ static DWORD WINAPI InstallThread(LPVOID) {
         SetStep(2, 1);
         std::wstring comps;
         std::string v = Val(R_VENDOR);
-        if (v == "nvidia" && g_hw.rtxGen >= 20) {
+        if (v == "nvidia" && g_hw.rtxGen >= 50) {
+            // RTX 50 serisi yerel MFG destekler; MFGUnlocker gereksizdir.
+            comps = L"D3D12,DLSS,DLSSLATEWARP,Streamline,FSR,XeSS,SDL3";
+        } else if (v == "nvidia" && g_hw.rtxGen >= 20) {
             // RTX 20/30/40 kare olusturma: MFG-Unlocker (cekirdek onerisi). DLSSINT8 onunla cakisir, kurulmaz.
-            comps = L"D3D12,DLSS,DLSSLATEWARP,Streamline,MFG,FSR,SDL3";
-        } else if (v == "intel") comps = L"D3D12,FSR,XeSS,SDL3";
-        else comps = L"D3D12,FSR,SDL3";
+            comps = L"D3D12,DLSS,DLSSLATEWARP,Streamline,MFG,FSR,XeSS,SDL3";
+        } else if (v == "amd" || v == "intel") comps = L"D3D12,FSR,XeSS,SDL3";
+        else comps = L"D3D12,FSR,XeSS,SDL3";
         std::wstring ps = L"\"" + KnownFolder(FOLDERID_System) + L"\\WindowsPowerShell\\v1.0\\powershell.exe\"";
         DWORD c = RunHidden(ps + L" -NoProfile -ExecutionPolicy Bypass -File \"" + d + L"\\vodka\\scripts\\get-runtimes.ps1\" -Destination \"" +
                             d + L"\\vodka\" -Components " + comps, d, 30 * 60 * 1000);

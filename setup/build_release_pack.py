@@ -125,12 +125,21 @@ def update_payload_zip(payload_zip: Path, launcher_exe: Path) -> None:
 
 def build_update_zip(payload_zip: Path, out_zip: Path, version: str, extra_dir: Path | None) -> int:
     entries: dict[str, bytes] = {}
+    polis_stage_map = {
+        "mods/florinida fr.dll": "kozmos/tools/polis/Florinida FR.dll",
+        "mods/florinidahud.renderer": "kozmos/tools/polis/FlorinidaHud.renderer",
+        "mods/florinida fr.ini": "kozmos/tools/polis/Florinida FR.ini",
+        "mods/florinida fr-station.ini": "kozmos/tools/polis/Florinida FR-station.ini",
+        "mods/florinida fr-streets.ini": "kozmos/tools/polis/Florinida FR-streets.ini",
+    }
     with zipfile.ZipFile(payload_zip, "r") as zin:
         for item in zin.infolist():
             if item.is_dir():
                 continue
             rel = item.filename.replace("\\", "/")
-            if rel.startswith("tr/tr_yama/"):
+            if rel.lower() in polis_stage_map:
+                rel = polis_stage_map[rel.lower()]
+            elif rel.startswith("tr/tr_yama/"):
                 rel = "vodka/tr_yama/" + rel[len("tr/tr_yama/") :]
             elif rel in ("KOZMOS-BENIOKU.txt", "tr/winmm.dll", "mods/ViceHook.dll", "mods/ViceHook.ini", "kozmos/protected.txt"):
                 continue

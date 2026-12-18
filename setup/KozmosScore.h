@@ -44,6 +44,22 @@ inline int DefaultFluidMode(const Hw& h) {
     return (h.vendor == 0x10DE && h.rtxGen >= 30 && h.threads >= 8) ? 1 : 0;
 }
 
+inline int ParseRtxGen(const std::wstring& gpuName, UINT vendor) {
+    if (vendor != 0x10DE && gpuName.find(L"NVIDIA") == std::wstring::npos && gpuName.find(L"RTX") == std::wstring::npos) return 0;
+    std::wstring u = gpuName;
+    for (auto& c : u) c = static_cast<wchar_t>(towupper(c));
+    size_t p = u.find(L"RTX");
+    if (p == std::wstring::npos) return 0;
+    size_t i = p + 3;
+    while (i < u.size() && (u[i] == L' ' || u[i] == L'-' || u[i] == L'_')) ++i;
+    if (i < u.size() && u[i] >= L'2' && u[i] <= L'9') return (u[i] - L'0') * 10;
+    // Workstation NVIDIA RTX A2000/A4000/A5000/A6000 (Ampere = 30), Ada / PRO / Titan RTX
+    if (i + 1 < u.size() && u[i] == L'A' && u[i + 1] >= L'1' && u[i + 1] <= L'9') return 30;
+    if (u.find(L"ADA") != std::wstring::npos) return 40;
+    if (u.find(L"PRO") != std::wstring::npos || u.find(L"BLACKWELL") != std::wstring::npos) return 50;
+    return 20;
+}
+
 inline void Detect(Hw& h) {
     IDXGIFactory1* f = nullptr;
     if (SUCCEEDED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&f)))) {
@@ -72,11 +88,7 @@ inline void Detect(Hw& h) {
         while (!h.cpuName.empty() && h.cpuName.back() == L' ') h.cpuName.pop_back();
         while (!h.cpuName.empty() && h.cpuName.front() == L' ') h.cpuName.erase(0, 1);
     }
-    size_t p = h.gpuName.find(L"RTX ");
-    if (p != std::wstring::npos && p + 4 < h.gpuName.size()) {
-        wchar_t c = h.gpuName[p + 4];
-        if (c >= L'2' && c <= L'9') h.rtxGen = (c - L'0') * 10;
-    }
+    h.rtxGen = ParseRtxGen(h.gpuName, h.vendor);
     size_t pa = h.gpuName.find(L"RX ");
     if (pa != std::wstring::npos && pa + 3 < h.gpuName.size()) {
         wchar_t c = h.gpuName[pa + 3];
@@ -120,14 +132,15 @@ inline Rec Recommend(const Hw& h, int mode = 0) {
     if (m < 15000 && r.tier > 1) r.tier = 1;
     bool rtx = h.vendor == 0x10DE && h.rtxGen >= 20;
     bool amd = h.vendor == 0x1002;
-    r.upscaler = rtx ? "dlss" : "fsr";
+    // AMD ve non-RTX kartlarda Intel XeSS (ve 12GB+ AMD'de XeFG 2X), FSR'a gore daha temiz goruntu ve daha az takilma verir
+    r.upscaler = rtx ? "dlss" : "xess";
     if (mode == 1) {
         if (rtx) {
             r.fps = t >= 20 ? 40 : 30;
             r.fg = (h.rtxGen >= 30) ? "4x" : "3x";
         } else if (amd) {
             r.fps = t >= 16 ? 40 : 30;
-            r.fg = (v >= 7500) ? "2x" : "off";
+            r.fg = (v >= 11500) ? "2x" : "off";
         } else {
             r.fps = t >= 12 ? 40 : 30;
             r.fg = "off";

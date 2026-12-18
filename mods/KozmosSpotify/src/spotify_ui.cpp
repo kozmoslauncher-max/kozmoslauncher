@@ -233,7 +233,10 @@ void SpotifyUI::SetOpen(bool open) {
     if (m_open == open) return;
     m_open = open;
     g_hookUiOpen.store(open, std::memory_order_relaxed);
-    if (!open) {
+    if (open) {
+        m_phoneHintShownOnce = true;
+        m_phoneHintEndMs = 0;
+    } else {
         m_modal = Modal::None;
         m_searchActive = false;
         m_draggingSeek = false;
@@ -618,7 +621,13 @@ void SpotifyUI::HandleTriggersAndInput() {
     m_wheelTicks = wd / WHEEL_DELTA;
 
     const GameState& st = m_bridge->State();
-    bool phoneActive = !m_open && st.phoneOpen && st.phoneOnHomeScreen;
+    ULONGLONG nowMs = GetTickCount64();
+    if (st.phoneOpen && !m_prevPhoneOpen && !m_phoneHintShownOnce) {
+        m_phoneHintShownOnce = true;
+        m_phoneHintEndMs = nowMs + 5000;
+    }
+    m_prevPhoneOpen = st.phoneOpen;
+    bool phoneActive = !m_open && st.phoneOpen && st.phoneOnHomeScreen && (nowMs < m_phoneHintEndMs);
     if (!phoneActive) m_phoneSpotifyFocused = false;
     g_hookPhoneActive.store(phoneActive, std::memory_order_relaxed);
     g_hookWheelActive.store(false, std::memory_order_relaxed);
@@ -670,7 +679,7 @@ void SpotifyUI::TickAndDraw() {
     }
 
     const GameState& st = m_bridge->State();
-    if (st.phoneOpen && st.phoneOnHomeScreen) DrawPhoneIconOverlay();
+    if (st.phoneOpen && st.phoneOnHomeScreen && GetTickCount64() < m_phoneHintEndMs) DrawPhoneIconOverlay();
     if (m_toastVisible) DrawMiniPlayer();
 }
 
