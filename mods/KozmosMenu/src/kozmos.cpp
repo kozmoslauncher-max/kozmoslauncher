@@ -372,7 +372,7 @@ void drawBanner(double now) {
     const float x = 0.016f, y = 0.026f, cardH = 0.178f;
     const float px1 = ui::PX(1.0f), py1 = ui::PY(1.0f);
 
-    // Smoked-obsidian Nano Banana HUD backdrop (fallback: flat smoked glass + champagne-gold rim)
+    // Smoked-obsidian custom HUD backdrop (fallback: flat smoked glass + champagne-gold rim)
     if (g_bannerTex.card >= 0) {
         drawImage(g_bannerTex.card, x, y, cardW, cardH, 0.96f * alpha);
     } else {
