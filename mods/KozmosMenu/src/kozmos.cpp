@@ -212,6 +212,7 @@ struct BannerCopy {
     const char* row1;
     const char* row2;
     const char* row3;
+    const char* row4;
 };
 
 BannerCopy pickBannerCopy(const std::string& langCode) {
@@ -220,65 +221,87 @@ BannerCopy pickBannerCopy(const std::string& langCode) {
         return {
             reinterpret_cast<const char*>(u8"KOZMOS MOD AKT\u0130F"),
             reinterpret_cast<const char*>(u8"Hile & Mod Men\u00FCs\u00FC"),
-            reinterpret_cast<const char*>(u8"Oyun \u0130\u00E7i Ayarlar (Grafik / Ekran / Kontroller)"),
-            reinterpret_cast<const char*>(u8"Online / Kozmos Co-op (Beta)")
+            reinterpret_cast<const char*>(u8"Kozmos Mod Y\u00F6neticisi (Canl\u0131 A\u00E7/Kapat)"),
+            reinterpret_cast<const char*>(u8"Online / Kozmos Co-op (Beta)"),
+            reinterpret_cast<const char*>(u8"Oyun \u0130\u00E7i Ayarlar (VODKA \u2022 Grafik / Ekran)")
         };
     }
     if (lc.rfind("de", 0) == 0) {
         return {
             reinterpret_cast<const char*>(u8"KOZMOS MOD AKTIV"),
             reinterpret_cast<const char*>(u8"Mod- & Cheat-Men\u00FC"),
-            reinterpret_cast<const char*>(u8"Spieleinstellungen (Grafik / Anzeige / Steuerung)"),
-            reinterpret_cast<const char*>(u8"Online / Kozmos Co-op (Beta)")
+            reinterpret_cast<const char*>(u8"Kozmos Mod-Manager (Live Ein/Aus)"),
+            reinterpret_cast<const char*>(u8"Online / Kozmos Co-op (Beta)"),
+            reinterpret_cast<const char*>(u8"Spieleinstellungen (VODKA \u2022 Grafik / Anzeige)")
         };
     }
     if (lc.rfind("fr", 0) == 0) {
         return {
             reinterpret_cast<const char*>(u8"MOD KOZMOS ACTIF"),
             reinterpret_cast<const char*>(u8"Menu Mods & Triches"),
-            reinterpret_cast<const char*>(u8"Param\u00E8tres en jeu (Graphismes / Affichage / Contr\u00F4les)"),
-            reinterpret_cast<const char*>(u8"En ligne / Kozmos Co-op (B\u00EAta)")
+            reinterpret_cast<const char*>(u8"Gestionnaire de Mods (Activer/D\u00E9sactiver)"),
+            reinterpret_cast<const char*>(u8"En ligne / Kozmos Co-op (B\u00EAta)"),
+            reinterpret_cast<const char*>(u8"Param\u00E8tres en jeu (VODKA \u2022 Graphismes / \u00C9cran)")
         };
     }
     if (lc.rfind("es", 0) == 0) {
         return {
             reinterpret_cast<const char*>(u8"MOD KOZMOS ACTIVO"),
             reinterpret_cast<const char*>(u8"Men\u00FA de Mods y Trucos"),
-            reinterpret_cast<const char*>(u8"Ajustes del juego (Gr\u00E1ficos / Pantalla / Controles)"),
-            reinterpret_cast<const char*>(u8"En l\u00EDnea / Kozmos Co-op (Beta)")
+            reinterpret_cast<const char*>(u8"Gestor de Mods (Activar/Desactivar)"),
+            reinterpret_cast<const char*>(u8"En l\u00EDnea / Kozmos Co-op (Beta)"),
+            reinterpret_cast<const char*>(u8"Ajustes del juego (VODKA \u2022 Gr\u00E1ficos / Pantalla)")
         };
     }
     if (lc.rfind("pt", 0) == 0) {
         return {
             reinterpret_cast<const char*>(u8"MOD KOZMOS ATIVO"),
             reinterpret_cast<const char*>(u8"Menu de Mods e Cheats"),
-            reinterpret_cast<const char*>(u8"Configura\u00E7\u00F5es do jogo (Gr\u00E1ficos / Tela / Controles)"),
-            reinterpret_cast<const char*>(u8"Online / Kozmos Co-op (Beta)")
+            reinterpret_cast<const char*>(u8"Gerenciador de Mods (Ativar/Desativar)"),
+            reinterpret_cast<const char*>(u8"Online / Kozmos Co-op (Beta)"),
+            reinterpret_cast<const char*>(u8"Configura\u00E7\u00F5es do jogo (VODKA \u2022 Gr\u00E1ficos / Tela)")
         };
     }
     if (lc.rfind("ru", 0) == 0) {
         return {
             reinterpret_cast<const char*>(u8"KOZMOS \u041C\u041E\u0414 \u0410\u041A\u0422\u0418\u0412\u0415\u041D"),
             reinterpret_cast<const char*>(u8"\u041C\u0435\u043D\u044E \u043C\u043E\u0434\u043E\u0432 \u0438 \u0447\u0438\u0442\u043E\u0432"),
-            reinterpret_cast<const char*>(u8"\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 (\u0413\u0440\u0430\u0444\u0438\u043A\u0430 / \u042D\u043A\u0440\u0430\u043D / \u0423\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435)"),
-            reinterpret_cast<const char*>(u8"\u041E\u043D\u043B\u0430\u0439\u043D / Kozmos Co-op (\u0411\u0435\u0442\u0430)")
+            reinterpret_cast<const char*>(u8"\u041C\u0435\u043D\u0435\u0434\u0436\u0435\u0440 \u043C\u043E\u0434\u043E\u0432 Kozmos"),
+            reinterpret_cast<const char*>(u8"\u041E\u043D\u043B\u0430\u0439\u043D / Kozmos Co-op (\u0411\u0435\u0442\u0430)"),
+            reinterpret_cast<const char*>(u8"\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 (VODKA \u2022 \u0413\u0440\u0430\u0444\u0438\u043A\u0430 / \u042D\u043A\u0440\u0430\u043D)")
         };
     }
     if (lc.rfind("zh", 0) == 0) {
         return {
             reinterpret_cast<const char*>(u8"KOZMOS \u6A21\u7EC4\u5DF2\u6FC0\u6D3B"),
             reinterpret_cast<const char*>(u8"\u6A21\u7EC4\u4E0E\u4F5C\u5F0A\u83DC\u5355"),
-            reinterpret_cast<const char*>(u8"\u6E38\u620F\u5185\u8BBE\u7F6E\uFF08\u753B\u9762 / \u663E\u793A / \u63A7\u5236\uFF09"),
-            reinterpret_cast<const char*>(u8"\u5728\u7EBF / Kozmos Co-op\uFF08\u6D4B\u8BD5\u7248\uFF09")
+            reinterpret_cast<const char*>(u8"Kozmos \u6A21\u7EC4\u7BA1\u7406"),
+            reinterpret_cast<const char*>(u8"\u5728\u7EBF / Kozmos Co-op\uFF08\u6D4B\u8BD5\u7248\uFF09"),
+            reinterpret_cast<const char*>(u8"\u6E38\u620F\u5185\u8BBE\u7F6E\uFF08VODKA \u2022 \u753B\u9762 / \u663E\u793A\uFF09")
         };
     }
     return {
         "KOZMOS MOD ACTIVE",
         "Mod & Cheat Menu",
-        "In-Game Settings (Graphics / Display / Controls)",
-        "Online / Kozmos Co-op (Beta)"
+        "Kozmos Mod Manager (Live Toggle)",
+        "Online / Kozmos Co-op (Beta)",
+        "In-Game Settings (VODKA \xE2\x80\xA2 Graphics / Display)"
     };
 }
+
+struct BannerTex {
+    int card = -2, keycap = -2;
+    void loadAll() {
+        if (card != -2) return;
+        auto load = [](const wchar_t* name) -> int {
+            const std::wstring w = util::dataDir() + L"ui\\" + name;
+            return util::fileExists(w) ? createTexture(util::toUtf8(w).c_str()) : -1;
+        };
+        card   = load(L"kz_welcome_card.png");
+        keycap = load(L"kz_welcome_keycap.png");
+    }
+};
+BannerTex g_bannerTex;
 
 uint32_t scaleAlpha(uint32_t rgba, float mul) {
     const float a = float(rgba & 0xFFu) * std::max(0.0f, std::min(1.0f, mul));
@@ -315,40 +338,53 @@ void drawBanner(double now) {
     alpha = std::max(0.0f, std::min(1.0f, alpha));
     if (alpha <= 0.01f) return;
 
+    g_bannerTex.loadAll();
+
     const BannerCopy cp = pickBannerCopy(g_bannerLang);
     std::string r1 = cp.row1;
     if (!g_bannerPad.empty() && g_bannerPad != "none") {
         const std::string withPad = r1 + " \xE2\x80\xA2 " + g_bannerPad;
-        if (ui::textWidth(withPad, 0.0150f) <= 0.31f) r1 = withPad;
+        if (ui::textWidth(withPad, 0.0146f) <= 0.34f) r1 = withPad;
     }
     const std::string r2 = cp.row2;
     const std::string r3 = cp.row3;
+    const std::string r4 = cp.row4;
     const std::string k1 = g_bannerKey.empty() ? std::string("F4") : g_bannerKey;
-    const std::string k2 = "F10";
+    const std::string k2 = "F3";
     const std::string k3 = "F2";
+    const std::string k4 = "F10";
 
-    const float szTitle = 0.0158f, szKey = 0.0138f, szDesc = 0.0150f;
+    const float szTitle = 0.0156f, szKey = 0.0132f, szDesc = 0.0146f;
     const float badgePadX = 0.0065f;
     const float badgeH = 0.0245f;
-    const float badgeW = std::max({0.030f, ui::textWidth(k1, szKey) + badgePadX * 2.0f,
+    const float badgeW = std::max({0.030f,
+                                   ui::textWidth(k1, szKey) + badgePadX * 2.0f,
                                    ui::textWidth(k2, szKey) + badgePadX * 2.0f,
-                                   ui::textWidth(k3, szKey) + badgePadX * 2.0f});
-    const float padL = 0.013f, padR = 0.014f, gap = 0.009f;
+                                   ui::textWidth(k3, szKey) + badgePadX * 2.0f,
+                                   ui::textWidth(k4, szKey) + badgePadX * 2.0f});
+    const float padL = 0.015f, padR = 0.016f, gap = 0.010f;
     const float contentW = std::max({ui::textWidth(cp.title, szTitle),
                                      badgeW + gap + ui::textWidth(r1, szDesc),
                                      badgeW + gap + ui::textWidth(r2, szDesc),
-                                     badgeW + gap + ui::textWidth(r3, szDesc)});
-    const float cardW = std::max(0.21f, std::min(0.48f, contentW + padL + padR));
-    const float x = 0.016f, y = 0.026f, cardH = 0.146f;
+                                     badgeW + gap + ui::textWidth(r3, szDesc),
+                                     badgeW + gap + ui::textWidth(r4, szDesc)});
+    const float cardW = std::max(0.24f, std::min(0.46f, contentW + padL + padR));
+    const float x = 0.016f, y = 0.026f, cardH = 0.178f;
     const float px1 = ui::PX(1.0f), py1 = ui::PY(1.0f);
 
-    // Soft drop shadow & frosted card backdrop
-    drawRect(x - ui::PX(2.0f), y + ui::PY(3.0f), cardW + ui::PX(4.0f), cardH + ui::PY(4.0f), scaleAlpha(0x00000070u, alpha));
-    drawRect(x, y, cardW, cardH, scaleAlpha(0x0D0A1AE4u, alpha));
-    drawRect(x, y, 0.0032f, cardH, scaleAlpha(0xFF2A92FFu, alpha));
-    drawRect(x, y, cardW, py1, scaleAlpha(0xFFFFFF2Au, alpha));
-    drawRect(x, y + cardH - py1, cardW, py1, scaleAlpha(0xFFFFFF20u, alpha));
-    drawRect(x + cardW - px1, y, px1, cardH, scaleAlpha(0xFFFFFF20u, alpha));
+    // Smoked-obsidian Nano Banana HUD backdrop (fallback: flat smoked glass + champagne-gold rim)
+    if (g_bannerTex.card >= 0) {
+        drawImage(g_bannerTex.card, x, y, cardW, cardH, 0.96f * alpha);
+    } else {
+        drawRect(x - ui::PX(2.0f), y + ui::PY(3.0f), cardW + ui::PX(4.0f), cardH + ui::PY(4.0f), scaleAlpha(0x00000070u, alpha));
+        drawRect(x, y, cardW, cardH, scaleAlpha(0x0C0E13EEu, alpha));
+        drawRect(x, y, cardW, 0.039f, scaleAlpha(0x151922F2u, alpha));
+        drawRect(x, y, 0.0024f, cardH, scaleAlpha(0xDFAA62CCu, alpha));
+        drawRect(x, y, cardW, py1, scaleAlpha(0xFFFFFF22u, alpha));
+        drawRect(x, y + cardH - py1, cardW, py1, scaleAlpha(0xFFFFFF1Cu, alpha));
+        drawRect(x + cardW - px1, y, px1, cardH, scaleAlpha(0xFFFFFF1Cu, alpha));
+        drawRect(x + padL, y + 0.039f, cardW - padL - padR, py1, scaleAlpha(0xDFAA6266u, alpha));
+    }
 
     auto drawT = [&](const std::string& txt, float tx, float cy, float sz, uint32_t col, int align) {
         const float ty = cy - sz * (0.74f - ui::settings.textNudge);
@@ -356,33 +392,28 @@ void drawBanner(double now) {
         drawText(txt.c_str(), tx, ty, sz, scaleAlpha(col, alpha), align);
     };
 
-    // Header
-    drawT(cp.title, x + padL, y + 0.020f, szTitle, 0xFF6EA8FFu, 0);
-    drawRect(x + padL, y + 0.038f, cardW - padL - padR, py1, scaleAlpha(0xFFFFFF1Cu, alpha));
+    // Header (aligned with the brushed gunmetal top band)
+    drawT(cp.title, x + padL, y + 0.0195f, szTitle, 0xF2F4F8FFu, 0);
 
-    // Row 1: F4 Kozmos Mod Menu
-    const float y1 = y + 0.048f, cy1 = y1 + badgeH * 0.5f;
-    drawRect(x + padL, y1, badgeW, badgeH, scaleAlpha(0xFF2A9244u, alpha));
-    drawRect(x + padL, y1, badgeW, py1, scaleAlpha(0xFF5CA8DCu, alpha));
-    drawRect(x + padL, y1 + badgeH - py1, badgeW, py1, scaleAlpha(0xFF5CA890u, alpha));
-    drawT(k1, x + padL + badgeW * 0.5f, cy1, szKey, 0xFFFFFFFFu, 1);
-    drawT(ui::fitText(r1, cardW - padL - padR - badgeW - gap, szDesc), x + padL + badgeW + gap, cy1, szDesc, 0xF5F4FFFFu, 0);
-
-    // Row 2: F10 Unified Rockstar In-Game Settings
-    const float y2 = y + 0.080f, cy2 = y2 + badgeH * 0.5f;
-    drawRect(x + padL, y2, badgeW, badgeH, scaleAlpha(0xE8C26636u, alpha));
-    drawRect(x + padL, y2, badgeW, py1, scaleAlpha(0xE8C266DCu, alpha));
-    drawRect(x + padL, y2 + badgeH - py1, badgeW, py1, scaleAlpha(0xE8C26688u, alpha));
-    drawT(k2, x + padL + badgeW * 0.5f, cy2, szKey, 0xFFFFFFFFu, 1);
-    drawT(ui::fitText(r2, cardW - padL - padR - badgeW - gap, szDesc), x + padL + badgeW + gap, cy2, szDesc, 0xF5E6B8FFu, 0);
-
-    // Row 3: F2 Online / Kozmos Co-op (Beta)
-    const float y3 = y + 0.112f, cy3 = y3 + badgeH * 0.5f;
-    drawRect(x + padL, y3, badgeW, badgeH, scaleAlpha(0xFFA2543Eu, alpha));
-    drawRect(x + padL, y3, badgeW, py1, scaleAlpha(0xFFA254DCu, alpha));
-    drawRect(x + padL, y3 + badgeH - py1, badgeW, py1, scaleAlpha(0xFFA25488u, alpha));
-    drawT(k3, x + padL + badgeW * 0.5f, cy3, szKey, 0xFFFFFFFFu, 1);
-    drawT(ui::fitText(r3, cardW - padL - padR - badgeW - gap, szDesc), x + padL + badgeW + gap, cy3, szDesc, 0xFFF4E4FFu, 0);
+    // 4 themed rows: F4, F3, F2, F10
+    const float rowPitch = 0.031f;
+    const float rowStartY = y + 0.048f;
+    const std::string keys[4] = {k1, k2, k3, k4};
+    const std::string descs[4] = {r1, r2, r3, r4};
+    const float descMaxW = cardW - padL - padR - badgeW - gap;
+    for (int i = 0; i < 4; ++i) {
+        const float ry = rowStartY + float(i) * rowPitch;
+        const float cy = ry + badgeH * 0.5f;
+        if (g_bannerTex.keycap >= 0) {
+            drawImage(g_bannerTex.keycap, x + padL, ry, badgeW, badgeH, 0.98f * alpha);
+        } else {
+            drawRect(x + padL, ry, badgeW, badgeH, scaleAlpha(0x1B1F28F0u, alpha));
+            drawRect(x + padL, ry, badgeW, py1, scaleAlpha(0xDFAA6266u, alpha));
+            drawRect(x + padL, ry + badgeH - py1, badgeW, py1, scaleAlpha(0x2E3442CCu, alpha));
+        }
+        drawT(keys[i], x + padL + badgeW * 0.5f, cy, szKey, 0xDFAA62FFu, 1);
+        drawT(ui::fitText(descs[i], descMaxW, szDesc), x + padL + badgeW + gap, cy, szDesc, 0xE8ECF4FFu, 0);
+    }
 }
 
 // ---- Kozmos Vice-Noir Glass Birlesik Ayarlar & Kontroller (F10) ---------------------------------------------------
@@ -1972,13 +2003,9 @@ void showStartupBanner(const std::string& menuKey, const std::string& padCombo) 
 bool controlsOpen() { return g_ctlOpen; }
 
 void openControls() {
-    setLoadFromDisk();
-    ctlLoadFromDisk();
+    // Old KozmosMenu F10 overlay disabled so only VODKA's native F10 overlay opens.
+    g_ctlOpen = false;
     g_ctlCapturing = false;
-    g_holdNavDir = 0;
-    g_ctlLastTick = util::now();
-    for (int i = 0; i < 4; ++i) g_selAnimInit[i] = false;
-    g_ctlOpen = true;
 }
 
 void closeControls(double now) {
@@ -2003,6 +2030,10 @@ static void stepSelection(int dir) {
 }
 
 bool controlsOnKey(DWORD key, BOOL wasDown, BOOL isUp) {
+    (void)key;
+    (void)wasDown;
+    (void)isUp;
+    return false;
     if (!g_ctlOpen) {
         if (!isUp && !wasDown && key == VK_F10 && !ui::isOpen() && !ui::textInputActive() && !ui::capturingKey()) {
             openControls();

@@ -11,8 +11,8 @@ enum Lang { L_TR = 0, L_EN, L_DE, L_FR, L_ES, L_PT, L_RU, L_ZH, L__COUNT };
 // Kozmos Menu'nun dil kodlariyla ayni (ortak)
 static const char* const kCodes[L__COUNT] = {"tr-TR", "en-US", "de-DE", "fr-FR", "es-MX", "pt-BR", "ru-RU", "zh-CN"};
 static const wchar_t* const kNames[L__COUNT] = {
-    L"T\x00FCrk\x00E7" L"e", L"English", L"Deutsch", L"Fran\x00E7" L"ais", L"Espa\x00F1ol", L"Portugu\x00EAs",
-    L"\x0420\x0443\x0441\x0441\x043A\x0438\x0439", L"\x7B80\x4F53\x4E2D\x6587"};
+    L"T\u00FCrk\u00E7" L"e", L"English", L"Deutsch", L"Fran\u00E7" L"ais", L"Espa\u00F1ol", L"Portugu\u00EAs",
+    L"\u0420\u0443\u0441\u0441\u043A\u0438\u0439", L"\u7B80\u4F53\u4E2D\u6587"};
 
 struct LangEntry { const char* tr; const char* t[L__COUNT - 1]; };
 // Ceviri tablosu: launcher lang_table.inc, setup KZL_TABLE_FILE ile kendi tablosunu verir

@@ -35,7 +35,7 @@
 #include "KozmosSafe.h"   // 8 GB VRAM / AMD guvenli profil (launcher ile ortak)
 #include "KozmosClean.h"  // kayitlara dokunmadan cakisim / eski shader temizligi
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.0.4"
+#define KOZMOS_VERSION L"1.1.0"
 #endif
 #include "kz_fx.h"
 
@@ -49,7 +49,7 @@ using namespace Gdiplus;
 #pragma comment(lib, "uuid.lib")
 #endif
 
-static const char* kVodkaVersion = "0.7.7-kozmos2";  // Kozmos Cekirdek (pakette gelir; VODKA v0.7.7 tabanli)
+static const char* kVodkaVersion = "0.8.1-kozmos3";  // Kozmos Cekirdek (pakette gelir; VODKA v0.8.1 tabanli)
 // Kozmos Menu (MIT lisansli menu tabani + Kozmos temasi/Turkcesi); pakete dahil, test edilip onaylanan surum
 static const char* kMenuVersion = "0.12.0-alpha";
 static const char* kMenuZipSha = "cae30419f28cccc600ffda81b626aa2141324d5e43047840299684163c37ce50";
@@ -877,7 +877,7 @@ static void WriteConfigs() {
     } else {
         WriteText(d + L"\\mods\\KozmosMenu\\settings.ini",
             "# Kozmos Menu ayarlari: menu kendisi yazar; oyun kapaliyken duzenlenebilir\r\n"
-            "language=" + langCode + "\r\ntheme_file=kozmos.ini\r\nholiday_2026=1\r\nsnow2=1\r\nshow_logo=1\r\nupdate_check=0\r\nfirst_person_key=V\r\n");
+            "language=" + langCode + "\r\ntheme_file=kozmos.ini\r\nholiday_2026=1\r\nsnow2=1\r\nshow_logo=1\r\nupdate_check=0\r\nfirst_person_key=none\r\n");
     }
 
     // Kozmos Spotify: game_dir ve dil senkronu (kullanici hotkey / phone konumu korunur)

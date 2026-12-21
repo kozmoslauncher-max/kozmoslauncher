@@ -169,7 +169,6 @@ inline bool NeedsStageCopy(const std::wstring& src, const std::wstring& dst) {
     WIN32_FILE_ATTRIBUTE_DATA sa{}, da{};
     if (!GetFileAttributesExW(src.c_str(), GetFileExInfoStandard, &sa)) return false;
     if (!GetFileAttributesExW(dst.c_str(), GetFileExInfoStandard, &da)) return true;
-    if (sa.nFileSizeHigh != da.nFileSizeHigh || sa.nFileSizeLow != da.nFileSizeLow) return true;
     return CompareFileTime(&sa.ftLastWriteTime, &da.ftLastWriteTime) > 0;
 }
 
@@ -189,6 +188,7 @@ inline void SyncStagedPolisMod(const std::wstring& base) {
     }
     const wchar_t* const sharedFiles[] = {
         L"FlorinidaHud.renderer",
+        L"VIbrantFR.asi",
         L"Florinida FR-station.ini",
         L"Florinida FR-streets.ini",
     };

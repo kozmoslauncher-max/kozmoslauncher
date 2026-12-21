@@ -1,4 +1,4 @@
-// Arka plan onbellegi: gomulu sahne gorseli, sinema karartmasi ve ust cubuk
+// Arka plan onbellegi: mat koyu karbon tuval ve sade ust cubuk
 
 static void FillGradRect(Graphics& g, REAL x, REAL y, REAL w, REAL h, bool vertical, const Color* cols, const REAL* pos, int n) {
     PointF a = vertical ? PointF(0, y - 2.0f) : PointF(x - 2.0f, 0), b = vertical ? PointF(0, y + h + 2.0f) : PointF(x + w + 2.0f, 0);
@@ -25,60 +25,38 @@ static void BuildBgCaches(HWND hwnd) {
         g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
         REAL sw = static_cast<REAL>(g_scrW), sh = static_cast<REAL>(g_scrH), s = g_scale;
 
-        Image* bgImg = (g_heroImg && g_heroImg->GetLastStatus() == Ok) ? g_heroImg : g_splashImg;
-        if (bgImg && bgImg->GetLastStatus() == Ok) {
-            REAL iw = static_cast<REAL>(bgImg->GetWidth()), ih = static_cast<REAL>(bgImg->GetHeight());
-            REAL sc = std::max(sw / iw, sh / ih), dw = iw * sc, dh = ih * sc;
-            g.DrawImage(bgImg, (sw - dw) * 0.5f, (sh - dh) * 0.5f, dw, dh);
-        } else {
-            const Color c[4] = {Color(255, 22, 10, 48), Color(255, 92, 22, 86), Color(255, 206, 70, 106), Color(255, 14, 8, 26)};
-            const REAL p[4] = {0.0f, 0.45f, 0.66f, 1.0f};
-            FillGradRect(g, 0, 0, sw, sh, true, c, p, 4);
-        }
-
         if (menu) {
-            const Color lc[4] = {ui::A(ui::kInk, 218), ui::A(ui::kInk, 165), ui::A(ui::kInk, 64), ui::A(ui::kInk, 0)};
-            const REAL lp[4] = {0.0f, 0.38f, 0.72f, 1.0f};
-            FillGradRect(g, 0, 0, sw * 0.68f, sh, false, lc, lp, 4);
-        }
-        const Color bc[4] = {ui::A(ui::kInk, 0), ui::A(ui::kInk, 128), ui::A(ui::kInk, 224), ui::A(ui::kInk, 246)};
-        const REAL bp[4] = {0.0f, 0.42f, 0.78f, 1.0f};
-        REAL by = sh * (menu ? 0.50f : 0.56f);
-        FillGradRect(g, 0, by, sw, sh - by, true, bc, bp, 4);
+            const Color bgC[3] = {Color(255, 17, 19, 25), Color(255, 12, 13, 17), Color(255, 11, 12, 15)};
+            const REAL bgP[3] = {0.0f, 0.36f, 1.0f};
+            FillGradRect(g, 0.0f, 0.0f, sw, sh, true, bgC, bgP, 3);
+            ui::Grain(g, sw, sh);
 
-        const Color ec[2] = {Color(0, 0, 0, 0), Color(96, 0, 0, 0)};
-        const REAL ep[2] = {0.0f, 1.0f};
-        FillGradRect(g, sw - 180.0f * s, 0, 180.0f * s, sh, false, ec, ep, 2);
-        ui::Grain(g, sw, sh);
+            // Subtle Kozmos ambient accent atmosphere (top-right + bottom-left)
+            const ui::AccentTheme& th = ui::Theme();
+            auto glowBlob = [&](REAL cx, REAL cy, REAL rx, REAL ry, int a) {
+                GraphicsPath gp;
+                gp.AddEllipse(cx - rx, cy - ry, rx * 2.0f, ry * 2.0f);
+                PathGradientBrush pgb(&gp);
+                pgb.SetCenterColor(ui::A(th.soft, a));
+                Color edgeCol = ui::A(th.soft, 0);
+                int cnt = 1;
+                pgb.SetSurroundColors(&edgeCol, &cnt);
+                g.FillPath(&pgb, &gp);
+            };
+            glowBlob(sw * 0.90f, sh * 0.14f, sw * 0.34f, sh * 0.38f, 19);
+            glowBlob(sw * 0.24f, sh * 0.92f, sw * 0.30f, sh * 0.30f, 13);
 
-        if (menu) {
-            if (g_introImg && g_introImg->GetLastStatus() == Ok) {
-                REAL eiw = static_cast<REAL>(g_introImg->GetWidth());
-                REAL eih = static_cast<REAL>(g_introImg->GetHeight());
-                REAL ew = std::min(248.0f * s, sw * 0.21f);
-                REAL eh = ew * (eih / std::max(1.0f, eiw));
-                REAL ex = sw * 0.72f - ew * 0.5f;
-                REAL ey = 104.0f * s;
-                ColorMatrix ecm = {
-                    1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                    0.0f, 1.0f, 0.0f, 0.0f, 0.0f,
-                    0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
-                    0.0f, 0.0f, 0.0f, 0.93f, 0.0f,
-                    0.0f, 0.0f, 0.0f, 0.0f, 1.0f
-                };
-                ImageAttributes eia;
-                eia.SetColorMatrix(&ecm, ColorMatrixFlagsDefault, ColorAdjustTypeBitmap);
-                g.DrawImage(g_introImg, RectF(ex, ey, ew, eh), 0.0f, 0.0f, eiw, eih, UnitPixel, &eia);
-            }
-            REAL barH = 64.0f * s;
-            SolidBrush topBg(Color(175, 10, 8, 22));
+            // Quiet K-star brand watermark tucked bottom-right
+            ui::DrawKozmosMark(g, g_introImg, sw - 220.0f * s, sh - 210.0f * s, 240.0f * s, 0.032f);
+
+            REAL barH = 38.0f * s;
+            SolidBrush topBg(Color(255, 11, 12, 15));
             g.FillRectangle(&topBg, 0.0f, 0.0f, sw, barH);
-            std::unique_ptr<LinearGradientBrush> accent(ui::Vice(0.0f, sw));
-            g.FillRectangle(accent.get(), 0.0f, 0.0f, sw, 2.5f * s);
-            SolidBrush lineBr(Color(38, 255, 255, 255));
+            SolidBrush lineBr(Color(22, 255, 255, 255));
             g.FillRectangle(&lineBr, 0.0f, barH, sw, 1.0f);
-
-            ui::Brand(g, s);
+        } else {
+            SolidBrush loadBg(Color(255, 9, 10, 13));
+            g.FillRectangle(&loadBg, 0.0f, 0.0f, sw, sh);
         }
     };
 

@@ -1,4 +1,4 @@
-# Starts the game with the Kozmos Cekirdek build in this folder (version from VERSION.txt), keeping shared saves, settings, and mods.
+﻿# Starts the game with the Kozmos Cekirdek build in this folder (version from VERSION.txt), keeping shared saves, settings, and mods.
 param([switch]$Intro, [switch]$SeriesS, [switch]$SeriesX)
 $ErrorActionPreference = 'Stop'
 $vodkaDir = $PSScriptRoot
@@ -25,8 +25,8 @@ if (Test-Path -LiteralPath $ini) {
         $opt[$k] = $v
     }
 }
-if ($opt['frame_rate'] -notin '30', '40', '60') {
-    throw "${ini}: frame_rate is 30, 40 or 60, not $($opt['frame_rate'])"
+if ($opt['frame_rate'] -notin '20', '30', '40', '60', '75', '90', '100', '110', '120') {
+    throw "${ini}: frame_rate is 20..120, not $($opt['frame_rate'])"
 }
 if ($opt['stream_budget'] -notmatch '^(default|[1-9][0-9]{0,6})$') {
     throw "${ini}: stream_budget is default or a number of MB, not $($opt['stream_budget'])"
@@ -38,11 +38,38 @@ $env:LARP_DATA_DIR = Join-Path $here 'data'
 $env:LARP_MODS_DIR = Join-Path $here 'mods'
 $env:LARP_SHADER_REPLACE = Join-Path $vodkaDir 'shader-replace'
 $env:LARP_MNK_BINDINGS = Join-Path $vodkaDir 'bindings.ini'
-$env:LARP_RESOLUTION = '2560x1440'
 $settingsIni = Join-Path $env:LARP_DATA_DIR '7952987A\settings.ini'
 $settingsText = if (Test-Path -LiteralPath $settingsIni -PathType Leaf) { Get-Content -LiteralPath $settingsIni -Raw } else { '' }
-if ($settingsText -notmatch '(?m)^\s*frame_rate\s*=') {
-    $env:LARP_FRAME_RATE = $opt['frame_rate']
+function Ensure-SettingIniKey([string]$key, [string]$val, [string]$section = 'picture') {
+    if ($script:settingsText -match "(?m)^\s*$([regex]::Escape($key))\s*=") { return }
+    $line = "$key = $val`r`n"
+    if ($script:settingsText -match "(?im)^\s*\[$([regex]::Escape($section))\]\s*\r?\n") {
+        $script:settingsText = [regex]::Replace($script:settingsText, "(?im)^(\s*\[$([regex]::Escape($section))\]\s*\r?\n)", "`$1$line", 1)
+    } else {
+        $script:settingsText = "[$section]`r`n$line`r`n$($script:settingsText)"
+    }
+    $script:settingsDirty = $true
+}
+$settingsDirty = $false
+Ensure-SettingIniKey 'aim_vignette' 'off' 'picture'
+Ensure-SettingIniKey 'dark_edges' 'off' 'picture'
+Ensure-SettingIniKey 'menu_scale' '85%' 'picture'
+Ensure-SettingIniKey 'overlay_opacity' '85%' 'picture'
+Ensure-SettingIniKey 'rain_fix' 'on' 'picture'
+Ensure-SettingIniKey 'ray_reconstruction' 'off' 'picture'
+Ensure-SettingIniKey 'motion_blur' 'off' 'picture'
+Ensure-SettingIniKey 'directional_screen_space_shadow_quality' '0' 'untested'
+Ensure-SettingIniKey 'world_height_shadow_quality' '0' 'untested'
+Ensure-SettingIniKey 'tree_tessellation_enabled' 'off' 'untested'
+$effFrameRate = $opt['frame_rate']
+if ($settingsText -match '(?m)^\s*frame_rate\s*=\s*(\d+)\b') {
+    $effFrameRate = $Matches[1]
+}
+if ($effFrameRate -match '^\d+$' -and [int]$effFrameRate -gt 60) {
+    # VODKA 0.8.1 requires LARP_FRAME_RATE env var to unlock frame_rate > 60
+    $env:LARP_FRAME_RATE = $effFrameRate
+} elseif ($settingsText -notmatch '(?m)^\s*frame_rate\s*=') {
+    $env:LARP_FRAME_RATE = $effFrameRate
 }
 # Hardware detection (GPU vendor, VRAM, RAM, CPU threads) before setting engine paths
 $isNvidia = $false
@@ -71,7 +98,8 @@ try {
 } catch {}
 
 if (-not $isAmd) {
-    # NVIDIA / genel: DLSS + Streamline + MFG-Unlocker + XeSS + FSR
+    # NVIDIA / genel: DLSS (Preset K) + Streamline + MFG-Unlocker + XeSS + FSR
+    if ($isNvidia -and -not $env:LARP_DLSS_PRESET) { $env:LARP_DLSS_PRESET = 'K' }
     $dlssDir = Join-Path $vodkaDir 'dlss'
     $binDlssDir = Join-Path $here 'bin\dlss'
     if ((Test-Path -LiteralPath (Join-Path $dlssDir 'nvngx_dlss.dll') -PathType Leaf)) {
@@ -148,8 +176,6 @@ foreach ($xessDir in @((Join-Path $vodkaDir 'xess'), (Join-Path $here 'bin\xess'
 $env:LARP_DS_TRIGGERS = '1'
 $env:LARP_PROMPTS = 'keys'
 $env:LARP_TRAINER = '1'
-$env:LARP_AIM_VIGNETTE = '0'
-$env:LARP_DARK_EDGES = '0'
 
 $logs = Join-Path $here 'logs'
 New-Item -ItemType Directory -Force $env:LARP_CACHE_DIR, $env:LARP_DATA_DIR, $logs | Out-Null
@@ -200,26 +226,24 @@ if (Test-Path -LiteralPath $kzIni -PathType Leaf) {
             if ($kzKv.Count -eq 2) { $kzCfg[$kzKv[0].Trim().ToLowerInvariant()] = $kzKv[1].Trim().ToLowerInvariant() }
         }
         if ($kzCfg['cozunurluk'] -match '^\d{3,5}x\d{3,5}$') { $env:LARP_RESOLUTION = $kzCfg['cozunurluk'] }
-        if (($kzCfg['ekran'] -eq 'borderless' -or $kzCfg['ekran'] -eq 'windowed') -and ($settingsText -notmatch '(?m)^\s*display_mode\s*=') -and (Test-Path -LiteralPath $settingsIni -PathType Leaf)) {
-            $dmLine = "display_mode = $($kzCfg['ekran'])`r`n"
-            if ($settingsText -match '(?im)^\s*\[picture\]\s*\r?\n') {
-                $settingsText = $settingsText -replace '(?im)^(\s*\[picture\]\s*\r?\n)', "`$1$dmLine"
-            } else {
-                $settingsText = "[picture]`r`n$dmLine`r`n$settingsText"
-            }
-            [System.IO.File]::WriteAllText($settingsIni, $settingsText, [System.Text.UTF8Encoding]::new($false))
-        }
-        # 0 = efekt kapali; 1 = degisken kaldirilir (oyunun/F10'un kendi ayari gecerli)
-        foreach ($kzFx in @(@('alan_derinligi', 'LARP_DEPTH_OF_FIELD'), @('isi_pusu', 'LARP_HEAT_HAZE'), @('vinyet', 'LARP_VIGNETTE'))) {
+        elseif (-not $env:LARP_RESOLUTION) { $env:LARP_RESOLUTION = '2560x1440' }
+        if ($kzCfg['ekran'] -eq 'borderless' -or $kzCfg['ekran'] -eq 'windowed') { Ensure-SettingIniKey 'display_mode' $kzCfg['ekran'] 'picture' }
+        # Yalnızca ayar settings.ini içinde yoksa ilk varsayılanı yaz (F10'da "Ortam" kilidi oluşmasın)
+        foreach ($kzFx in @(@('alan_derinligi', 'depth_of_field'), @('isi_pusu', 'heat_haze'), @('vinyet', 'vignette'))) {
             $kzV = $kzCfg[$kzFx[0]]
-            if ($kzV -eq '0') { Set-Item -LiteralPath "env:$($kzFx[1])" -Value '0' }
-            elseif ($kzV -eq '1' -and (Test-Path -LiteralPath "env:$($kzFx[1])")) { Remove-Item -LiteralPath "env:$($kzFx[1])" }
+            if ($kzV -eq '0') { Ensure-SettingIniKey $kzFx[1] 'off' 'picture' }
+            elseif ($kzV -eq '1') { Ensure-SettingIniKey $kzFx[1] 'on' 'picture' }
+        }
+        if ($settingsDirty -and (Test-Path -LiteralPath (Split-Path -Parent $settingsIni) -PathType Container)) {
+            [System.IO.File]::WriteAllText($settingsIni, $settingsText, [System.Text.UTF8Encoding]::new($false))
+            $settingsDirty = $false
         }
         $kzDil = $kzCfg['dil']
         # Kozmos Cekirdek: F10 menusunun dili
         if ($kzDil) { $env:KOZMOS_DIL = $kzDil }
-        # Kozmos Ayarlar menusunun tusu (cekirdek; verilmezse F3)
-        if ($kzCfg['ayar_tusu'] -match '^f([1-9]|1[0-2])$') { $env:KOZMOS_AYAR_TUSU = $kzCfg['ayar_tusu'] }
+        if (-not $env:LARP_OVERLAY_THEME) { $env:LARP_OVERLAY_THEME = 'obsidian;bg=#0b0c0f;bg-elevated=#13151a;surface=#191c23;surface-hover=#222631;border=#232731;border-strong=#353b4a;fg=#f2f4f8;fg-muted=#98a0ae;fg-subtle=#626a78;accent=#dfaa62;accent-fg=#0b0c0f;ok=#4ac986;warn=#dfaa62;danger=#e05662' }
+        # Kozmos Ayarlar menusunun tusu (cekirdek; verilmezse F10)
+        if ($kzCfg['ayar_tusu'] -match '^f([1-9]|1[0-2])$') { $env:KOZMOS_AYAR_TUSU = $kzCfg['ayar_tusu'] } else { $env:KOZMOS_AYAR_TUSU = 'f10' }
         # Kozmos performans denemeleri (kozmos.ini [performans]): yalniz izin verilen cekirdek ayarlari.
         # Bos ya da 'varsayilan' olan ayar cekirdegin kendi secimine birakilir.
         foreach ($kzK in @('larp_thin_threads', 'larp_subrender_workers', 'larp_pipeline_workers', 'larp_in_world_pipeline_workers',
@@ -327,7 +351,7 @@ if (Test-Path -LiteralPath $polisStage -PathType Container) {
             }
             if ($need) { Copy-Item -LiteralPath $srcDll -Destination $dstDll -Force -ErrorAction SilentlyContinue }
         }
-        foreach ($fn in @('FlorinidaHud.renderer', 'Florinida FR-station.ini', 'Florinida FR-streets.ini')) {
+        foreach ($fn in @('FlorinidaHud.renderer', 'VIbrantFR.asi', 'Florinida FR-station.ini', 'Florinida FR-streets.ini')) {
             $s = Join-Path $polisStage $fn
             $d = Join-Path $modsDir $fn
             if (Test-Path -LiteralPath $s -PathType Leaf) {
@@ -367,27 +391,67 @@ if (Test-Path -LiteralPath $polisIni -PathType Leaf) {
 $amdMarkSafeOnExit = $false
 $amdSafeFlag = Join-Path $here 'kozmos\state\amd-ilk-acilis.ok'
 try {
-    $isEntryOrBottleneck = (($vramGB -gt 0 -and $vramGB -le 8.5) -or ($ramGB -gt 0 -and $ramGB -le 17.0) -or ($cpuThreads -le 12))
+    $isTinyVram = ($vramGB -gt 0 -and $vramGB -lt 6.8)
+    $isLowVram  = ($vramGB -gt 0 -and $vramGB -le 8.6)
+    $isLowRam   = ($ramGB -gt 0 -and $ramGB -le 17.0)
+    $isMidRam   = ($ramGB -gt 17.0 -and $ramGB -lt 28.0)
     if ($opt['stream_budget'] -eq 'default') {
         if ($vramGB -gt 0 -and $vramGB -le 6.5) { $opt['stream_budget'] = '3000' }
-        elseif ($vramGB -gt 0 -and $vramGB -le 8.5) { $opt['stream_budget'] = '3800' }
-        elseif (($vramGB -gt 0 -and $vramGB -le 10.5) -or ($ramGB -gt 0 -and $ramGB -le 17.0)) { $opt['stream_budget'] = '4500' }
-        elseif ($vramGB -gt 0 -and $vramGB -le 12.5) { $opt['stream_budget'] = '5500' }
+        elseif ($vramGB -gt 0 -and $vramGB -le 8.6) { $opt['stream_budget'] = if ($isLowRam) { '3600' } else { '4200' } }
+        elseif ($vramGB -gt 0 -and $vramGB -le 10.6) { $opt['stream_budget'] = if ($isLowRam) { '4400' } else { '5000' } }
+        elseif ($vramGB -gt 0 -and $vramGB -le 12.6) { $opt['stream_budget'] = if ($isLowRam) { '4800' } else { '5600' } }
+        elseif ($isLowRam) { $opt['stream_budget'] = '5200' }
     }
-    if ($isEntryOrBottleneck) {
+    # Tum sistemler icin hizli surus yol/doku "patates olma" korumasi (VODKA 0.8.1 VRAM/RAM baskisinda otomatik geri cekilir)
+    if (-not $env:LARP_DSTORAGE_PRIORITY) { $env:LARP_DSTORAGE_PRIORITY = 'match' }
+    if (-not $env:LARP_ADAPTIVE_MIP_LIMITS) { $env:LARP_ADAPTIVE_MIP_LIMITS = '1' }
+    if ($cpuThreads -ge 12 -and -not $env:LARP_DSTORAGE_WORKERS) { $env:LARP_DSTORAGE_WORKERS = '4' }
+    # Streamline DLSS-G / FG aktifken LARP_VSYNC=1'in 101ms flipMetering kilitlenmesini engelle
+    if ($settingsText -match '(?m)^\s*frame_generation\s*=\s*(?:2x|3x|4x|5x|6x)\b') {
+        Remove-Item Env:LARP_VSYNC -ErrorAction SilentlyContinue
+    }
+    if ($vramGB -gt 0 -and $vramGB -le 10.6) {
+        Remove-Item Env:LARP_KEPT_MIPS_MB -ErrorAction SilentlyContinue
+    }
+    # RAM katmani: dusuk RAM'de sanal bellek baskisini dusur, orta/yuksek RAM'de akis onbellegini koru
+    $freeRamGB = 0.0
+    try {
+        $osMem = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($osMem -and $osMem.FreePhysicalMemory) { $freeRamGB = [double]$osMem.FreePhysicalMemory / 1MB }
+    } catch {}
+    if ($isLowRam) {
         if (-not $env:LARP_HOST_RAM_FLOOR_MB) { $env:LARP_HOST_RAM_FLOOR_MB = '768' }
+        if (-not $env:LARP_DSTORAGE_ZLIB_CAP_MB) { $env:LARP_DSTORAGE_ZLIB_CAP_MB = '3072' }
+        if (-not $env:LARP_INFLATE_CACHE_MB) { $env:LARP_INFLATE_CACHE_MB = '192' }
+        if (-not $env:LARP_UPLOAD_HEAP_RETAIN) { $env:LARP_UPLOAD_HEAP_RETAIN = '0' }
+    } elseif ($isMidRam) {
+        if (-not $env:LARP_HOST_RAM_FLOOR_MB) { $env:LARP_HOST_RAM_FLOOR_MB = '640' }
         if (-not $env:LARP_DSTORAGE_ZLIB_CAP_MB) { $env:LARP_DSTORAGE_ZLIB_CAP_MB = '4096' }
+        if (-not $env:LARP_INFLATE_CACHE_MB) { $env:LARP_INFLATE_CACHE_MB = '512' }
+    } else {
+        if (-not $env:LARP_HOST_RAM_FLOOR_MB) { $env:LARP_HOST_RAM_FLOOR_MB = '512' }
+        if (-not $env:LARP_DSTORAGE_ZLIB_CAP_MB) { $env:LARP_DSTORAGE_ZLIB_CAP_MB = '6144' }
+        if (-not $env:LARP_INFLATE_CACHE_MB) { $env:LARP_INFLATE_CACHE_MB = '1024' }
+    }
+    # CPU cekirdek/is parcacigi katmani: VODKA 0.8.1 varsayilan deferred-list ve dinamik LPT zamanlayicisi korunur
+    # (eski LARP_DEFER_LISTS=0, LARP_SUBRENDER_WORKERS=4 ve LARP_THIN_STREAM_YIELD=1 hizli suruste yavaslatiyordu)
+    if ($cpuThreads -le 8) {
         if (-not $env:LARP_IN_WORLD_PIPELINE_WORKERS) { $env:LARP_IN_WORLD_PIPELINE_WORKERS = '2' }
-        if (-not $env:LARP_INFLATE_CACHE_MB) { $env:LARP_INFLATE_CACHE_MB = '256' }
-        if ($cpuThreads -le 12 -and -not $env:LARP_DEFER_LISTS) { $env:LARP_DEFER_LISTS = '0' }
-        Remove-Item Env:LARP_KEPT_MIPS_MB -ErrorAction SilentlyContinue
-        if ($env:LARP_PIPELINE_WAIT_MS -eq '8') { $env:LARP_PIPELINE_WAIT_MS = '4' }
-    } elseif ($vramGB -gt 0 -and $vramGB -le 12.5) {
-        Remove-Item Env:LARP_KEPT_MIPS_MB -ErrorAction SilentlyContinue
+        if (-not $env:LARP_THIN_LARGEST_FIRST) { $env:LARP_THIN_LARGEST_FIRST = '1' }
+    } elseif ($cpuThreads -le 12) {
+        if (-not $env:LARP_IN_WORLD_PIPELINE_WORKERS) { $env:LARP_IN_WORLD_PIPELINE_WORKERS = '3' }
+        if (-not $env:LARP_THIN_LARGEST_FIRST) { $env:LARP_THIN_LARGEST_FIRST = '1' }
     }
     if ($isAmd) {
         Remove-Item Env:LARP_DLSS_PATH, Env:LARP_STREAMLINE_DIR, Env:LARP_MFG_UNLOCKER, Env:LARP_REFLEX, Env:LARP_DLSS_PRESET, Env:LARP_DLSS_INT8 -ErrorAction SilentlyContinue
-        $amdGlass = if ($kzCfg -and $kzCfg['amd_glass_prepass'] -eq '1') { '1' } else { '0' }
+        # RX 6000 / RX 9000 / bilinmeyen RDNA kartlarda cam shader takilmasi/titremesini engelle (RX 7000 kullanici ayarina birakilir)
+        $isRx7000 = $false
+        try {
+            foreach ($g in (Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue)) {
+                if ([string]$g.Name -match 'RX\s*7\d{3}') { $isRx7000 = $true }
+            }
+        } catch {}
+        $amdGlass = if ($kzCfg -and $kzCfg['amd_glass_prepass'] -eq '1') { '1' } elseif ($isRx7000 -and -not ($kzCfg -and $kzCfg['amd_glass_prepass'] -eq '0')) { '1' } else { '0' }
         if (-not $env:LARP_AMD_GLASS_PREPASS) { $env:LARP_AMD_GLASS_PREPASS = $amdGlass }
         $amdAlias = if ($kzCfg -and $kzCfg['amd_alias_share']) { $kzCfg['amd_alias_share'] } else { 'auto' }
         if (($amdAlias -eq '1') -or ($amdAlias -eq 'auto' -and $vramGB -gt 0 -and $vramGB -le 12.8)) {
@@ -412,6 +476,40 @@ try {
 } catch {}
 
 $console = if ($SeriesS) { 'series-s' } else { 'series-x' }
+# Otomatik konsol bellek havuzu iyilestirme: eski kozmos.ini kaynakli series-s yuzunden 8.8+ GB VRAM / 18+ GB RAM sistemlerde harita patates olmasin
+try {
+    $forceConsole = ($kzCfg -and $kzCfg['konsol_zorla'] -eq '1')
+    if (-not $forceConsole) {
+        if ($vramGB -gt 0 -and $vramGB -lt 6.8) {
+            $console = 'series-s'
+        } elseif ($console -eq 'series-s' -and $vramGB -ge 8.8 -and $ramGB -ge 18.0) {
+            $console = 'series-x'
+            if (Test-Path -LiteralPath $kzIni -PathType Leaf) {
+                $kzRawFix = [System.IO.File]::ReadAllText($kzIni, [System.Text.Encoding]::UTF8)
+                $kzNewFix = [regex]::Replace($kzRawFix, '(?m)^konsol\s*=\s*series-s\s*$', 'konsol=series-x')
+                if ($kzNewFix -ne $kzRawFix) {
+                    [System.IO.File]::WriteAllText($kzIni, $kzNewFix, [System.Text.UTF8Encoding]::new($false))
+                }
+            }
+        }
+    }
+    # settings.ini akis korumasi: series-x'te vehicle_hd_count=2 kalmis ise yukselt; lod_scale/grass_lod=1.5'i 1'e cek
+    if (Test-Path -LiteralPath $settingsIni -PathType Leaf) {
+        $stRaw = [System.IO.File]::ReadAllText($settingsIni, [System.Text.Encoding]::UTF8)
+        $stNew = $stRaw
+        if ($console -eq 'series-x' -and $vramGB -ge 8.8) {
+            $targetHd = if ($vramGB -ge 10.0) { '8' } else { '6' }
+            $stNew = [regex]::Replace($stNew, '(?m)^vehicle_hd_count\s*=\s*2\s*$', "vehicle_hd_count = $targetHd")
+        }
+        if ($cpuThreads -le 12 -or ($vramGB -gt 0 -and $vramGB -le 12.6)) {
+            $stNew = [regex]::Replace($stNew, '(?m)^lod_scale\s*=\s*1\.5\s*$', 'lod_scale = 1')
+            $stNew = [regex]::Replace($stNew, '(?m)^grass_lod\s*=\s*1\.5\s*$', 'grass_lod = 1')
+        }
+        if ($stNew -ne $stRaw) {
+            [System.IO.File]::WriteAllText($settingsIni, $stNew, [System.Text.UTF8Encoding]::new($false))
+        }
+    }
+} catch {}
 $args_ = @('run', "`"$title`"", '--execute', '--console', $console)
 if ($opt['stream_budget'] -ne 'default') { $args_ += @('--stream-budget', $opt['stream_budget']) }
 # Kozmos: shader hazirligi (kozmos.ini [motor] shader_hazirlik = full / balanced / fast). Pipeline'lar oyun
@@ -428,7 +526,8 @@ $ErrorActionPreference = 'Stop'
 $args_ += '--'
 if (-not $Intro) { $args_ += '-skipToIIS' }
 
-Write-Host "Kozmos Cekirdek v$vodkaVer | game: $title, console: $console, res: $($env:LARP_RESOLUTION)"
+$logRes = if ($env:LARP_RESOLUTION) { $env:LARP_RESOLUTION } else { 'default' }
+Write-Host "Kozmos Cekirdek v$vodkaVer | game: $title, console: $console, res: $logRes"
 Write-Host "cache: $($env:LARP_CACHE_DIR) | mods: $($env:LARP_MODS_DIR)"
 Write-Host "log:  $log"
 Write-Host "performans profili: $kzProfil $($kzPerfSet -join ' ')"

@@ -308,7 +308,7 @@ inline Result Install(const std::wstring& base, const std::wstring& zipPath, boo
                       ProgressFn cb = nullptr, void* cbCtx = nullptr) {
     Result r;
     if (gameRunning) { r.code = 6; return r; }
-    if (cb) cb(78, L"Paket a\x00E7\x0131l\x0131yor...", cbCtx);
+    if (cb) cb(78, L"Paket a\u00E7\u0131l\u0131yor...", cbCtx);
     std::string data;
     if (!ReadFileAll(zipPath, data)) { r.code = 1; return r; }
     mz_zip_archive za{};
@@ -330,14 +330,14 @@ inline Result Install(const std::wstring& base, const std::wstring& zipPath, boo
     r.version = W(m.version);
 
     // 2) dogrulama: paketteki her dosya manifestte olmali, izinli olmali ve SHA-256 tutmali
-    if (cb) cb(79, L"Dosyalar do\x011Frulan\x0131yor...", cbCtx);
+    if (cb) cb(79, L"Dosyalar do\u011Frulan\u0131yor...", cbCtx);
     std::vector<Planned> plan;
     std::map<std::string, bool> seen;
     mz_uint n = mz_zip_reader_get_num_files(&za);
     for (mz_uint i = 0; i < n; ++i) {
         if (cb && n > 0 && (i == 0 || (i % 40) == 0 || i + 1 == n)) {
             int pct = 79 + static_cast<int>(7ULL * (i + 1) / n);
-            cb(pct, L"Dosyalar do\x011Frulan\x0131yor...", cbCtx);
+            cb(pct, L"Dosyalar do\u011Frulan\u0131yor...", cbCtx);
         }
         if (mz_zip_reader_is_file_a_directory(&za, i)) continue;
         mz_zip_archive_file_stat fs;
@@ -433,9 +433,9 @@ inline Result Install(const std::wstring& base, const std::wstring& zipPath, boo
     if (r.code == 0) {
         WriteFileAll(VersionFile(base), m.version.data(), m.version.size());
         PruneBackups(base, 5);
-        if (cb) cb(98, L"\x00C7" L"ak\x0131\x015Fmalar temizleniyor ve modlar haz\x0131rlan\x0131yor...", cbCtx);
+        if (cb) cb(98, L"\u00C7" L"ak\u0131\u015Fmalar temizleniyor ve modlar haz\u0131rlan\u0131yor...", cbCtx);
         kzcln::CleanConflicts(base);
-        if (cb) cb(100, L"G\x00FCncelleme tamamland\x0131 \x2714", cbCtx);
+        if (cb) cb(100, L"G\u00FCncelleme tamamland\u0131 \u2714", cbCtx);
     }
     return r;
 }

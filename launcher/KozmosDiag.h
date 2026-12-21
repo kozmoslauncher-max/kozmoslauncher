@@ -168,6 +168,46 @@ inline std::wstring SysDir() {
 }
 
 // ---------------------------------------------------------------- kontroller
+inline void RecommendedPagefile(unsigned long long ramMB, unsigned long long freeDiskMB,
+                                 unsigned long long& initMB, unsigned long long& maxMB, bool& skipStatic) {
+    initMB = 0; maxMB = 0; skipStatic = false;
+    // Yuksek RAM (48+ GB): statik sanal bellek olusturma, Windows otomatik kalsin.
+    if (ramMB >= 47000ull) {
+        skipStatic = true;
+        return;
+    }
+    unsigned long long targetInit = 0, targetMax = 0;
+    if (ramMB >= 28000ull) {
+        // 32 GB sistemler: 8-16 GB sanal bellek (toplam 40-48 GB commit, SSD dostu)
+        targetInit = 8192ull;
+        targetMax = 16384ull;
+    } else if (ramMB >= 15000ull) {
+        // 16-24 GB sistemler: 16-32 GB (toplam 32-48+ GB commit)
+        targetInit = 16384ull;
+        targetMax = 32768ull;
+    } else {
+        // 8-12 GB sistemler: 24-36 GB (cokme onleyici guvenli commit)
+        targetInit = 24576ull;
+        targetMax = 36864ull;
+    }
+    // C: surucusunde en az 10 GB nefes payi birak; yer yetmezse statik dosya zorlama.
+    if (freeDiskMB > 0) {
+        if (freeDiskMB <= 14336ull) { skipStatic = true; return; }
+        unsigned long long usable = freeDiskMB - 10240ull;
+        if (targetMax > usable) targetMax = usable;
+        if (targetInit > targetMax) targetInit = targetMax;
+        if (targetMax < 4096ull) { skipStatic = true; return; }
+    }
+    initMB = targetInit;
+    maxMB = targetMax;
+}
+
+inline unsigned long long DiskFreeMB(const wchar_t* driveRoot) {
+    ULARGE_INTEGER fb{}, tb{}, tf{};
+    if (!GetDiskFreeSpaceExW(driveRoot, &fb, &tb, &tf)) return 0;
+    return fb.QuadPart / (1024ull * 1024ull);
+}
+
 inline void CheckPagefile(Result& r) {
     MEMORYSTATUSEX ms{sizeof(ms)};
     GlobalMemoryStatusEx(&ms);
@@ -189,8 +229,8 @@ inline void CheckPagefile(Result& r) {
         r.pfNone = !any;
     }
     unsigned long long pfMB = r.commitMB > r.ramMB ? r.commitMB - r.ramMB : 0;
-    if (r.commitMB >= 36864) r.st[D_PAGEFILE] = ST_OK;
-    else if (r.commitMB < 24576 || pfMB < 4000) r.st[D_PAGEFILE] = ST_BAD;
+    if (r.ramMB >= 47000ull || r.commitMB >= 36864ull) r.st[D_PAGEFILE] = ST_OK;
+    else if (r.commitMB < 24576ull || pfMB < 4000ull) r.st[D_PAGEFILE] = ST_BAD;
     else r.st[D_PAGEFILE] = ST_WARN;
 }
 
@@ -248,6 +288,8 @@ inline bool NeedsPrelaunchCommitWarn(unsigned long long& ramGB, unsigned long lo
     unsigned long long cMB = ms.ullTotalPageFile / (1024ull * 1024ull);
     ramGB = (rMB + 512) / 1024;
     commitGB = (cMB + 512) / 1024;
+    // 48+ GB RAM sistemlerde gereksiz sanal bellek uyarisi cikarma.
+    if (rMB >= 47000ull) return false;
     return cMB < 36864ull;
 }
 
@@ -324,14 +366,25 @@ inline void CheckAll(const std::wstring& base, Result& r, bool runNvProfile) {
 struct Job { HWND hwnd; std::wstring base; int op; };
 
 inline DWORD RunPagefile32G(bool* cancelled) {
+    MEMORYSTATUSEX ms{sizeof(ms)};
+    GlobalMemoryStatusEx(&ms);
+    unsigned long long ramMB = ms.ullTotalPhys / (1024ull * 1024ull);
+    unsigned long long initMB = 0, maxMB = 0;
+    bool skipStatic = false;
+    RecommendedPagefile(ramMB, DiskFreeMB(L"C:\\"), initMB, maxMB, skipStatic);
     std::wstring ps = SysDir() + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
+    if (skipStatic) {
+        return RunWait(ps, L"-NoProfile -ExecutionPolicy Bypass -Command \"$c = Get-CimInstance Win32_ComputerSystem; "
+                           L"Set-CimInstance -InputObject $c -Property @{AutomaticManagedPagefile=$true}; exit 0\"",
+                       L"", true, 120000, cancelled);
+    }
     std::wstring cmd =
         L"-NoProfile -ExecutionPolicy Bypass -Command \""
         L"$cs = Get-CimInstance Win32_ComputerSystem; "
         L"if ($cs.AutomaticManagedPagefile) { Set-CimInstance -InputObject $cs -Property @{AutomaticManagedPagefile=$false} }; "
         L"$pf = Get-CimInstance Win32_PageFileSetting | Where-Object { $_.Name -like 'C:*' } | Select-Object -First 1; "
-        L"if ($pf) { Set-CimInstance -InputObject $pf -Property @{InitialSize=24576; MaximumSize=32768} } "
-        L"else { New-CimInstance -ClassName Win32_PageFileSetting -Property @{Name='C:\\pagefile.sys'; InitialSize=24576; MaximumSize=32768} | Out-Null }; "
+        L"if ($pf) { Set-CimInstance -InputObject $pf -Property @{InitialSize=" + std::to_wstring(initMB) + L"; MaximumSize=" + std::to_wstring(maxMB) + L"} } "
+        L"else { New-CimInstance -ClassName Win32_PageFileSetting -Property @{Name='C:\\pagefile.sys'; InitialSize=" + std::to_wstring(initMB) + L"; MaximumSize=" + std::to_wstring(maxMB) + L"} | Out-Null }; "
         L"exit 0\"";
     return RunWait(ps, cmd, L"", true, 120000, cancelled);
 }
@@ -369,17 +422,26 @@ inline DWORD WINAPI Thread(LPVOID p) {
         break;
     }
     case OP_PRELAUNCH_FIX: {
+        MEMORYSTATUSEX ms{sizeof(ms)};
+        GlobalMemoryStatusEx(&ms);
+        unsigned long long initMB = 0, maxMB = 0;
+        bool skipStatic = false;
+        RecommendedPagefile(ms.ullTotalPhys / (1024ull * 1024ull), DiskFreeMB(L"C:\\"), initMB, maxMB, skipStatic);
         std::wstring ps = SysDir() + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
         std::wstring gd = DiagReadGameDir(j->base);
         std::wstring paths = PsQuote(j->base);
         if (!gd.empty()) paths += L", " + PsQuote(gd);
+        std::wstring pfCmd;
+        if (!skipStatic) {
+            pfCmd =
+                L"$cs = Get-CimInstance Win32_ComputerSystem; "
+                L"if ($cs.AutomaticManagedPagefile) { Set-CimInstance -InputObject $cs -Property @{AutomaticManagedPagefile=$false} }; "
+                L"$pf = Get-CimInstance Win32_PageFileSetting | Where-Object { $_.Name -like 'C:*' } | Select-Object -First 1; "
+                L"if ($pf) { Set-CimInstance -InputObject $pf -Property @{InitialSize=" + std::to_wstring(initMB) + L"; MaximumSize=" + std::to_wstring(maxMB) + L"} } "
+                L"else { New-CimInstance -ClassName Win32_PageFileSetting -Property @{Name='C:\\pagefile.sys'; InitialSize=" + std::to_wstring(initMB) + L"; MaximumSize=" + std::to_wstring(maxMB) + L"} | Out-Null }; ";
+        }
         std::wstring cmd =
-            L"-NoProfile -ExecutionPolicy Bypass -Command \""
-            L"$cs = Get-CimInstance Win32_ComputerSystem; "
-            L"if ($cs.AutomaticManagedPagefile) { Set-CimInstance -InputObject $cs -Property @{AutomaticManagedPagefile=$false} }; "
-            L"$pf = Get-CimInstance Win32_PageFileSetting | Where-Object { $_.Name -like 'C:*' } | Select-Object -First 1; "
-            L"if ($pf) { Set-CimInstance -InputObject $pf -Property @{InitialSize=24576; MaximumSize=32768} } "
-            L"else { New-CimInstance -ClassName Win32_PageFileSetting -Property @{Name='C:\\pagefile.sys'; InitialSize=24576; MaximumSize=32768} | Out-Null }; "
+            L"-NoProfile -ExecutionPolicy Bypass -Command \"" + pfCmd +
             L"Add-MpPreference -ExclusionPath @(" + paths + L") -ErrorAction SilentlyContinue; "
             L"exit 0\"";
         DWORD c = RunWait(ps, cmd, L"", true, 120000, &cancelled);

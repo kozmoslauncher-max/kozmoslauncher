@@ -94,16 +94,16 @@ static bool Download(const wchar_t* url, const std::wstring& out, uint64_t maxBy
     bool ok = false;
     HANDLE f = INVALID_HANDLE_VALUE;
     do {
-        if (!r) { err = L"ba\x011Flant\x0131"; break; }
+        if (!r) { err = L"ba\u011Flant\u0131"; break; }
         if (!WinHttpSendRequest(r, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
-            !WinHttpReceiveResponse(r, nullptr)) { err = L"sunucuya ula\x015F\x0131lamad\x0131"; break; }
+            !WinHttpReceiveResponse(r, nullptr)) { err = L"sunucuya ula\u015F\u0131lamad\u0131"; break; }
         DWORD code = 0, sz = sizeof(code);
         WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &code, &sz, nullptr);
         if (code != 200) { err = L"HTTP " + std::to_wstring(code); break; }
         wchar_t lenBuf[32] = {}; DWORD lb = sizeof(lenBuf);
         if (WinHttpQueryHeaders(r, WINHTTP_QUERY_CONTENT_LENGTH, nullptr, lenBuf, &lb, nullptr)) j.total = _wcstoui64(lenBuf, nullptr, 10);
         f = CreateFileW(out.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (f == INVALID_HANDLE_VALUE) { err = L"dosya yaz\x0131lamad\x0131"; break; }
+        if (f == INVALID_HANDLE_VALUE) { err = L"dosya yaz\u0131lamad\u0131"; break; }
         Sha h;
         std::string buf(1 << 20, '\0');
         uint64_t got = 0;
@@ -113,7 +113,7 @@ static bool Download(const wchar_t* url, const std::wstring& out, uint64_t maxBy
             if (!WinHttpReadData(r, &buf[0], (DWORD)buf.size(), &rd)) { err = L"indirme kesildi"; fail = true; break; }
             if (!rd) break;
             got += rd;
-            if (got > maxBytes) { err = L"beklenenden b\x00FCy\x00FCk"; fail = true; break; }
+            if (got > maxBytes) { err = L"beklenenden b\u00FCy\u00FCk"; fail = true; break; }
             DWORD wr = 0;
             if (!WriteFile(f, buf.data(), rd, &wr, nullptr) || wr != rd) { err = L"disk dolu olabilir"; fail = true; break; }
             h.Add(buf.data(), rd);
@@ -148,9 +148,9 @@ static void MkDirs(const std::wstring& d) {
 
 // Dosyayi .part olarak yaz, ozeti tutarsa yerine koy.
 static bool Place(const std::wstring& part, const std::wstring& dst, const std::string& sha, const char* want, std::wstring& err) {
-    if (!EqI(sha, want)) { DeleteFileW(part.c_str()); err = L"SHA-256 uyu\x015Fmad\x0131"; return false; }
+    if (!EqI(sha, want)) { DeleteFileW(part.c_str()); err = L"SHA-256 uyu\u015Fmad\u0131"; return false; }
     if (!MoveFileExW(part.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        DeleteFileW(part.c_str()); err = L"dosya yerine konamad\x0131 (oyun a\x00E7\x0131k m\x0131?)"; return false;
+        DeleteFileW(part.c_str()); err = L"dosya yerine konamad\u0131 (oyun a\u00E7\u0131k m\u0131?)"; return false;
     }
     return true;
 }
@@ -162,25 +162,25 @@ static void RunNr(std::wstring vodkaDir, std::wstring tmpDir) {
     std::wstring zip = tmpDir + L"\\dlss5-nr.zip";
     std::string sha;
     bool ok = Download(kNrUrl, zip, kNrZipSize, j, sha, err);
-    if (ok) { j.phase = 1; Ping(); if (!EqI(sha, kNrZipSha)) { ok = false; err = L"ar\x015Fiv SHA-256 uyu\x015Fmad\x0131"; } }
+    if (ok) { j.phase = 1; Ping(); if (!EqI(sha, kNrZipSha)) { ok = false; err = L"ar\u015Fiv SHA-256 uyu\u015Fmad\u0131"; } }
     if (ok) {
         j.phase = 2; Ping();
         FILE* zf = _wfopen(zip.c_str(), L"rb");
         mz_zip_archive z{};
-        if (!zf || !mz_zip_reader_init_cfile(&z, zf, 0, 0)) { ok = false; err = L"ar\x015Fiv a\x00E7\x0131lamad\x0131"; }
+        if (!zf || !mz_zip_reader_init_cfile(&z, zf, 0, 0)) { ok = false; err = L"ar\u015Fiv a\u00E7\u0131lamad\u0131"; }
         else {
             for (const Member& m : kNrMembers) {
                 int idx = mz_zip_reader_locate_file(&z, m.inArchive, nullptr, 0);
-                if (idx < 0) { ok = false; err = L"ar\x015Fivde model yok"; break; }
+                if (idx < 0) { ok = false; err = L"ar\u015Fivde model yok"; break; }
                 std::wstring dir = vodkaDir + L"\\" + m.folder, dst = dir + L"\\" + m.name, part = dst + L".part";
                 MkDirs(dir);
                 HANDLE f = CreateFileW(part.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-                if (f == INVALID_HANDLE_VALUE) { ok = false; err = L"dosya yaz\x0131lamad\x0131"; break; }
+                if (f == INVALID_HANDLE_VALUE) { ok = false; err = L"dosya yaz\u0131lamad\u0131"; break; }
                 Sha h;
                 ExtractCtx x{f, &h, false};
                 bool ex = mz_zip_reader_extract_to_callback(&z, (mz_uint)idx, ExtractWrite, &x, 0) && !x.fail;
                 CloseHandle(f);
-                if (!ex) { DeleteFileW(part.c_str()); ok = false; err = L"model \x00E7\x0131kar\x0131lamad\x0131"; break; }
+                if (!ex) { DeleteFileW(part.c_str()); ok = false; err = L"model \u00E7\u0131kar\u0131lamad\u0131"; break; }
                 if (!Place(part, dst, h.Hex(), m.sha, err)) { ok = false; break; }
             }
             mz_zip_reader_end(&z);
@@ -258,7 +258,7 @@ static void RunCorePack(Pkg pkg, const wchar_t* comps, std::wstring base, std::w
             if (code == 0 && Installed(pkg, base)) ok = true;
             else err = (pkg == P_CORE_AMD) ? L"FSR / XeSS indirilemedi" : L"DLSS / Streamline indirilemedi";
         } else {
-            err = L"PowerShell ba\x015Flat\x0131lamad\x0131";
+            err = L"PowerShell ba\u015Flat\u0131lamad\u0131";
         }
     } else {
         err = L"get-runtimes.ps1 yok";

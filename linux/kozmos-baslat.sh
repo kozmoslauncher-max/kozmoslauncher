@@ -14,8 +14,10 @@ Kullanim: ./kozmos-baslat.sh [secenekler]
   --series-s      Xbox Series S profilini zorlar (8 GB VRAM icin onerilir)
   --series-x      Xbox Series X profilini zorlar
   --res WxH       Cozunurlugu degistirir (orn. --res 1280x720)
-  --fg-on         FSR Frame Generation (2x) acar
-  --fg-off        FSR Frame Generation kapatir
+  --fps N         Temel FPS tavanini ayarlar (60 ustunde LARP_FRAME_RATE acar)
+  --mode M        Profil secimi: akicilik | kalite
+  --fg-on         Frame Generation acar
+  --fg-off        Frame Generation kapatir
   --no-mods       ViceHook / KozmosMenu / KozmosKeys olmadan baslatir
   --no-tr         Turkce altyazi kancasini (winmm) gecici kapatir
   -h, --help      Bu yardim mesajini gosterir
@@ -34,6 +36,8 @@ MODE="play"
 PRINT_ENV=0
 ENABLE_MODS=1
 ENABLE_TR="${SUBTITLES:-1}"
+PROFILE_MODE="${PROFILE_MODE:-akicilik}"
+FRAME_RATE="${FRAME_RATE:-}"
 
 while (($#)); do
     case "$1" in
@@ -44,7 +48,9 @@ while (($#)); do
         --series-s)  CONSOLE="series-s" ;;
         --series-x)  CONSOLE="series-x" ;;
         --res)       shift; RESOLUTION="${1:?--res icin WxH degeri gerekli}" ;;
-        --fg-on)     FRAME_GEN="2x" ;;
+        --fps)       shift; FRAME_RATE="${1:?--fps icin sayi gerekli}" ;;
+        --mode)      shift; PROFILE_MODE="${1:?--mode icin akicilik veya kalite gerekli}" ;;
+        --fg-on)     FRAME_GEN="auto" ;;
         --fg-off)    FRAME_GEN="off" ;;
         --no-mods)   ENABLE_MODS=0 ;;
         --no-tr)     ENABLE_TR=0 ;;
@@ -64,10 +70,14 @@ export KOZMOS_AYAR_TUSU="${KOZMOS_AYAR_TUSU:-f12}"
 export LARP_RESOLUTION="${RESOLUTION:-1600x900}"
 export LARP_PROMPTS="keys"
 export LARP_TRAINER="1"
-export LARP_ASYNC_COMPUTE="0"
-export LARP_SEND_AS_PREPARED="0"
 export LARP_AIM_VIGNETTE="0"
 export LARP_DARK_EDGES="0"
+export LARP_RAIN_FIX="${LARP_RAIN_FIX:-1}"
+export LARP_RAY_RECONSTRUCTION="0"
+export LARP_MOTION_BLUR="0"
+export LARP_ALLOCATOR_RESETS="${LARP_ALLOCATOR_RESETS:-1}"
+export LARP_DSTORAGE_PRIORITY="${LARP_DSTORAGE_PRIORITY:-match}"
+export LARP_ADAPTIVE_MIP_LIMITS="${LARP_ADAPTIVE_MIP_LIMITS:-1}"
 
 if [[ ${EFFECTS:-off} == "off" ]]; then
     export LARP_DEPTH_OF_FIELD="0"
@@ -82,8 +92,13 @@ if [[ -n ${HOST_RAM_FLOOR_MB:-} && ${HOST_RAM_FLOOR_MB} != "0" ]]; then
 fi
 
 cpu_threads=$(nproc 2>/dev/null || echo 16)
-if (( cpu_threads <= 12 )); then
-    export LARP_DEFER_LISTS="${LARP_DEFER_LISTS:-0}"
+if (( cpu_threads <= 8 )); then
+    export LARP_IN_WORLD_PIPELINE_WORKERS="${LARP_IN_WORLD_PIPELINE_WORKERS:-2}"
+elif (( cpu_threads <= 12 )); then
+    export LARP_IN_WORLD_PIPELINE_WORKERS="${LARP_IN_WORLD_PIPELINE_WORKERS:-3}"
+fi
+if (( cpu_threads >= 12 )); then
+    export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-4}"
 fi
 
 if [[ -n ${WORKERS:-} && ${WORKERS} != "auto" ]]; then
@@ -91,15 +106,56 @@ if [[ -n ${WORKERS:-} && ${WORKERS} != "auto" ]]; then
     export LARP_PIPELINE_WORKERS="$WORKERS"
 fi
 
-if command -v lspci >/dev/null 2>&1 && lspci 2>/dev/null | grep -qiE 'VGA|3D|Display' && lspci 2>/dev/null | grep -qiE 'AMD|Radeon'; then
-    export LARP_AMD_GLASS_PREPASS="${LARP_AMD_GLASS_PREPASS:-0}"
-    export LARP_ALIAS_SHARE="${LARP_ALIAS_SHARE:-1}"
-    export LARP_KILLS_GO_ON="${LARP_KILLS_GO_ON:-rdna-exclusions}"
+IS_AMD=0
+IS_NVIDIA=0
+if command -v lspci >/dev/null 2>&1; then
+    GPU_LINE=$(lspci 2>/dev/null | grep -iE 'VGA|3D|Display' || true)
+    if echo "$GPU_LINE" | grep -qiE 'NVIDIA|GeForce|RTX'; then
+        IS_NVIDIA=1
+    elif echo "$GPU_LINE" | grep -qiE 'AMD|Radeon'; then
+        IS_AMD=1
+    fi
 fi
 
-if [[ ${FRAME_GEN:-off} == "2x" ]]; then
-    export LARP_FRAME_GENERATION="2x"
-    export LARP_FRAME_GENERATOR="fsr"
+if [[ -z $FRAME_RATE ]]; then
+    if [[ $PROFILE_MODE == "akicilik" ]] && (( cpu_threads >= 12 && IS_NVIDIA == 1 )); then
+        FRAME_RATE="120"
+    else
+        FRAME_RATE="60"
+    fi
+fi
+if [[ $FRAME_RATE =~ ^[0-9]+$ ]] && (( FRAME_RATE > 60 )); then
+    export LARP_FRAME_RATE="$FRAME_RATE"
+fi
+
+if (( IS_NVIDIA )); then
+    export LARP_DLSS_PRESET="${LARP_DLSS_PRESET:-K}"
+    if [[ -d $KOZMOS_ROOT/dlss ]]; then export LARP_DLSS_PATH="${LARP_DLSS_PATH:-$KOZMOS_ROOT/dlss}"; fi
+    if [[ -d $KOZMOS_ROOT/streamline ]]; then export LARP_STREAMLINE_DIR="${LARP_STREAMLINE_DIR:-$KOZMOS_ROOT/streamline}"; fi
+    if [[ ${FRAME_GEN:-auto} == "off" ]]; then
+        export LARP_FRAME_GENERATION="off"
+    elif [[ $PROFILE_MODE == "kalite" ]]; then
+        export LARP_FRAME_GENERATION="${LARP_FRAME_GENERATION:-2x}"
+        export LARP_FRAME_GENERATOR="dlss"
+    else
+        export LARP_FRAME_GENERATION="${LARP_FRAME_GENERATION:-4x}"
+        export LARP_FRAME_GENERATOR="dlss"
+    fi
+elif (( IS_AMD )); then
+    if echo "${GPU_LINE:-}" | grep -qiE 'RX[[:space:]]*7[0-9]{3}'; then
+        export LARP_AMD_GLASS_PREPASS="${LARP_AMD_GLASS_PREPASS:-1}"
+    else
+        export LARP_AMD_GLASS_PREPASS="${LARP_AMD_GLASS_PREPASS:-0}"
+    fi
+    export LARP_ALIAS_SHARE="${LARP_ALIAS_SHARE:-1}"
+    export LARP_KILLS_GO_ON="${LARP_KILLS_GO_ON:-rdna-exclusions}"
+    if [[ -d $KOZMOS_ROOT/xess ]]; then export LARP_XESS_PATH="${LARP_XESS_PATH:-$KOZMOS_ROOT/xess}"; fi
+    if [[ ${FRAME_GEN:-auto} == "off" || $PROFILE_MODE == "kalite" ]]; then
+        export LARP_FRAME_GENERATION="off"
+    else
+        export LARP_FRAME_GENERATION="2x"
+        export LARP_FRAME_GENERATOR="xess"
+    fi
 else
     export LARP_FRAME_GENERATION="off"
 fi

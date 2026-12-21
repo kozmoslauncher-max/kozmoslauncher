@@ -25,9 +25,10 @@
 #define WM_KZ_GH_CHECK_DONE (WM_APP + 43)
 #define WM_KZ_GH_INSTALL_DONE (WM_APP + 44)
 #define WM_KZ_GH_PROGRESS (WM_APP + 45)
+#define WM_KZ_HS_DONE (WM_APP + 46)
 
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.0.4"
+#define KOZMOS_VERSION L"1.1.0"
 #endif
 
 namespace kz {
@@ -154,16 +155,17 @@ static constexpr const char* kDefaultDiscordUrl = "https://discord.gg/xC7tJPDtSa
 // ------------------------------------------------------------------ model
 enum Tab { T_SISTEM, T_GRAFIK, T_EKRAN, T_KONTROL, T_COOP, T_OYUN, T_GUNCEL, T_DESTEK, T__COUNT };
 static const wchar_t* kTabNames[T__COUNT] = {
-    L"S\x0130STEM", L"GRAF\x0130K", L"EKRAN", L"KONTROLLER", L"CO-OP", L"OYUN & MODLAR", L"G\x00DCNCELLEME", L"DESTEK"};
+    L"S\u0130STEM", L"GRAF\u0130K", L"EKRAN", L"KONTROLLER", L"CO-OP", L"OYUN & MODLAR", L"G\u00DCNCELLEME", L"DESTEK"};
 
 enum RowId {
-    R_SIMPLE_MODE, R_PRESET, R_FPS, R_UPSCALER, R_UPMODE, R_FG, R_FGEN, R_TEXDETAIL, R_DOF, R_HEAT, R_VIG,
+    R_SIMPLE_MODE, R_PRESET, R_FPS, R_UPSCALER, R_UPMODE, R_FG, R_FGEN, R_SHARP, R_REFLEX, R_TEXDETAIL,
+    R_MBLUR, R_RAINFIX, R_DOF, R_HEAT, R_VIG, R_AIMVIG, R_DARKEDGE, R_FPFOV,
     R_AMD_SAFE, R_AMD_GLASS, R_AMD_ALIAS, R_AMD_RDNA,
     R_NR, R_NRSCALE, R_RR, R_FWARP, R_HDR, R_NVRT,
-    R_RES, R_DISPLAY, R_CONSOLE, R_STREAM, R_INTRO,
+    R_RES, R_DISPLAY, R_CONSOLE, R_STREAM, R_INTRO, R_ACCENT,
     R_KEYS,
     R_COOP, R_NICK, R_HOST, R_PORT, R_PVP, R_TRAFFIC,
-    R_UI_SFX, R_GAMEDIR, R_RPF, R_MODS, R_SAVES,
+    R_UI_SFX, R_GAMEDIR, R_RPF, R_MODS, R_HOMESTEAD, R_SAVES,
     R_UPD_DISCORD, R_UPD_PKG, R_UPD_INFO, R_UPD_AUTO, R_UPD_CHANNEL,
     R__COUNT
 };
@@ -172,6 +174,7 @@ enum Action {
     A_NONE, A_PICK_GAMEDIR, A_UPD_CHECK, A_UPD_NOW, A_UPD_ROLLBACK, A_OPEN_LOGS, A_OPEN_FOLDER, A_OPEN_DISCORD,
     A_PKG_INSTALL, A_PKG_ROLLBACK, A_PKG_RESTART, A_PKG_FOLDER, A_GH_CHECK, A_GH_UPDATE,
     A_MOD_T0, A_MOD_T1, A_MOD_T2, A_MOD_T3, A_MOD_T4, A_MOD_ADD, A_MOD_REFRESH, A_MODS_FOLDER,
+    A_HS_INSTALL, A_HS_ZIP, A_HS_PAGE, A_HS_REMOVE,
     A_SAVES_BACKUP, A_SAVES_RESTORE, A_SAVES_FOLDER,
     A_RT_NR, A_RT_RR, A_RT_CORE, A_RT_AMD
 };
@@ -208,27 +211,28 @@ struct Paths {
 // Kalite paketleri: VODKA settings.ini [untested] anahtarlari (dusuk, orta, yuksek, ultra)
 struct TierKV { const char* k; const char* v[4]; };
 static const TierKV kTier[] = {
-    {"directional_shadow_quality", {"low", "medium", "high", "ultra"}},
-    {"global_illumination_quality", {"low", "medium", "high", "ultra"}},
-    {"lighting_quality", {"low", "medium", "high", "ultra"}},
-    {"local_shadow_quality", {"low", "medium", "high", "ultra"}},
+    {"directional_shadow_quality", {"low", "medium", "high", "high"}},
+    {"global_illumination_quality", {"low", "medium", "high", "high"}},
+    {"lighting_quality", {"low", "medium", "high", "high"}},
+    {"local_shadow_quality", {"low", "medium", "high", "high"}},
     {"mirror_quality", {"low", "medium", "high", "high"}},
-    {"particle_quality", {"low", "medium", "high", "ultra"}},
-    {"reflection_quality", {"low", "medium", "high", "ultra"}},
+    {"particle_quality", {"low", "medium", "high", "high"}},
+    {"reflection_quality", {"low", "medium", "high", "high"}},
     {"shadow_soft_shadows", {"medium", "medium", "high", "high"}},
-    {"tessellation", {"low", "medium", "high", "ultra"}},
+    {"tessellation", {"low", "medium", "high", "high"}},
     {"tree_quality", {"low", "medium", "high", "high"}},
-    {"volumetrics_quality", {"low", "medium", "high", "ultra"}},
-    {"water_quality", {"low", "medium", "high", "ultra"}},
-    {"decal_quality", {"low", "medium", "high", "ultra"}},
+    {"volumetrics_quality", {"low", "medium", "high", "high"}},
+    {"water_quality", {"low", "medium", "high", "high"}},
+    {"decal_quality", {"low", "medium", "high", "high"}},
     {"bvh_quality", {"low", "low", "medium", "high"}},
     {"rt_directional_shadows", {"low", "medium", "high", "high"}},
     {"rt_local_shadows", {"low", "medium", "high", "high"}},
-    {"rt_dynamic_shadows", {"off", "off", "default", "on"}},
+    {"rt_dynamic_shadows", {"off", "off", "off", "off"}},
     {"directional_screen_space_shadow_quality", {"0", "0", "0", "0"}},
     {"world_height_shadow_quality", {"0", "0", "0", "0"}},
-    {"grass_lod", {"0.5", "0.75", "1", "1.5"}},
-    {"lod_scale", {"0.5", "0.75", "1", "1.5"}},
+    {"grass_lod", {"0.5", "0.75", "1", "1"}},
+    {"lod_scale", {"0.5", "0.75", "1", "1"}},
+    {"vehicle_hd_count", {"2", "4", "6", "8"}},
 };
 static const char* kTierUpMode[4] = {"performance", "balanced", "quality", "quality"};
 static const char* kTierTex[4] = {"1 level down", "full", "full", "full"};
@@ -287,6 +291,7 @@ struct State {
     kzsc::Hw hw;
     kzsc::Rec rec;
     bool hwDone = false;
+    int lastPlayFps = 0;
     int sysLevel = 1;
     int sysMode = 0;
     int sysView = 0;             // 0 puan & oneri, 1 PC tanilama
@@ -294,6 +299,9 @@ struct State {
     bool diagBusy = false, diagStarted = false;
     ULONGLONG clearArmUntil = 0;  // TEMIZLE iki adimli onay
     std::vector<ModItem> mods;
+    int modSel = 0;
+    int modScroll = 0;
+    int modScrollMax = 0;
     bool pkgRestart = false;
     kzgh::ReleaseInfo ghRel;
     bool ghBusy = false;
@@ -302,6 +310,8 @@ struct State {
     bool ghInstalling = false;
     int ghPct = 0;
     std::wstring ghPhase;
+    bool hsBusy = false;
+    std::wstring hsStatus;
 };
 static State S;
 
@@ -434,66 +444,66 @@ static void RefreshUpdateInfo() {
         bool canRb = !kzpk::ReadSmallA(kzpk::LastFile(S.p.base)).empty();
         std::wstring st;
         if (S.ghBusy) st = S.ghBusyText;
-        else if (S.ghRel.ok && S.ghRel.updateAvailable && !S.ghRel.zipUrl.empty()) st = T(L"YEN\x0130 S\x00DCR\x00DCM HAZIR: v") + W(S.ghRel.version);
-        else if (S.ghRel.ok && S.ghRel.updateAvailable) st = T(L"Yeni s\x00FCr\x00FCm v") + W(S.ghRel.version) + T(L" (GitHub'da mevcut)");
-        else if (S.ghRel.ok) st = T(L"G\x00FCncel \x2714");
+        else if (S.ghRel.ok && S.ghRel.updateAvailable && !S.ghRel.zipUrl.empty()) st = T(L"YEN\u0130 S\u00DCR\u00DCM HAZIR: v") + W(S.ghRel.version);
+        else if (S.ghRel.ok && S.ghRel.updateAvailable) st = T(L"Yeni s\u00FCr\u00FCm v") + W(S.ghRel.version) + T(L" (GitHub'da mevcut)");
+        else if (S.ghRel.ok) st = T(L"G\u00FCncel \u2714");
         else if (S.ghChecked && !S.ghRel.error.empty()) st = T(L"Kontrol edilemedi");
         else st = T(L"Kontrol ediliyor...");
-        pk->lines.push_back(T(L"Kurulu Kozmos:  v") + ver + L"   \x2022   " + st + (canRb ? T(L"   \x2022  Geri al\x0131nabilir") : std::wstring()));
-        pk->lines.push_back(T(L"G\x00FCncellemeler GitHub'dan tek t\x0131kla indirilir (SHA-256 do\x011Frulan\x0131r, eski dosyalar yedeklenir)."));
+        pk->lines.push_back(T(L"Kurulu Kozmos:  v") + ver + L"   \u2022   " + st + (canRb ? T(L"   \u2022  Geri al\u0131nabilir") : std::wstring()));
+        pk->lines.push_back(T(L"G\u00FCncellemeler GitHub'dan tek t\u0131kla indirilir (SHA-256 do\u011Frulan\u0131r, eski dosyalar yedeklenir)."));
         pk->actions.clear();
-        if (S.pkgRestart) pk->actions.push_back({A_PKG_RESTART, T(L"LAUNCHER'I YEN\x0130" L"DEN BA\x015ELAT")});
+        if (S.pkgRestart) pk->actions.push_back({A_PKG_RESTART, T(L"LAUNCHER'I YEN\u0130" L"DEN BA\u015ELAT")});
         if (!S.ghBusy && S.ghRel.ok && S.ghRel.updateAvailable && !S.ghRel.zipUrl.empty()) {
-            pk->actions.push_back({A_GH_UPDATE, T(L"G\x0130THUB'DAN G\x00DCNCELLE (v") + W(S.ghRel.version) + L")"});
+            pk->actions.push_back({A_GH_UPDATE, T(L"G\u0130THUB'DAN G\u00DCNCELLE (v") + W(S.ghRel.version) + L")"});
         }
-        if (!S.ghBusy) pk->actions.push_back({A_GH_CHECK, T(L"G\x00DCNCELLEME KONTROL ET")});
-        pk->actions.push_back({A_PKG_INSTALL, T(L"ELLE PAKET SE\x00C7")});
-        if (canRb) pk->actions.push_back({A_PKG_ROLLBACK, T(L"SON KURULUMU GER\x0130 AL")});
-        pk->actions.push_back({A_PKG_FOLDER, T(L"YEDEK KLAS\x00D6R\x00DC")});
+        if (!S.ghBusy) pk->actions.push_back({A_GH_CHECK, T(L"G\u00DCNCELLEME KONTROL ET")});
+        pk->actions.push_back({A_PKG_INSTALL, T(L"ELLE PAKET SE\u00C7")});
+        if (canRb) pk->actions.push_back({A_PKG_ROLLBACK, T(L"SON KURULUMU GER\u0130 AL")});
+        pk->actions.push_back({A_PKG_FOLDER, T(L"YEDEK KLAS\u00D6R\u00DC")});
     }
     Row* dsc = FindRow(R_UPD_DISCORD);
     if (dsc) {
         dsc->lines.clear();
-        dsc->lines.push_back(T(L"G\x00FCncel Kozmos Launcher s\x00FCr\x00FCmleri, T\x00FCrk\x00E7" L"e dublaj duyurular\x0131 ve proje deste\x011Fi Discord sunucumuzdan payla\x015F\x0131l\x0131r (discord.gg/xC7tJPDtSa)."));
-        dsc->lines.push_back(T(L"Projenin b\x00FCt\x00E7" L"e ve dublaj s\x00FCreci hakk\x0131nda ayr\x0131nt\x0131l\x0131 bilgi i\x00E7in DESTEK sekmesine bakabilirsiniz."));
+        dsc->lines.push_back(T(L"G\u00FCncel Kozmos Launcher s\u00FCr\u00FCmleri, T\u00FCrk\u00E7" L"e dublaj duyurular\u0131 ve proje deste\u011Fi Discord sunucumuzdan payla\u015F\u0131l\u0131r (discord.gg/xC7tJPDtSa)."));
+        dsc->lines.push_back(T(L"Projenin b\u00FCt\u00E7" L"e ve dublaj s\u00FCreci hakk\u0131nda ayr\u0131nt\u0131l\u0131 bilgi i\u00E7in DESTEK sekmesine bakabilirsiniz."));
         dsc->actions = {{A_OPEN_DISCORD, T(L"DISCORD'A KATIL")}};
     }
     Row* info = FindRow(R_UPD_INFO);
     if (info && IsKozmosCore()) {
         // Kozmos'un kendi derledigi cekirdek: resmi surum indirilmez, guncellemeler Kozmos paketiyle gelir
         info->lines.clear();
-        info->lines.push_back(T(L"Kurulu \x00C7" L"ekirdek:  v") + W(KozmosCoreVersion()) + T(L"   \x2022  Kozmos derlemesi"));
-        info->lines.push_back(T(L"\x00C7" L"ekirdek g\x00FCncellemeleri Kozmos g\x00FCncelleme paketiyle gelir. Kaynak kodu ve lisans: kozmos\\licenses\\cekirdek"));
+        info->lines.push_back(T(L"Kurulu \u00C7" L"ekirdek:  v") + W(KozmosCoreVersion()) + T(L"   \u2022  Kozmos derlemesi"));
+        info->lines.push_back(T(L"\u00C7" L"ekirdek g\u00FCncellemeleri Kozmos g\u00FCncelleme paketiyle gelir. Kaynak kodu ve lisans: kozmos\\licenses\\cekirdek"));
         info->actions.clear();
-        info->actions.push_back({A_OPEN_LOGS, T(L"LOG KLAS\x00D6R\x00DC")});
+        info->actions.push_back({A_OPEN_LOGS, T(L"LOG KLAS\u00D6R\u00DC")});
     } else if (info) {
         info->lines.clear();
-        std::wstring chName = (Lower(U8(S.updChannel)) == "stable") ? T(L"Onayl\x0131 (arkada\x015F kanal\x0131)") : T(L"En Yeni (test kanal\x0131)");
-        info->lines.push_back(T(L"Kurulu \x00C7" L"ekirdek:  v") + (S.updInstalled.empty() ? std::wstring(L"?") : S.updInstalled) + T(L"     Kanal: ") + chName);
+        std::wstring chName = (Lower(U8(S.updChannel)) == "stable") ? T(L"Onayl\u0131 (arkada\u015F kanal\u0131)") : T(L"En Yeni (test kanal\u0131)");
+        info->lines.push_back(T(L"Kurulu \u00C7" L"ekirdek:  v") + (S.updInstalled.empty() ? std::wstring(L"?") : S.updInstalled) + T(L"     Kanal: ") + chName);
         std::wstring durum;
         if (S.updBusy) durum = S.updBusyText;
-        else if (S.updAvailable) durum = T(L"YEN\x0130 S\x00DCR\x00DCM HAZIR: v") + S.updTarget;
-        else if (!S.updTarget.empty()) durum = T(L"G\x00FCncel (en son: v") + S.updTarget + L")";
-        else durum = S.updMessage.empty() ? T(L"Hen\x00FCz kontrol edilmedi") : S.updMessage;
+        else if (S.updAvailable) durum = T(L"YEN\u0130 S\u00DCR\u00DCM HAZIR: v") + S.updTarget;
+        else if (!S.updTarget.empty()) durum = T(L"G\u00FCncel (en son: v") + S.updTarget + L")";
+        else durum = S.updMessage.empty() ? T(L"Hen\u00FCz kontrol edilmedi") : S.updMessage;
         info->lines.push_back(T(L"Durum:  ") + durum + (S.updLastCheck.empty() ? L"" : (T(L"     Son kontrol: ") + S.updLastCheck)));
         if (!S.updLogTail.empty()) {
             size_t a2 = 0;
             while (a2 < S.updLogTail.size()) {
                 size_t b2 = S.updLogTail.find(L'\n', a2);
                 if (b2 == std::wstring::npos) b2 = S.updLogTail.size();
-                if (b2 > a2) info->lines.push_back(L"\x2022 " + S.updLogTail.substr(a2, b2 - a2));
+                if (b2 > a2) info->lines.push_back(L"\u2022 " + S.updLogTail.substr(a2, b2 - a2));
                 a2 = b2 + 1;
             }
         }
         info->actions.clear();
         if (Exists(S.p.updExe)) {
-            info->actions.push_back({A_UPD_CHECK, T(L"\x015E\x0130MD\x0130 KONTROL ET")});
-            if (S.updAvailable) info->actions.push_back({A_UPD_NOW, T(L"G\x00DCNCELLE (v") + S.updTarget + L")"});
-            info->actions.push_back({A_UPD_ROLLBACK, T(L"\x00D6NCEK\x0130 S\x00DCR\x00DCME D\x00D6N")});
+            info->actions.push_back({A_UPD_CHECK, T(L"\u015E\u0130MD\u0130 KONTROL ET")});
+            if (S.updAvailable) info->actions.push_back({A_UPD_NOW, T(L"G\u00DCNCELLE (v") + S.updTarget + L")"});
+            info->actions.push_back({A_UPD_ROLLBACK, T(L"\u00D6NCEK\u0130 S\u00DCR\u00DCME D\u00D6N")});
         } else {
-            info->lines.push_back(T(L"KozmosUpdater.exe bulunamad\x0131 (kozmos klas\x00F6r\x00FC)."));
+            info->lines.push_back(T(L"KozmosUpdater.exe bulunamad\u0131 (kozmos klas\u00F6r\u00FC)."));
         }
-        info->actions.push_back({A_OPEN_LOGS, T(L"LOG KLAS\x00D6R\x00DC")});
+        info->actions.push_back({A_OPEN_LOGS, T(L"LOG KLAS\u00D6R\u00DC")});
     }
 }
 
@@ -503,6 +513,16 @@ static void RefreshUpdateInfo() {
 static bool EndsWithI(const std::wstring& s, const wchar_t* e) {
     size_t k = wcslen(e);
     return s.size() >= k && _wcsicmp(s.c_str() + s.size() - k, e) == 0;
+}
+static UINT ReadModToggleIni(const std::wstring& base, const wchar_t* key, UINT defVal) {
+    std::wstring ini = base + L"\\kozmos\\state\\mod-toggles.ini";
+    return GetPrivateProfileIntW(L"Mods", key, defVal, ini.c_str());
+}
+static void WriteModToggleIni(const std::wstring& base, const wchar_t* key, bool on) {
+    std::wstring stDir = base + L"\\kozmos\\state";
+    kzs::MkDirsW(stDir);
+    std::wstring ini = stDir + L"\\mod-toggles.ini";
+    WritePrivateProfileStringW(L"Mods", key, on ? L"1" : L"0", ini.c_str());
 }
 static void ScanMods() {
     S.mods.clear();
@@ -522,7 +542,7 @@ static void ScanMods() {
         else if (EndsWithI(f, L".dll.off")) { m.on = false; m.ext = L".dll"; m.name = f.substr(0, f.size() - 8); }
         else continue;
         if (!_wcsicmp(m.name.c_str(), L"KozmosRpfMods")) { m.locked = true; m.note = T(L"dublaj"); }
-        else if (!_wcsicmp(m.name.c_str(), L"ViceHook")) { m.locked = true; m.note = T(L"men\x00FC y\x00FCkleyici"); }
+        else if (!_wcsicmp(m.name.c_str(), L"ViceHook")) { m.locked = true; m.note = T(L"men\u00FC y\u00FCkleyici"); }
         else if (!_wcsicmp(m.name.c_str(), L"KozmosDubDemo")) { m.locked = true; m.note = T(L"dublaj"); }
         else if (!_wcsicmp(m.name.c_str(), L"KozmosCoop")) { m.locked = true; m.note = T(L"CO-OP sekmesi"); }
         bool dup = false;
@@ -530,12 +550,24 @@ static void ScanMods() {
         if (!dup) v.push_back(m);
     } while (FindNextFileW(h, &fd));
     FindClose(h);
+    {
+        ModItem vm;
+        vm.name = L"@VehiclesMod";
+        vm.file = L"@VehiclesMod";
+        vm.ext = L"";
+        vm.on = (ReadModToggleIni(S.p.base, L"vehicles", 0) == 1);
+        vm.locked = false;
+        v.push_back(vm);
+    }
     auto rank = [](const ModItem& m) {
         if (!_wcsicmp(m.name.c_str(), L"KozmosMenu")) return 0;
         if (!_wcsicmp(m.name.c_str(), L"KozmosKeys")) return 1;
         if (!_wcsicmp(m.name.c_str(), L"KozmosSpotify")) return 2;
         if (!_wcsicmp(m.name.c_str(), L"Florinida FR")) return 3;
-        return m.locked ? 5 : 4;
+        if (!_wcsicmp(m.name.c_str(), L"@VehiclesMod")) return 4;
+        if (!_wcsicmp(m.name.c_str(), L"homestead")) return 5;
+        if (!_wcsicmp(m.name.c_str(), L"VIbrantFR")) return 5;
+        return m.locked ? 7 : 6;
     };
     std::stable_sort(v.begin(), v.end(), [&](const ModItem& a, const ModItem& b) {
         int ra = rank(a), rb = rank(b);
@@ -546,11 +578,52 @@ static void ScanMods() {
 }
 static std::wstring ModLabel(const ModItem& m) {
     std::wstring n = m.name;
-    if (!_wcsicmp(n.c_str(), L"KozmosMenu")) n = T(L"Kozmos Men\x00FC (F4 / F10)");
-    else if (!_wcsicmp(n.c_str(), L"KozmosKeys")) n = T(L"Kozmos Tu\x015Flar");
-    else if (!_wcsicmp(n.c_str(), L"KozmosSpotify")) n = L"Kozmos M\x00FC" L"zik (Home)";
+    if (!_wcsicmp(n.c_str(), L"KozmosMenu")) n = T(L"Kozmos Men\u00FC (F4 / F10)");
+    else if (!_wcsicmp(n.c_str(), L"KozmosKeys")) n = T(L"Kozmos Tu\u015Flar (F3)");
+    else if (!_wcsicmp(n.c_str(), L"KozmosSpotify")) n = L"Kozmos M\u00FC" L"zik (Home)";
     else if (!_wcsicmp(n.c_str(), L"Florinida FR")) n = T(L"Kozmos Polis Modu (T)");
+    else if (!_wcsicmp(n.c_str(), L"@VehiclesMod")) {
+        bool polOn = Exists(S.p.base + L"\\mods\\Florinida FR.dll") && (ReadModToggleIni(S.p.base, L"police", 1) != 0);
+        n = (!m.on && polOn)
+            ? T(L"Ara\u00E7 Modu (Sivil Ara\u00E7lar) [Polis/Taksi Aktif]")
+            : T(L"Ara\u00E7 Modu (Sivil Ara\u00E7lar)");
+    }
+    else if (!_wcsicmp(n.c_str(), L"homestead")) n = T(L"Homestead \u2014 Ev & Mobilya (Resm\u00EE)");
+    else if (!_wcsicmp(n.c_str(), L"VIbrantFR")) n = T(L"VIbrant FR \u2014 Polis \u00C7" L"akar I\u015F\u0131klar\u0131");
     return n;
+}
+static bool HomesteadInstalled() {
+    if (S.p.base.empty()) return false;
+    return Exists(S.p.base + L"\\mods\\homestead.dll") || Exists(S.p.base + L"\\mods\\homestead.dll.off");
+}
+static void RefreshHomestead() {
+    Row* r = FindRow(R_HOMESTEAD);
+    if (!r) return;
+    r->lines.clear();
+    r->actions.clear();
+    bool inst = HomesteadInstalled();
+    if (S.hsBusy) {
+        r->lines.push_back(S.hsStatus.empty()
+            ? T(L"Resm\u00EE Homestead indiriliyor ve kuruluyor... (~80 MB, l\u00FCtfen bekle)")
+            : S.hsStatus);
+        r->lines.push_back(T(L"Kaynak: git.gtahub.st/seven/homestead (resm\u00EE da\u011F\u0131t\u0131m)"));
+    } else if (inst) {
+        bool enabled = Exists(S.p.base + L"\\mods\\homestead.dll");
+        r->lines.push_back(enabled
+            ? T(L"Durum: Kurulu ve A\u00E7\u0131k  \u2022  Oyun i\u00E7i telefondan ev, garaj ve mobilya y\u00F6netilebilir.")
+            : T(L"Durum: Kurulu ama Pasif  \u2022  Yukar\u0131" L"daki Eklentiler listesinden a\u00E7" L"abilirsin."));
+        if (!S.hsStatus.empty()) r->lines.push_back(S.hsStatus);
+        r->actions.push_back({A_HS_INSTALL, T(L"G\u00DCNCELLE")});
+        r->actions.push_back({A_HS_ZIP, T(L"ZIP / EXE SE\u00C7")});
+        r->actions.push_back({A_HS_REMOVE, T(L"KALDIR")});
+    } else {
+        r->lines.push_back(T(L"Durum: Kurulu de\u011Fil  \u2022  Ev sat\u0131n alma, 400+ mobilya, \u00E7" L"al\u0131\u015F" L"an garaj ve telefon uygulamas\u0131."));
+        r->lines.push_back(T(L"Lisans gere\u011Fi paket i\u00E7inde gelmez; tek t\u0131kla resm\u00EE yap\u0131mc\u0131 sunucusundan kurulur."));
+        if (!S.hsStatus.empty()) r->lines.push_back(S.hsStatus);
+        r->actions.push_back({A_HS_INSTALL, T(L"HOMESTEAD KUR")});
+        r->actions.push_back({A_HS_ZIP, T(L"ZIP / EXE SE\u00C7")});
+        r->actions.push_back({A_HS_PAGE, T(L"RESM\u00CE SAYFA")});
+    }
 }
 static void RefreshMods() {
     ScanMods();
@@ -564,30 +637,108 @@ static void RefreshMods() {
         if (m.locked) { locked += (locked.empty() ? L"" : L", ") + m.name + L" (" + m.note + L")"; continue; }
         nT++;
     }
-    r->lines.push_back(nT ? T(L"Bir moda t\x0131kla: an\x0131nda a\x00E7\x0131l\x0131r / kapan\x0131r (oyun kapal\x0131yken; sonraki a\x00E7\x0131l\x0131\x015Fta ge\x00E7" L"erli).")
-                          : T(L"A\x00E7\x0131l\x0131p kapat\x0131labilen eklenti yok."));
+    r->lines.push_back(nT ? T(L"Bir moda t\u0131kla: an\u0131nda a\u00E7\u0131l\u0131r / kapan\u0131r (oyun kapal\u0131yken; oyun i\u00E7inde canl\u0131 kontrol i\u00E7in F3).")
+                          : T(L"A\u00E7\u0131l\u0131p kapat\u0131labilen eklenti yok."));
+    {
+        bool vehOn = (ReadModToggleIni(S.p.base, L"vehicles", 0) == 1);
+        bool polOn = Exists(S.p.base + L"\\mods\\Florinida FR.dll") && (ReadModToggleIni(S.p.base, L"police", 1) != 0);
+        if (vehOn) {
+            r->lines.push_back(T(L"Ara\u00E7 Paketi: A\u00C7IK  \u2022  8 modlu ara\u00E7 aktif (Passat, Megane, BMW G20, Leon FR, Golf R, Civic EK9 + Ford Polis & Egea Taksi)."));
+        } else if (polOn) {
+            r->lines.push_back(T(L"Ara\u00E7 Paketi: Sivil Ara\u00E7lar KAPALI  \u2022  Sadece Ford Focus Polis ve Fiat Egea Taksi aktif; 6 sivil ara\u00E7 orijinal vanilya."));
+        } else {
+            r->lines.push_back(T(L"Ara\u00E7 Paketi: KAPALI  \u2022  8 arac\u0131n tamam\u0131 orijinal vanilya (T\u00FCrk\u00E7e dublaj korunur)."));
+        }
+    }
     if (!locked.empty()) r->lines.push_back(T(L"Kilitli:  ") + locked);
     r->actions.push_back({A_MOD_ADD, T(L"+ MOD EKLE")});
-    r->actions.push_back({A_MOD_REFRESH, T(L"YEN\x0130LE")});
-    r->actions.push_back({A_MODS_FOLDER, T(L"MODS KLAS\x00D6R\x00DC")});
+    r->actions.push_back({A_MOD_REFRESH, T(L"YEN\u0130LE")});
+    r->actions.push_back({A_MODS_FOLDER, T(L"MODS KLAS\u00D6R\u00DC")});
+    RefreshHomestead();
+}
+static void ReadLastPlayFps() {
+    S.lastPlayFps = 0;
+    std::wstring lp = S.p.base + L"\\logs\\play.log";
+    HANDLE h = CreateFileW(lp.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return;
+    LARGE_INTEGER sz{};
+    if (!GetFileSizeEx(h, &sz) || sz.QuadPart <= 0) { CloseHandle(h); return; }
+    const LONGLONG tail = 24576;
+    if (sz.QuadPart > tail) {
+        LARGE_INTEGER pos{}; pos.QuadPart = sz.QuadPart - tail;
+        SetFilePointerEx(h, pos, nullptr, FILE_BEGIN);
+    }
+    DWORD want = static_cast<DWORD>(std::min<LONGLONG>(sz.QuadPart, tail));
+    std::string buf(want, '\0');
+    DWORD got = 0;
+    ReadFile(h, &buf[0], want, &got, nullptr);
+    CloseHandle(h);
+    buf.resize(got);
+    double vals[8]{};
+    int vCnt = 0, vIdx = 0;
+    size_t p = 0;
+    while ((p = buf.find("ms/frame", p)) != std::string::npos) {
+        size_t ls = buf.rfind('\n', p);
+        ls = (ls == std::string::npos) ? 0 : ls + 1;
+        size_t fp = buf.find(" fps,", ls);
+        if (fp != std::string::npos && fp < p) {
+            size_t st = fp;
+            while (st > ls && ((buf[st - 1] >= '0' && buf[st - 1] <= '9') || buf[st - 1] == '.')) --st;
+            if (st < fp) {
+                double v = atof(buf.substr(st, fp - st).c_str());
+                if (v >= 5.0 && v <= 240.0) {
+                    vals[vIdx] = v;
+                    vIdx = (vIdx + 1) % 8;
+                    if (vCnt < 8) ++vCnt;
+                }
+            }
+        }
+        p += 8;
+    }
+    if (vCnt > 0) {
+        double sum = 0.0;
+        for (int i = 0; i < vCnt; ++i) sum += vals[i];
+        S.lastPlayFps = static_cast<int>(sum / vCnt + 0.5);
+    }
 }
 static void ToggleMod(int slot) {
     int nT = 0;
     for (auto& m : S.mods) {
         if (m.locked) continue;
         if (nT++ != slot) continue;
-        if (kzd::GameRunning()) { ShowToast(T(L"Oyun a\x00E7\x0131kken eklenti de\x011Fi\x015Ftirilemez")); return; }
+        if (kzd::GameRunning()) { ShowToast(T(L"Oyun a\u00E7\u0131kken eklenti de\u011Fi\u015Ftirilemez")); return; }
+        if (!_wcsicmp(m.name.c_str(), L"@VehiclesMod")) {
+            bool next = !m.on;
+            WriteModToggleIni(S.p.base, L"vehicles", next);
+            ShowToast(next
+                ? T(L"Ara\u00E7 Modu (Sivil Ara\u00E7lar): a\u00E7\u0131ld\u0131 (8 modlu ara\u00E7 oyun a\u00E7\u0131l\u0131\u015F\u0131nda aktif)")
+                : T(L"Ara\u00E7 Modu (Sivil Ara\u00E7lar): kapat\u0131ld\u0131 (Polis a\u00E7\u0131ksa Ford Polis & Egea Taksi korunur)"));
+            RefreshMods();
+            return;
+        }
         std::wstring md = S.p.base + L"\\mods\\";
         std::wstring on = md + m.name + m.ext, off = on + L".off";
         BOOL ok = m.on ? MoveFileExW(on.c_str(), off.c_str(), MOVEFILE_REPLACE_EXISTING) : MoveFileExW(off.c_str(), on.c_str(), MOVEFILE_REPLACE_EXISTING);
-        if (ok) ShowToast(ModLabel(m) + (m.on ? T(L": kapat\x0131ld\x0131") : T(L": a\x00E7\x0131ld\x0131")));
-        else ShowToast(T(L"Eklenti de\x011Fi\x015Ftirilemedi"));
+        if (ok && !_wcsicmp(m.name.c_str(), L"Florinida FR")) {
+            WriteModToggleIni(S.p.base, L"police", !m.on);
+        }
+        if (ok) ShowToast(ModLabel(m) + (m.on ? T(L": kapat\u0131ld\u0131") : T(L": a\u00E7\u0131ld\u0131")));
+        else ShowToast(T(L"Eklenti de\u011Fi\u015Ftirilemedi"));
         RefreshMods();
         return;
     }
 }
+static void ToggleModByName(const wchar_t* name) {
+    if (S.mods.empty()) RefreshMods();
+    int nT = 0;
+    for (const auto& m : S.mods) {
+        if (m.locked) continue;
+        if (!_wcsicmp(m.name.c_str(), name)) { ToggleMod(nT); return; }
+        ++nT;
+    }
+}
 static void AddModFile(HWND hwnd) {
-    if (kzd::GameRunning()) { ShowToast(T(L"Oyun a\x00E7\x0131kken eklenti de\x011Fi\x015Ftirilemez")); return; }
+    if (kzd::GameRunning()) { ShowToast(T(L"Oyun a\u00E7\u0131kken eklenti de\u011Fi\u015Ftirilemez")); return; }
     IFileOpenDialog* dlg = nullptr;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) return;
     COMDLG_FILTERSPEC fs[2] = {{L"Oyun Modlari (*.asi;*.dll)", L"*.asi;*.dll"}, {L"Tum Dosyalar (*.*)", L"*.*"}};
@@ -595,7 +746,7 @@ static void AddModFile(HWND hwnd) {
     DWORD o = 0;
     dlg->GetOptions(&o);
     dlg->SetOptions(o | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT);
-    dlg->SetTitle(T(L"Eklenti se\x00E7 (.asi / .dll)"));
+    dlg->SetTitle(T(L"Eklenti se\u00E7 (.asi / .dll)"));
     int added = 0;
     std::wstring lastAdded;
     if (SUCCEEDED(dlg->Show(hwnd))) {
@@ -657,17 +808,17 @@ static std::wstring RtLine(kzrt::Pkg p, const wchar_t* name, const wchar_t* size
     if (j.state == 1) {
         wchar_t b[96];
         uint64_t got = j.got, tot = j.total;
-        if (j.phase == 1) st = T(L"do\x011Frulan\x0131yor...");
+        if (j.phase == 1) st = T(L"do\u011Frulan\u0131yor...");
         else if (j.phase == 2) st = T(L"kuruluyor...");
         else if (tot) { swprintf(b, 96, L"%d%%  (%llu / %llu MB)", (int)(got * 100 / tot), got >> 20, tot >> 20); st = std::wstring(T(L"indiriliyor ")) + b; }
         else { swprintf(b, 96, L"%llu MB", got >> 20); st = std::wstring(T(L"indiriliyor ")) + b; }
     } else if (kzrt::Installed(p, S.p.base)) {
-        st = T(L"\x2714 kurulu");
+        st = T(L"\u2714 kurulu");
     } else if (j.state == 3) {
         std::lock_guard<std::mutex> lk(j.m);
-        st = std::wstring(T(L"\x2716 kurulamad\x0131: ")) + j.err;
+        st = std::wstring(T(L"\u2716 kurulamad\u0131: ")) + j.err;
     } else {
-        st = std::wstring(T(L"kurulu de\x011Fil")) + L" (" + size + L")";
+        st = std::wstring(T(L"kurulu de\u011Fil")) + L" (" + size + L")";
     }
     return std::wstring(name) + L":  " + st;
 }
@@ -680,12 +831,12 @@ static void RefreshRuntimes() {
         r->lines.push_back(RtLine(kzrt::P_CORE_DLSS, T(L"DLSS + Streamline + Frame Warp"), L"~90 MB"));
         r->lines.push_back(RtLine(kzrt::P_CORE_AMD, T(L"FSR + XeSS (XeFG)"), L"~35 MB"));
         r->lines.push_back(RtLine(kzrt::P_NR, T(L"DLSS 5 modeli"), L"745 MB"));
-        r->lines.push_back(RtLine(kzrt::P_RR, T(L"I\x015F\x0131n Yeniden Olu\x015Fturma"), L"~70 MB"));
+        r->lines.push_back(RtLine(kzrt::P_RR, T(L"I\u015F\u0131n Yeniden Olu\u015Fturma"), L"~70 MB"));
     } else {
         r->lines.push_back(RtLine(kzrt::P_CORE_AMD, T(L"FSR + XeSS (XeFG)"), L"~35 MB"));
         r->lines.push_back(T(L"AMD / Intel önerisi: Ölçekleyici ve Kare Üretici için XeSS + XeFG (2X), FSR FG takılmalarını önler."));
     }
-    r->lines.push_back(T(L"Resmi yay\x0131n adreslerinden indirilir ve SHA-256 ile do\x011Frulan\x0131r."));
+    r->lines.push_back(T(L"Resmi yay\u0131n adreslerinden indirilir ve SHA-256 ile do\u011Frulan\u0131r."));
     r->actions.clear();
     if (canMultiFg && !kzrt::Busy(kzrt::P_CORE_DLSS) && (!kzrt::Installed(kzrt::P_CORE_DLSS, S.p.base) || Exists(S.p.base + L"\\vodka\\dxgi.dll"))) {
         r->actions.push_back({A_RT_CORE, T(L"DLSS / STREAMLINE KUR")});
@@ -693,11 +844,11 @@ static void RefreshRuntimes() {
     if (!kzrt::Busy(kzrt::P_CORE_AMD) && !kzrt::Installed(kzrt::P_CORE_AMD, S.p.base)) {
         r->actions.push_back({A_RT_AMD, T(L"FSR + XeSS KUR")});
     }
-    if (canMultiFg && !kzrt::Busy(kzrt::P_NR) && !kzrt::Installed(kzrt::P_NR, S.p.base)) r->actions.push_back({A_RT_NR, T(L"DLSS 5 MODEL\x0130N\x0130 \x0130ND\x0130R")});
-    if (canMultiFg && !kzrt::Busy(kzrt::P_RR) && !kzrt::Installed(kzrt::P_RR, S.p.base)) r->actions.push_back({A_RT_RR, T(L"I\x015EIN YEN\x0130" L"DEN OLU\x015ETURMA \x0130ND\x0130R")});
+    if (canMultiFg && !kzrt::Busy(kzrt::P_NR) && !kzrt::Installed(kzrt::P_NR, S.p.base)) r->actions.push_back({A_RT_NR, T(L"DLSS 5 MODEL\u0130N\u0130 \u0130ND\u0130R")});
+    if (canMultiFg && !kzrt::Busy(kzrt::P_RR) && !kzrt::Installed(kzrt::P_RR, S.p.base)) r->actions.push_back({A_RT_RR, T(L"I\u015EIN YEN\u0130" L"DEN OLU\u015ETURMA \u0130ND\u0130R")});
 }
 static void StartRuntime(kzrt::Pkg p) {
-    if (kzd::GameRunning()) { ShowToast(T(L"Oyun a\x00E7\x0131kken bile\x015F" L"en kurulamaz")); return; }
+    if (kzd::GameRunning()) { ShowToast(T(L"Oyun a\u00E7\u0131kken bile\u015F" L"en kurulamaz")); return; }
     kzrt::Start(p, S.p.base, g_mainHwnd, WM_KZ_RT);
     RefreshRuntimes();
 }
@@ -709,9 +860,9 @@ static void RefreshSaves() {
     std::wstring prof = g_activeProfile.empty() ? std::wstring(L"-") : g_activeProfile;
     wchar_t cnt[64];
     swprintf(cnt, 64, T(L"%d yedek"), (int)v.size());
-    r->lines.push_back(T(L"Aktif profil:  ") + prof + L"   \x2022  " + cnt + (v.empty() ? std::wstring() : (T(L"   \x2022  Son: ") + StampLabel(v[0]))));
-    r->lines.push_back(T(L"Geri y\x00FCkleme mevcut kayd\x0131 silmez: \x00F6nceki durum yeni bir profil olarak eklenir."));
-    r->actions = {{A_SAVES_BACKUP, T(L"\x015E\x0130MD\x0130 YEDEKLE")}, {A_SAVES_RESTORE, T(L"\x00D6NCEK\x0130 DURUMU GER\x0130 Y\x00DCKLE")}, {A_SAVES_FOLDER, T(L"YEDEK KLAS\x00D6R\x00DC")}};
+    r->lines.push_back(T(L"Aktif profil:  ") + prof + L"   \u2022  " + cnt + (v.empty() ? std::wstring() : (T(L"   \u2022  Son: ") + StampLabel(v[0]))));
+    r->lines.push_back(T(L"Geri y\u00FCkleme mevcut kayd\u0131 silmez: \u00F6nceki durum yeni bir profil olarak eklenir."));
+    r->actions = {{A_SAVES_BACKUP, T(L"\u015E\u0130MD\u0130 YEDEKLE")}, {A_SAVES_RESTORE, T(L"\u00D6NCEK\u0130 DURUMU GER\u0130 Y\u00DCKLE")}, {A_SAVES_FOLDER, T(L"YEDEK KLAS\u00D6R\u00DC")}};
 }
 static void SavesBackupNow() {
     if (g_activeProfile.empty()) { ShowToast(T(L"Aktif profil yok")); return; }
@@ -721,9 +872,9 @@ static void SavesBackupNow() {
     auto before = SaveBackups();
     bool ok = kzs::Backup(src, g_backupRoot, g_activeProfile, 5);
     auto after = SaveBackups();
-    if (!ok) ShowToast(T(L"Yedeklenecek hik\x00E2ye kayd\x0131 yok"));
-    else if (!after.empty() && (before.empty() || after[0] != before[0])) ShowToast(T(L"Kay\x0131t yedeklendi \x2714"));
-    else ShowToast(T(L"Yedek zaten g\x00FCncel \x2714"));
+    if (!ok) ShowToast(T(L"Yedeklenecek hik\u00E2ye kayd\u0131 yok"));
+    else if (!after.empty() && (before.empty() || after[0] != before[0])) ShowToast(T(L"Kay\u0131t yedeklendi \u2714"));
+    else ShowToast(T(L"Yedek zaten g\u00FCncel \u2714"));
     RefreshSaves();
 }
 static void SavesRestorePrev() {
@@ -738,12 +889,12 @@ static void SavesRestorePrev() {
         if (!kzs::StoryInfo(bd, s, t, fp) || fp == cur) continue;
         std::wstring name = kzs::UniqueName(g_kozSavesDir, g_activeProfile + L" (" + T(L"Yedek") + L" " + StampLabel(d).substr(0, 5) + L")");
         std::wstring dst = g_kozSavesDir + L"\\" + name;
-        if (!kzs::CopyTree(bd, dst) || !kzs::HasStory(dst)) { kzs::DeleteTree(dst); ShowToast(T(L"Yedek geri y\x00FCklenemedi")); return; }
+        if (!kzs::CopyTree(bd, dst) || !kzs::HasStory(dst)) { kzs::DeleteTree(dst); ShowToast(T(L"Yedek geri y\u00FCklenemedi")); return; }
         LoadProfiles();
-        ShowToast(T(L"\x00D6nceki durum yeni profil olarak eklendi: ") + name);
+        ShowToast(T(L"\u00D6nceki durum yeni profil olarak eklendi: ") + name);
         return;
     }
-    ShowToast(T(L"Geri y\x00FCklenecek farkl\x0131 bir yedek yok"));
+    ShowToast(T(L"Geri y\u00FCklenecek farkl\u0131 bir yedek yok"));
 }
 
 static void RefreshGameInfo() {
@@ -752,9 +903,9 @@ static void RefreshGameInfo() {
         std::wstring gd = ReadGameDir();
         bool ok = !gd.empty() && Exists(gd + L"\\game_scarlett_master.exe");
         g->lines.clear();
-        g->lines.push_back(T(L"Klas\x00F6r:  ") + (gd.empty() ? std::wstring(T(L"(se\x00E7ilmedi)")) : gd));
-        g->lines.push_back(ok ? T(L"\x2714 game_scarlett_master.exe bulundu") : T(L"\x2716 game_scarlett_master.exe bu klas\x00F6rde yok!"));
-        g->actions = {{A_PICK_GAMEDIR, T(L"KLAS\x00D6R SE\x00C7")}, {A_OPEN_FOLDER, T(L"KOZMOS KLAS\x00D6R\x00DC")}};
+        g->lines.push_back(T(L"Klas\u00F6r:  ") + (gd.empty() ? std::wstring(T(L"(se\u00E7ilmedi)")) : gd));
+        g->lines.push_back(ok ? T(L"\u2714 game_scarlett_master.exe bulundu") : T(L"\u2716 game_scarlett_master.exe bu klas\u00F6rde yok!"));
+        g->actions = {{A_PICK_GAMEDIR, T(L"KLAS\u00D6R SE\u00C7")}, {A_OPEN_FOLDER, T(L"KOZMOS KLAS\u00D6R\u00DC")}};
     }
     Row* r = FindRow(R_RPF);
     if (r) {
@@ -762,10 +913,10 @@ static void RefreshGameInfo() {
         std::wstring rpfDir = W(IniGet(ini, "rpf_dir"));
         bool dllOn = Exists(S.p.rpfDll), dllOff = Exists(S.p.rpfDllOff);
         r->lines.clear();
-        r->lines.push_back(dllOn ? T(L"\x2714 KozmosRpfMods.dll etkin")
-                                 : (dllOff ? T(L"\x2022 KozmosRpfMods.dll ge\x00E7ici devre d\x0131\x015F\x0131 (Orijinal ses)")
-                                           : T(L"\x2716 KozmosRpfMods.dll yok")));
-        if (rpfDir.empty()) r->lines.push_back(T(L"RPF mod klas\x00F6r\x00FC ayarlanmam\x0131\x015F (KozmosRpfMods.ini)"));
+        r->lines.push_back(dllOn ? T(L"\u2714 KozmosRpfMods.dll etkin")
+                                 : (dllOff ? T(L"\u2022 KozmosRpfMods.dll ge\u00E7ici devre d\u0131\u015F\u0131 (Orijinal ses)")
+                                           : T(L"\u2716 KozmosRpfMods.dll yok")));
+        if (rpfDir.empty()) r->lines.push_back(T(L"RPF mod klas\u00F6r\u00FC ayarlanmam\u0131\u015F (KozmosRpfMods.ini)"));
         else {
             bool d = IsDir(rpfDir);
             std::wstring packs;
@@ -784,13 +935,13 @@ static void RefreshGameInfo() {
                 }
                 if (np > 4) packs += L", +" + std::to_wstring(np - 4);
             }
-            r->lines.push_back(T(L"RPF / Dublaj klas\x00F6r\x00FC:  ") + rpfDir + (d ? T(L"   \x2714 eri\x015Filebilir") : T(L"   \x2716 bulunamad\x0131")) +
-                               (np ? T(L"   \x2022  Paketler: ") + packs : std::wstring()));
+            r->lines.push_back(T(L"RPF / Dublaj klas\u00F6r\u00FC:  ") + rpfDir + (d ? T(L"   \u2714 eri\u015Filebilir") : T(L"   \u2716 bulunamad\u0131")) +
+                               (np ? T(L"   \u2022  Paketler: ") + packs : std::wstring()));
         }
         if (!HasFullDubArchive() && S.dubMod != "full") {
-            r->lines.push_back(T(L"Prolog Demo aktif: A\x00E7\x0131l\x0131\x015F sahneleri T\x00FCrk\x00E7" L"e seslidir; tam s\x00FCr\x00FCm deste\x011Fi i\x00E7in Discord'a bekleriz."));
+            r->lines.push_back(T(L"Prolog Demo aktif: A\u00E7\u0131l\u0131\u015F sahneleri T\u00FCrk\u00E7" L"e seslidir; tam s\u00FCr\u00FCm deste\u011Fi i\u00E7in Discord'a bekleriz."));
         } else {
-            r->lines.push_back(T(L"Bu klas\x00F6re launcher hi\x00E7" L"bir \x015F" L"ey yazmaz; sadece durumunu g\x00F6sterir."));
+            r->lines.push_back(T(L"Bu klas\u00F6re launcher hi\u00E7" L"bir \u015F" L"ey yazmaz; sadece durumunu g\u00F6sterir."));
         }
     }
     RefreshMods();
@@ -813,105 +964,132 @@ static void Build() {
     S.rows.clear();
 
     S.rows.push_back(MkChoice(R_SIMPLE_MODE, T_GRAFIK, T(L"Profil Modu"),
-        T(L"Ak\x0131c\x0131l\x0131k, Otomatik (en zay\x0131f bile\x015Fene g\x00F6re) veya Kalite se\x00E7; altta geli\x015Fmi\x015F ayarlar"),
-        {{T(L"Ak\x0131c\x0131l\x0131k"), "akicilik"}, {T(L"Otomatik (Donan\x0131ma \x00D6zel)"), "otomatik"}, {T(L"Kalite"), "kalite"}}));
-    S.rows.push_back(MkChoice(R_PRESET, T_GRAFIK, T(L"Kalite Paketi"), T(L"G\x00F6lge, \x0131\x015F\x0131k, yans\x0131ma, mesafe ayarlar\x0131n\x0131 toplu se\x00E7" L"er"),
-        {{T(L"D\x00FC\x015F\x00FCk"), "dusuk"}, {T(L"Orta"), "orta"}, {T(L"Y\x00FCksek"), "yuksek"}, {L"Ultra", "ultra"}, {T(L"\x00D6zel"), "ozel"}}));
-    S.rows.push_back(MkChoice(R_FPS, T_GRAFIK, T(L"FPS S\x0131n\x0131r\x0131"), T(L"Oyunun hedef kare h\x0131z\x0131 (30 / 40 / 60)"),
-        {{L"30", "30"}, {L"40", "40"}, {L"60", "60"}}));
-    S.rows.push_back(MkChoice(R_UPSCALER, T_GRAFIK, T(L"\x00D6l\x00E7" L"ekleyici"),
+        T(L"Ak\u0131c\u0131l\u0131k, Otomatik veya Kalite profili se\u00E7"),
+        {{T(L"Ak\u0131c\u0131l\u0131k"), "akicilik"}, {T(L"Otomatik (Donan\u0131ma \u00D6zel)"), "otomatik"}, {T(L"Kalite"), "kalite"}}));
+    S.rows.push_back(MkChoice(R_PRESET, T_GRAFIK, T(L"Kalite Paketi"), T(L"G\u00F6lge, \u0131\u015F\u0131k, yans\u0131ma, mesafe ayarlar\u0131n\u0131 toplu se\u00E7" L"er"),
+        {{T(L"D\u00FC\u015F\u00FCk"), "dusuk"}, {T(L"Orta"), "orta"}, {T(L"Y\u00FCksek"), "yuksek"}, {L"Ultra", "ultra"}, {T(L"\u00D6zel"), "ozel"}}));
+    S.rows.push_back(MkChoice(R_FPS, T_GRAFIK, T(L"Temel FPS S\u0131n\u0131r\u0131"), T(L"Temel kare h\u0131z\u0131 (30\u2013120 FPS)"),
+        {{L"30", "30"}, {L"40", "40"}, {L"60", "60"}, {L"90", "90"}, {L"110", "110"}, {L"120", "120"}}));
+    S.rows.push_back(MkChoice(R_UPSCALER, T_GRAFIK, T(L"\u00D6l\u00E7" L"ekleyici"),
         isAmd ? L"AMD Radeon: XeSS (onerilen) veya FSR" : L"NVIDIA: DLSS | AMD / Intel: XeSS veya FSR",
         isAmd
             ? std::vector<Opt>{{L"XeSS", "xess"}, {L"FSR", "fsr"}, {T(L"Oyunun Kendi"), "default"}}
             : std::vector<Opt>{{L"DLSS", "dlss"}, {L"XeSS", "xess"}, {L"FSR", "fsr"}, {T(L"Oyunun Kendi"), "default"}}));
     S.rows.push_back(MkChoice(R_UPMODE, T_GRAFIK, isAmd ? T(L"XeSS / FSR Kalitesi") : T(L"DLSS / XeSS / FSR Kalitesi"),
-        T(L"D\x00FC\x015F\x00FCk = daha fazla FPS"),
+        T(L"D\u00FC\u015F\u00FCk = daha fazla FPS"),
         {{T(L"Yerel (DLAA)"), "native"}, {T(L"Kalite"), "quality"}, {T(L"Dengeli"), "balanced"}, {T(L"Performans"), "performance"}, {L"Ultra Perf.", "ultra performance"}}));
-    S.rows.push_back(MkChoice(R_FG, T_GRAFIK, T(L"Kare Olu\x015Fturma"),
-        isAmd ? T(L"AMD'de ilk a\x00E7\x0131l\x0131\x015Ftan sonra 2X XeFG (MFG-Unlocker devre d\x0131\x015F\x0131)")
-              : T(L"RTX 20/30/40 i\x00E7in yerle\x015Fik Streamline / MFG k\x00F6pr\x00FCs\x00FC"),
+    S.rows.push_back(MkChoice(R_FG, T_GRAFIK, T(L"Kare Olu\u015Fturma"),
+        isAmd ? T(L"AMD'de ilk a\u00E7\u0131l\u0131\u015Ftan sonra 2X XeFG (MFG-Unlocker devre d\u0131\u015F\u0131)")
+              : T(L"Streamline / MFG ile 2X\u20136X (5X/6X deneysel)"),
         isNvRtx
-            ? std::vector<Opt>{{T(L"Kapal\x0131"), "off"}, {L"2X", "2x"}, {L"3X", "3x"}, {L"4X", "4x"}}
-            : std::vector<Opt>{{T(L"Kapal\x0131"), "off"}, {L"2X", "2x"}}));
-    S.rows.push_back(MkChoice(R_FGEN, T_GRAFIK, T(L"Kare \x00DCretici"),
-        isAmd ? T(L"AMD için XeSS (XeFG) MFG-Unlocker'ı atlayarak daha akıcı çalışır")
-              : T(L"AMD için XeSS (XeFG) daha akıcıdır; değiştirince yeniden başlat"),
+            ? std::vector<Opt>{{T(L"Kapal\u0131"), "off"}, {L"2X", "2x"}, {L"3X", "3x"}, {L"4X", "4x"}, {L"5X", "5x"}, {L"6X", "6x"}}
+            : std::vector<Opt>{{T(L"Kapal\u0131"), "off"}, {L"2X", "2x"}}));
+    S.rows.push_back(MkChoice(R_FGEN, T_GRAFIK, T(L"Kare \u00DCretici"),
+        isAmd ? T(L"AMD i\u00E7in XeSS (XeFG) daha ak\u0131c\u0131 \u00E7al\u0131\u015F\u0131r")
+              : T(L"Kare \u00FCretici motor (de\u011Fi\u015Ftirince yeniden ba\u015Flat)"),
         isNvRtx
             ? std::vector<Opt>{{T(L"Otomatik"), "default"}, {L"DLSS", "dlss"}, {L"XeSS (XeFG)", "xess"}, {L"FSR", "fsr"}}
             : std::vector<Opt>{{T(L"Otomatik"), "default"}, {L"XeSS (XeFG)", "xess"}, {L"FSR", "fsr"}}));
-    S.rows.push_back(MkChoice(R_TEXDETAIL, T_GRAFIK, T(L"Doku Detay\x0131"), T(L"VRAM dolarsa bir seviye d\x00FC\x015F\x00FCr"),
-        {{T(L"Tam"), "full"}, {T(L"1 Seviye D\x00FC\x015F\x00FCk"), "1 level down"}, {T(L"2 Seviye D\x00FC\x015F\x00FCk"), "2 levels down"}}));
-    S.rows.push_back(MkChoice(R_DOF, T_GRAFIK, T(L"Alan Derinli\x011Fi"), T(L"Bulan\x0131k arka plan efekti"), {{T(L"Kapal\x0131"), "0"}, {T(L"A\x00E7\x0131k"), "1"}}));
-    S.rows.push_back(MkChoice(R_HEAT, T_GRAFIK, T(L"Is\x0131 Puslanmas\x0131"), T(L"S\x0131" L"cak hava dalgalanmas\x0131"), {{T(L"Kapal\x0131"), "0"}, {T(L"A\x00E7\x0131k"), "1"}}));
-    S.rows.push_back(MkChoice(R_VIG, T_GRAFIK, T(L"Vinyet"), T(L"Ekran kenar\x0131 karartmas\x0131"), {{T(L"Kapal\x0131"), "0"}, {T(L"A\x00E7\x0131k"), "1"}}));
+    S.rows.push_back(MkChoice(R_SHARP, T_GRAFIK, T(L"Keskinle\u015Ftirme"),
+        T(L"\u00D6l\u00E7ekleyici keskinli\u011Fi (Kapal\u0131 = daha az kar\u0131ncalanma)"),
+        {{T(L"Kapal\u0131"), "off"}, {L"0.1", "0.1"}, {L"0.2", "0.2"}, {L"0.3", "0.3"}, {L"0.5", "0.5"}, {L"0.8", "0.8"}}));
+    if (isNvRtx) {
+        S.rows.push_back(MkChoice(R_REFLEX, T_GRAFIK, L"NVIDIA Reflex",
+            T(L"Giri\u015F gecikmesini azalt\u0131r (DLSS FG: Takviye)"),
+            {{T(L"Kapal\u0131"), "off"}, {T(L"A\u00E7\u0131k"), "on"}, {T(L"Takviye"), "boost"}}));
+    }
+    S.rows.push_back(MkChoice(R_TEXDETAIL, T_GRAFIK, T(L"Doku Detay\u0131"), T(L"VRAM dolarsa bir seviye d\u00FC\u015F\u00FCr"),
+        {{T(L"Tam"), "full"}, {T(L"1 Seviye D\u00FC\u015F\u00FCk"), "1 level down"}, {T(L"2 Seviye D\u00FC\u015F\u00FCk"), "2 levels down"}}));
+    S.rows.push_back(MkChoice(R_MBLUR, T_GRAFIK, T(L"Hareket Bulan\u0131kl\u0131\u011F\u0131"),
+        T(L"H\u0131zl\u0131 s\u00FCr\u00FC\u015Fte kamera bulan\u0131kl\u0131\u011F\u0131 (Kapal\u0131 \u00F6nerilir)"),
+        {{T(L"Kapal\u0131"), "off"}, {T(L"A\u00E7\u0131k"), "on"}}));
+    S.rows.push_back(MkChoice(R_RAINFIX, T_GRAFIK, T(L"Ya\u011Fmur D\u00FCzeltmesi"),
+        T(L"Ya\u011F\u0131\u015Fl\u0131 havada ya\u011Fmur \u00E7izgisi ve yans\u0131ma d\u00FCzeltmesi"),
+        {{T(L"Kapal\u0131"), "off"}, {T(L"A\u00E7\u0131k"), "on"}}));
+    S.rows.push_back(MkChoice(R_DOF, T_GRAFIK, T(L"Alan Derinli\u011Fi"), T(L"Bulan\u0131k arka plan efekti"), {{T(L"Kapal\u0131"), "0"}, {T(L"A\u00E7\u0131k"), "1"}}));
+    S.rows.push_back(MkChoice(R_HEAT, T_GRAFIK, T(L"Is\u0131 Puslanmas\u0131"), T(L"S\u0131" L"cak hava dalgalanmas\u0131"), {{T(L"Kapal\u0131"), "0"}, {T(L"A\u00E7\u0131k"), "1"}}));
+    S.rows.push_back(MkChoice(R_VIG, T_GRAFIK, T(L"Vinyet"), T(L"Ekran kenar\u0131 karartmas\u0131"), {{T(L"Kapal\u0131"), "0"}, {T(L"A\u00E7\u0131k"), "1"}}));
+    S.rows.push_back(MkChoice(R_AIMVIG, T_GRAFIK, T(L"Ni\u015Fan & H\u0131z Vinyeti"),
+        T(L"Ni\u015Fan al\u0131rken ve h\u0131zl\u0131 s\u00FCr\u00FC\u015Fte kenar karartmas\u0131"),
+        {{T(L"Kapal\u0131"), "off"}, {T(L"A\u00E7\u0131k"), "on"}}));
+    S.rows.push_back(MkChoice(R_DARKEDGE, T_GRAFIK, T(L"Koyu Ekran Kenarlar\u0131"),
+        T(L"\u00DCst/alt/yan ekran kenar\u0131 karartma efekti"),
+        {{T(L"Kapal\u0131"), "off"}, {T(L"A\u00E7\u0131k"), "on"}}));
+    S.rows.push_back(MkChoice(R_FPFOV, T_GRAFIK, T(L"1. \u015Eah\u0131s G\u00F6r\u00FC\u015F A\u00E7\u0131s\u0131 (FOV)"),
+        T(L"1. \u015Fah\u0131s yatay g\u00F6r\u00FC\u015F a\u00E7\u0131s\u0131 (70\u00B0\u2013120\u00B0)"),
+        {{L"80\u00B0", "80"}, {L"90\u00B0", "90"}, {L"100\u00B0", "100"}, {L"110\u00B0", "110"}, {L"120\u00B0", "120"}}));
     if (isAmd) {
-        S.rows.push_back(MkChoice(R_AMD_SAFE, T_GRAFIK, T(L"AMD G\x00FCvenli Ba\x015Flang\x0131\x00E7"),
-            T(L"\x0130lk a\x00E7\x0131l\x0131\x015Fta FSR/FG korumal\x0131 ba\x015Flar (\x00E7\x00F6kme ve eksik dokuyu \x00F6nler)"),
-            {{T(L"A\x00E7\x0131k (\u00D6nerilen)"), "1"}, {T(L"Kapal\x0131"), "0"}}));
-        S.rows.push_back(MkChoice(R_AMD_GLASS, T_GRAFIK, T(L"AMD Cam Shader Korumas\x0131"),
-            T(L"Ara\x00E7 cam\x0131 prepass s\x00FCr\x00FCc\x00FC kilitlenmelerini \x00F6nler (LARP_AMD_GLASS_PREPASS=0)"),
-            {{T(L"Korumal\x0131 (\u00D6nerilen)"), "0"}, {T(L"Normal"), "1"}}));
-        S.rows.push_back(MkChoice(R_AMD_ALIAS, T_GRAFIK, T(L"AMD Tiled Bellek Payla\x015F\x0131m\x0131"),
-            T(L"Dar VRAM'li AMD kartlar i\x00E7in doku/buffer payla\x015F\x0131m\x0131 (LARP_ALIAS_SHARE=1)"),
-            {{T(L"Otomatik"), "auto"}, {T(L"A\x00E7\x0131k"), "1"}, {T(L"Kapal\x0131"), "0"}}));
-        S.rows.push_back(MkChoice(R_AMD_RDNA, T_GRAFIK, T(L"AMD RDNA S\x00FCr\x00FCc\x00FC D\x0131\x015Flamas\x0131"),
-            T(L"RX 6000/7000/9000 s\x00FCr\x00FCc\x00FC tak\x0131lma bayraklar\x0131 (LARP_KILLS_GO_ON=rdna-exclusions)"),
-            {{T(L"RDNA Korumas\x0131"), "rdna-exclusions"}, {T(L"Varsay\x0131lan"), "default"}}));
+        S.rows.push_back(MkChoice(R_AMD_SAFE, T_GRAFIK, T(L"AMD G\u00FCvenli Ba\u015Flang\u0131\u00E7"),
+            T(L"\u0130lk a\u00E7\u0131l\u0131\u015Fta FSR/FG korumal\u0131 ba\u015Flar (\u00E7\u00F6kme ve eksik dokuyu \u00F6nler)"),
+            {{T(L"A\u00E7\u0131k (\u00D6nerilen)"), "1"}, {T(L"Kapal\u0131"), "0"}}));
+        S.rows.push_back(MkChoice(R_AMD_GLASS, T_GRAFIK, T(L"AMD Cam Shader Korumas\u0131"),
+            T(L"Ara\u00E7 cam\u0131 prepass s\u00FCr\u00FCc\u00FC kilitlenmelerini \u00F6nler (LARP_AMD_GLASS_PREPASS=0)"),
+            {{T(L"Korumal\u0131 (\u00D6nerilen)"), "0"}, {T(L"Normal"), "1"}}));
+        S.rows.push_back(MkChoice(R_AMD_ALIAS, T_GRAFIK, T(L"AMD Tiled Bellek Payla\u015F\u0131m\u0131"),
+            T(L"Dar VRAM'li AMD kartlar i\u00E7in doku/buffer payla\u015F\u0131m\u0131 (LARP_ALIAS_SHARE=1)"),
+            {{T(L"Otomatik"), "auto"}, {T(L"A\u00E7\u0131k"), "1"}, {T(L"Kapal\u0131"), "0"}}));
+        S.rows.push_back(MkChoice(R_AMD_RDNA, T_GRAFIK, T(L"AMD RDNA S\u00FCr\u00FCc\u00FC D\u0131\u015Flamas\u0131"),
+            T(L"RX 6000/7000/9000 s\u00FCr\u00FCc\u00FC tak\u0131lma bayraklar\u0131 (LARP_KILLS_GO_ON=rdna-exclusions)"),
+            {{T(L"RDNA Korumas\u0131"), "rdna-exclusions"}, {T(L"Varsay\u0131lan"), "default"}}));
     }
-    const std::vector<Opt> onOff = {{T(L"Kapal\x0131"), "off"}, {T(L"A\x00E7\x0131k"), "on"}};
+    const std::vector<Opt> onOff = {{T(L"Kapal\u0131"), "off"}, {T(L"A\u00E7\u0131k"), "on"}};
     if (isNvRtx) {  // yalnizca NVIDIA RTX: AMD sistemlerde gizlenir ve yuklenmez
-        S.rows.push_back(MkChoice(R_NR, T_GRAFIK, T(L"DLSS 5 N\x00F6ral G\x00F6r\x00FCnt\x00FC (deneysel)"),
+        S.rows.push_back(MkChoice(R_NR, T_GRAFIK, T(L"DLSS 5 N\u00F6ral G\u00F6r\u00FCnt\u00FC (deneysel)"),
             sf.allowNeural
-                ? T(L"I\x015F\x0131k ve detay\x0131 geli\x015Fmi\x015F modelle iyile\x015Ftirir; DLSS \x00F6l\x00E7" L"ekleyici ve modeli gerekir")
-                : T(L"<=16 GB RAM veya <=10 GB VRAM sistemlerde kapal\x0131 kalmas\x0131 \x00F6nerilir"),
+                ? T(L"I\u015F\u0131k ve detay\u0131 geli\u015Fmi\u015F modelle iyile\u015Ftirir; DLSS \u00F6l\u00E7" L"ekleyici ve modeli gerekir")
+                : T(L"<=16 GB RAM veya <=10 GB VRAM sistemlerde kapal\u0131 kalmas\u0131 \u00F6nerilir"),
             onOff));
-        S.rows.push_back(MkChoice(R_NRSCALE, T_GRAFIK, T(L"DLSS 5 \x00C7\x00F6z\x00FCn\x00FCrl\x00FC\x011F\x00FC"),
-            T(L"D\x00FC\x015F\x00FCk = daha az GPU y\x00FCk\x00FC; ekran \x00E7\x00F6z\x00FCn\x00FCrl\x00FC\x011F\x00FC de\x011Fi\x015Fmez"),
+        S.rows.push_back(MkChoice(R_NRSCALE, T_GRAFIK, T(L"DLSS 5 \u00C7\u00F6z\u00FCn\u00FCrl\u00FC\u011F\u00FC"),
+            T(L"D\u00FC\u015F\u00FCk = daha az GPU y\u00FCk\u00FC; ekran \u00E7\u00F6z\u00FCn\u00FCrl\u00FC\u011F\u00FC de\u011Fi\u015Fmez"),
             {{L"%100", "100%"}, {L"%75", "75%"}, {L"%50", "50%"}, {L"%25", "25%"}}));
-        S.rows.push_back(MkChoice(R_RR, T_GRAFIK, T(L"I\x015F\x0131n Yeniden Olu\x015Fturma"),
-            T(L"DLSS ile yans\x0131ma ve g\x00F6lge g\x00FCr\x00FClt\x00FCs\x00FCn\x00FC temizler; bile\x015F" L"eni gerekir"), onOff));
+        S.rows.push_back(MkChoice(R_RR, T_GRAFIK, T(L"I\u015F\u0131n Yeniden Olu\u015Fturma"),
+            T(L"DLSS ile yans\u0131ma ve g\u00F6lge g\u00FCr\u00FClt\u00FCs\u00FCn\u00FC temizler; bile\u015F" L"eni gerekir"), onOff));
         S.rows.push_back(MkChoice(R_FWARP, T_GRAFIK, T(L"Reflex 2 Frame Warp (deneysel)"),
-            T(L"G\x00F6r\x00FCnt\x00FCy\x00FC ni\x015F" L"an\x0131na g\x00F6re kayd\x0131r\x0131r, gecikmeyi azalt\x0131r; FSR/XeSS kare olu\x015Fturma ile \x00E7" L"al\x0131\x015Fmaz"), onOff));
+            T(L"G\u00F6r\u00FCnt\u00FCy\u00FC ni\u015F" L"an\u0131na g\u00F6re kayd\u0131r\u0131r, gecikmeyi azalt\u0131r; FSR/XeSS kare olu\u015Fturma ile \u00E7" L"al\u0131\u015Fmaz"), onOff));
     }
-    S.rows.push_back(MkChoice(R_HDR, T_GRAFIK, L"HDR10", T(L"Windows'ta HDR a\x00E7\x0131k olmal\x0131; de\x011Filse SDR'de kal\x0131r"), onOff));
-    S.rows.push_back(MkInfo(R_NVRT, T_GRAFIK, T(L"Grafik Bile\x015Fenleri & Temizlik")));
+    S.rows.push_back(MkChoice(R_HDR, T_GRAFIK, L"HDR10", T(L"Windows'ta HDR a\u00E7\u0131k olmal\u0131; de\u011Filse SDR'de kal\u0131r"), onOff));
+    S.rows.push_back(MkInfo(R_NVRT, T_GRAFIK, T(L"Grafik Bile\u015Fenleri & Temizlik")));
 
-    S.rows.push_back(MkChoice(R_RES, T_EKRAN, T(L"\x00C7\x00F6z\x00FCn\x00FCrl\x00FCk"), T(L"Bir sonraki a\x00E7\x0131l\x0131\x015Fta ge\x00E7" L"erli"),
+    S.rows.push_back(MkChoice(R_RES, T_EKRAN, T(L"\u00C7\u00F6z\u00FCn\u00FCrl\u00FCk"), T(L"Bir sonraki a\u00E7\u0131l\u0131\u015Fta ge\u00E7" L"erli"),
         {{L"1280x720", "1280x720"}, {L"1920x1080", "1920x1080"}, {L"2560x1440", "2560x1440"}, {L"3440x1440", "3440x1440"}, {L"3840x2160", "3840x2160"}}));
-    S.rows.push_back(MkChoice(R_DISPLAY, T_EKRAN, T(L"Ekran Modu"), T(L"\x00C7" L"er\x00E7" L"evesiz = tam ekran (Alt+Enter ile ge\x00E7i\x015F)"),
-        {{T(L"\x00C7" L"er\x00E7" L"evesiz Tam Ekran"), "borderless"}, {T(L"Pencereli"), "windowed"}}));
-    S.rows.push_back(MkChoice(R_CONSOLE, T_EKRAN, T(L"Konsol Profili"), T(L"Series S: daha hafif, d\x00FC\x015F\x00FCk VRAM i\x00E7in"),
+    S.rows.push_back(MkChoice(R_DISPLAY, T_EKRAN, T(L"Ekran Modu"), T(L"\u00C7" L"er\u00E7" L"evesiz = tam ekran (Alt+Enter ile ge\u00E7i\u015F)"),
+        {{T(L"\u00C7" L"er\u00E7" L"evesiz Tam Ekran"), "borderless"}, {T(L"Pencereli"), "windowed"}}));
+    S.rows.push_back(MkChoice(R_CONSOLE, T_EKRAN, T(L"Konsol Profili"), T(L"Series S: daha hafif, d\u00FC\u015F\u00FCk VRAM i\u00E7in"),
         {{L"Series X", "series-x"}, {L"Series S", "series-s"}}));
-    S.rows.push_back(MkChoice(R_STREAM, T_EKRAN, T(L"VRAM Ak\x0131\x015F B\x00FCt\x00E7" L"esi"), T(L"Kart\x0131n belle\x011Fi doluyorsa d\x00FC\x015F\x00FCr (MB)"),
-        {{T(L"Varsay\x0131lan"), "default"}, {L"5000", "5000"}, {L"4000", "4000"}, {L"3000", "3000"}, {L"2000", "2000"}}));
-    S.rows.push_back(MkChoice(R_INTRO, T_EKRAN, T(L"A\x00E7\x0131l\x0131\x015F Videosu"), T(L"GTA VI giri\x015F animasyonu"),
-        {{T(L"G\x00F6ster"), "1"}, {T(L"Atla"), "0"}}));
+    S.rows.push_back(MkChoice(R_STREAM, T_EKRAN, T(L"VRAM Ak\u0131\u015F B\u00FCt\u00E7" L"esi"), T(L"Kart\u0131n belle\u011Fi doluyorsa d\u00FC\u015F\u00FCr (MB)"),
+        {{T(L"Varsay\u0131lan"), "default"}, {L"5000", "5000"}, {L"4000", "4000"}, {L"3000", "3000"}, {L"2000", "2000"}}));
+    S.rows.push_back(MkChoice(R_INTRO, T_EKRAN, T(L"A\u00E7\u0131l\u0131\u015F Videosu"), T(L"GTA VI giri\u015F animasyonu"),
+        {{T(L"G\u00F6ster"), "1"}, {T(L"Atla"), "0"}}));
+    S.rows.push_back(MkChoice(R_ACCENT, T_EKRAN, T(L"Vurgu Rengi"),
+        T(L"Ba\u015Flat\u0131c\u0131 ana buton ve se\u00E7im rengi (an\u0131nda de\u011Fi\u015Fir)"),
+        {{T(L"Kozmos Turuncu"), "turuncu"}, {T(L"Vice Alt\u0131n"), "altin"}, {T(L"Polis Mavi"), "mavi"}, {T(L"Z\u00FCmr\u00FCt Ye\u015Fil"), "yesil"}}));
 
-    Row keys = MkChoice(R_KEYS, T_KONTROL, T(L"Tu\x015F D\x00FCzeni"), T(L"De\x011Fi\x015Fim kaydedince uygulan\x0131r; oyun i\x00E7inde F10 ile de canl\x0131 d\x00FCzenlenebilir"),
-        {{T(L"Kozmos \x00D6zel"), "kozmos-ozel"}, {T(L"GTA V Klasik"), "gta5-klasik"}});
+    Row keys = MkChoice(R_KEYS, T_KONTROL, T(L"Tu\u015F D\u00FCzeni"), T(L"De\u011Fi\u015Fim kaydedince uygulan\u0131r; oyun i\u00E7inde F10 ile de canl\u0131 d\u00FCzenlenebilir"),
+        {{T(L"Kozmos \u00D6zel"), "kozmos-ozel"}, {T(L"GTA V Klasik"), "gta5-klasik"}});
     S.rows.push_back(keys);
 
-    S.rows.push_back(MkChoice(R_COOP, T_COOP, L"Co-op (KozmosCoop)", T(L"Kapal\x0131yken eklenti hi\x00E7 y\x00FCklenmez"), {{T(L"A\x00E7\x0131k"), "1"}, {T(L"Kapal\x0131"), "0"}}));
-    S.rows.push_back(MkText(R_NICK, T_COOP, T(L"Oyuncu Ad\x0131"), T(L"Di\x011F" L"er oyuncular\x0131n g\x00F6rece\x011Fi isim"), 31, 0));
-    S.rows.push_back(MkText(R_HOST, T_COOP, L"Host IP", T(L"Radmin VPN IP'si (\x00F6rn. 26.0.0.1)"), 63, 2));
-    S.rows.push_back(MkText(R_PORT, T_COOP, L"Port", T(L"Varsay\x0131lan 7777 (UDP)"), 5, 1));
-    S.rows.push_back(MkChoice(R_PVP, T_COOP, T(L"PvP Hasar\x0131"), T(L"Oyuncular birbirine hasar verebilir"), {{T(L"A\x00E7\x0131k"), "1"}, {T(L"Kapal\x0131"), "0"}}));
-    S.rows.push_back(MkChoice(R_TRAFFIC, T_COOP, T(L"Ortak Trafik Modu"), T(L"Trafik senkronizasyon modu"), {{T(L"Kapal\x0131"), "0"}, {T(L"A\x00E7\x0131k"), "1"}}));
+    S.rows.push_back(MkChoice(R_COOP, T_COOP, L"Co-op (KozmosCoop)", T(L"Kapal\u0131yken eklenti hi\u00E7 y\u00FCklenmez"), {{T(L"A\u00E7\u0131k"), "1"}, {T(L"Kapal\u0131"), "0"}}));
+    S.rows.push_back(MkText(R_NICK, T_COOP, T(L"Oyuncu Ad\u0131"), T(L"Di\u011F" L"er oyuncular\u0131n g\u00F6rece\u011Fi isim"), 31, 0));
+    S.rows.push_back(MkText(R_HOST, T_COOP, L"Host IP", T(L"Radmin VPN IP'si (\u00F6rn. 26.0.0.1)"), 63, 2));
+    S.rows.push_back(MkText(R_PORT, T_COOP, L"Port", T(L"Varsay\u0131lan 7777 (UDP)"), 5, 1));
+    S.rows.push_back(MkChoice(R_PVP, T_COOP, T(L"PvP Hasar\u0131"), T(L"Oyuncular birbirine hasar verebilir"), {{T(L"A\u00E7\u0131k"), "1"}, {T(L"Kapal\u0131"), "0"}}));
+    S.rows.push_back(MkChoice(R_TRAFFIC, T_COOP, T(L"Ortak Trafik Modu"), T(L"Trafik senkronizasyon modu"), {{T(L"Kapal\u0131"), "0"}, {T(L"A\u00E7\u0131k"), "1"}}));
 
-    S.rows.push_back(MkChoice(R_UI_SFX, T_OYUN, T(L"Aray\x00FCz Sesleri"), T(L"Hafif PS5 tarz\x0131 aray\x00FCz sesleri"),
-        {{T(L"A\x00E7\x0131k"), "1"}, {T(L"Kapal\x0131"), "0"}}));
-    S.rows.push_back(MkInfo(R_GAMEDIR, T_OYUN, T(L"Oyun Klas\x00F6r\x00FC")));
-    S.rows.push_back(MkInfo(R_RPF, T_OYUN, T(L"T\x00FCrk\x00E7" L"e Dublaj / RPF Modlar\x0131")));
-    S.rows.push_back(MkInfo(R_MODS, T_OYUN, T(L"Eklentiler (Mod Y\x00F6neticisi)")));
-    S.rows.push_back(MkInfo(R_SAVES, T_OYUN, T(L"Kay\x0131t Yedekleri")));
+    S.rows.push_back(MkChoice(R_UI_SFX, T_OYUN, T(L"Aray\u00FCz Sesleri"), T(L"Hafif PS5 tarz\u0131 aray\u00FCz sesleri"),
+        {{T(L"A\u00E7\u0131k"), "1"}, {T(L"Kapal\u0131"), "0"}}));
+    S.rows.push_back(MkInfo(R_GAMEDIR, T_OYUN, T(L"Oyun Klas\u00F6r\u00FC")));
+    S.rows.push_back(MkInfo(R_RPF, T_OYUN, T(L"T\u00FCrk\u00E7" L"e Dublaj / RPF Modlar\u0131")));
+    S.rows.push_back(MkInfo(R_MODS, T_OYUN, T(L"Eklentiler (Mod Y\u00F6neticisi)")));
+    S.rows.push_back(MkInfo(R_HOMESTEAD, T_OYUN, T(L"Homestead \u2014 Ev & Mobilya (Resm\u00EE)")));
+    S.rows.push_back(MkInfo(R_SAVES, T_OYUN, T(L"Kay\u0131t Yedekleri")));
 
-    S.rows.push_back(MkInfo(R_UPD_DISCORD, T_GUNCEL, T(L"Discord & G\x00FCncel Launcher")));
-    S.rows.push_back(MkInfo(R_UPD_PKG, T_GUNCEL, T(L"Kozmos G\x00FCncelleme Paketi")));
-    S.rows.push_back(MkInfo(R_UPD_INFO, T_GUNCEL, T(L"Kozmos \x00C7" L"ekirdek G\x00FCncelleme")));
-    S.rows.push_back(MkChoice(R_UPD_AUTO, T_GUNCEL, T(L"Otomatik G\x00FCncelleme"), T(L"A\x00E7\x0131k: yeni s\x00FCr\x00FCm varsa DEVAM ET'e bas\x0131nca \x00F6nce kurulur"),
-        {{T(L"A\x00E7\x0131k"), "1"}, {T(L"Kapal\x0131"), "0"}}));
-    S.rows.push_back(MkChoice(R_UPD_CHANNEL, T_GUNCEL, T(L"G\x00FCncelleme Kanal\x0131"), T(L"Onayl\x0131: Kozmos ekibinin test edip onaylad\x0131\x011F\x0131 s\x00FCr\x00FCm"),
-        {{T(L"En Yeni"), "latest"}, {T(L"Onayl\x0131"), "stable"}}));
+    S.rows.push_back(MkInfo(R_UPD_DISCORD, T_GUNCEL, T(L"Discord & G\u00FCncel Launcher")));
+    S.rows.push_back(MkInfo(R_UPD_PKG, T_GUNCEL, T(L"Kozmos G\u00FCncelleme Paketi")));
+    S.rows.push_back(MkInfo(R_UPD_INFO, T_GUNCEL, T(L"Kozmos \u00C7" L"ekirdek G\u00FCncelleme")));
+    S.rows.push_back(MkChoice(R_UPD_AUTO, T_GUNCEL, T(L"Otomatik G\u00FCncelleme"), T(L"A\u00E7\u0131k: yeni s\u00FCr\u00FCm varsa DEVAM ET'e bas\u0131nca \u00F6nce kurulur"),
+        {{T(L"A\u00E7\u0131k"), "1"}, {T(L"Kapal\u0131"), "0"}}));
+    S.rows.push_back(MkChoice(R_UPD_CHANNEL, T_GUNCEL, T(L"G\u00FCncelleme Kanal\u0131"), T(L"Onayl\u0131: Kozmos ekibinin test edip onaylad\u0131\u011F\u0131 s\u00FCr\u00FCm"),
+        {{T(L"En Yeni"), "latest"}, {T(L"Onayl\u0131"), "stable"}}));
 }
 
 // ------------------------------------------------------------------ load / save
@@ -1082,8 +1260,14 @@ static void Load(const std::wstring& base) {
     std::string coop = ReadAll(S.p.coopIni);
     std::string upd = ReadAll(S.p.updIni);
 
-    SetLoadedVal(R_SIMPLE_MODE, IniGet(koz, "basit_profil", "otomatik"));
-    SetLoaded(R_PRESET, DetectTier(vs));
+    std::string bp = Lower(Trim(IniGet(koz, "basit_profil", "otomatik")));
+    if (bp == "akicilik") S.sysMode = 1;
+    else if (bp == "kalite") S.sysMode = 0;
+    S.rec = kzsc::Recommend(S.hw, S.sysMode);
+    SetLoadedVal(R_SIMPLE_MODE, bp);
+    int detTier = DetectTier(vs);
+    SetLoaded(R_PRESET, detTier);
+    S.sysLevel = (detTier >= 0 && detTier <= 3) ? detTier : S.rec.tier;
     std::string fr = IniGet(vs, "frame_rate", "default");
     SetLoadedVal(R_FPS, fr == "default" ? "30" : fr);
     std::string up = IniGet(vs, "upscaler", "default");
@@ -1100,6 +1284,13 @@ static void Load(const std::wstring& base) {
     SetLoadedVal(R_TEXDETAIL, td == "default" ? "full" : td);
     {
         auto def = [&](const char* k, const char* d) { std::string v = IniGet(vs, k, d); return v == "default" ? std::string(d) : v; };
+        SetLoadedVal(R_SHARP, def("upscaler_sharpening", "off"));
+        SetLoadedVal(R_REFLEX, def("reflex", "boost"));
+        SetLoadedVal(R_MBLUR, def("motion_blur", "off"));
+        SetLoadedVal(R_RAINFIX, def("rain_fix", "on"));
+        SetLoadedVal(R_AIMVIG, def("aim_vignette", "off"));
+        SetLoadedVal(R_DARKEDGE, def("dark_edges", "off"));
+        SetLoadedVal(R_FPFOV, def("first_person_fov", "100"));
         SetLoadedVal(R_NR, def("neural_rendering", "off"));
         SetLoadedVal(R_NRSCALE, def("neural_rendering_scale", "100%"));
         SetLoadedVal(R_RR, def("ray_reconstruction", "off"));
@@ -1118,9 +1309,15 @@ static void Load(const std::wstring& base) {
         if (v.empty()) v = def;
         return v;
     };
-    SetLoadedVal(R_DOF, envOr("alan_derinligi", "LARP_DEPTH_OF_FIELD", "1"));
-    SetLoadedVal(R_HEAT, envOr("isi_pusu", "LARP_HEAT_HAZE", "1"));
-    SetLoadedVal(R_VIG, envOr("vinyet", "LARP_VIGNETTE", "1"));
+    auto vsBoolOr = [&](const char* vsKey, const char* kozKey, const char* envName, const char* def) {
+        std::string sv = Lower(IniGet(vs, vsKey));
+        if (sv == "on" || sv == "1") return std::string("1");
+        if (sv == "off" || sv == "0") return std::string("0");
+        return envOr(kozKey, envName, def);
+    };
+    SetLoadedVal(R_DOF, vsBoolOr("depth_of_field", "alan_derinligi", "LARP_DEPTH_OF_FIELD", "0"));
+    SetLoadedVal(R_HEAT, vsBoolOr("heat_haze", "isi_pusu", "LARP_HEAT_HAZE", "0"));
+    SetLoadedVal(R_VIG, vsBoolOr("vignette", "vinyet", "LARP_VIGNETTE", "0"));
     SetLoadedVal(R_RES, IniGet(koz, "cozunurluk", "2560x1440"));
     SetLoadedVal(R_DISPLAY, envOr("ekran", "LARP_DISPLAY_MODE", "borderless"));
     SetLoadedVal(R_CONSOLE, IniGet(koz, "konsol", "series-x"));
@@ -1150,6 +1347,13 @@ static void Load(const std::wstring& base) {
         SetLoadedVal(R_UI_SFX, sfx == "0" ? "0" : "1");
         kzfx::g_audioEnabled = (sfx != "0");
     }
+    {
+        std::string acc = Lower(Trim(IniGet(koz, "vurgu_rengi", "turuncu")));
+        if (acc != "altin" && acc != "mavi" && acc != "yesil") acc = "turuncu";
+        SetLoadedVal(R_ACCENT, acc);
+        ui::SetAccentByName(acc);
+    }
+    ReadLastPlayFps();
 
     SetLoadedVal(R_UPD_AUTO, IniGet(upd, "auto_update", "0") == "1" ? "1" : "0");
     SetLoadedVal(R_UPD_CHANNEL, Lower(IniGet(upd, "channel", "latest")) == "stable" ? "stable" : "latest");
@@ -1182,6 +1386,15 @@ static void OnSimpleModePicked(int sm) {
     if (Row* r = FindRow(R_TEXDETAIL)) r->sel = OptIndex(*r, sr.texDetail);
     if (Row* r = FindRow(R_FG)) r->sel = OptIndex(*r, sr.fg);
     if (Row* r = FindRow(R_FGEN)) r->sel = OptIndex(*r, (std::string(sr.upscaler) == "dlss") ? "dlss" : "xess");
+    if (Row* r = FindRow(R_SHARP)) r->sel = OptIndex(*r, "off");
+    if (Row* r = FindRow(R_MBLUR)) r->sel = OptIndex(*r, "off");
+    if (Row* r = FindRow(R_RAINFIX)) r->sel = OptIndex(*r, "on");
+    if (Row* r = FindRow(R_AIMVIG)) r->sel = OptIndex(*r, "off");
+    if (Row* r = FindRow(R_DARKEDGE)) r->sel = OptIndex(*r, "off");
+    if (Row* r = FindRow(R_REFLEX)) r->sel = OptIndex(*r, (std::string(sr.upscaler) == "dlss") ? "boost" : "off");
+    if (Row* r = FindRow(R_DOF)) r->sel = OptIndex(*r, "0");
+    if (Row* r = FindRow(R_HEAT)) r->sel = OptIndex(*r, "0");
+    if (Row* r = FindRow(R_VIG)) r->sel = OptIndex(*r, "0");
     if (Row* r = FindRow(R_CONSOLE)) r->sel = OptIndex(*r, sr.console);
     if (Row* r = FindRow(R_STREAM)) r->sel = OptIndex(*r, sf.stream);
     if (Row* r = FindRow(R_NR)) if (!sf.allowNeural) r->sel = OptIndex(*r, "off");
@@ -1223,22 +1436,35 @@ static int Save(std::wstring& err) {
                 std::string fg = SelVal(R_FG);
                 std::string curUp = up.empty() ? IniGet(vs, "upscaler") : up;
                 if (curUp == "default" || curUp == "off") fg = "off";
-                else if (curUp != "dlss" && (fg == "3x" || fg == "4x")) fg = "2x";
+                else if (curUp != "dlss" && (fg == "3x" || fg == "4x" || fg == "5x" || fg == "6x")) fg = "2x";
                 if (!fg.empty()) IniSet(vs, "frame_generation", fg, "picture", true);
-                if (fg == "3x" || fg == "4x") {
+                if (fg == "2x" || fg == "3x" || fg == "4x" || fg == "5x" || fg == "6x") {
                     IniSet(vs, "motion_blur", "off", "picture", true);
-                    IniSet(vs, "upscaler_sharpening", "0.1", "picture", true);
-                    IniSet(vs, "upscaler_sharpener", "rcas", "picture", true);
+                    IniSet(vs, "ray_reconstruction", "off", "picture", true);
+                    IniSet(vs, "upscaler_sharpening", "off", "picture", true);
+                    IniSet(vs, "sync_interval", "default", "picture", true);
+                    IniSet(vs, "ssro_sample_count", "2", "untested", true);
                     if (curUp == "dlss") IniSet(vs, "reflex", "boost", "picture", true);
                 }
             }
+            if (Changed(R_SHARP)) IniSet(vs, "upscaler_sharpening", SelVal(R_SHARP), "picture", true);
+            if (Changed(R_REFLEX)) IniSet(vs, "reflex", SelVal(R_REFLEX), "picture", true);
             if (Changed(R_TEXDETAIL)) IniSet(vs, "texture_detail", SelVal(R_TEXDETAIL), "picture", true);
+            if (Changed(R_MBLUR)) IniSet(vs, "motion_blur", SelVal(R_MBLUR), "picture", true);
+            if (Changed(R_RAINFIX)) IniSet(vs, "rain_fix", SelVal(R_RAINFIX), "picture", true);
+            if (Changed(R_AIMVIG)) IniSet(vs, "aim_vignette", SelVal(R_AIMVIG), "picture", true);
+            if (Changed(R_DARKEDGE)) IniSet(vs, "dark_edges", SelVal(R_DARKEDGE), "picture", true);
+            if (Changed(R_FPFOV)) IniSet(vs, "first_person_fov", SelVal(R_FPFOV), "picture", true);
             if (Changed(R_NR)) IniSet(vs, "neural_rendering", SelVal(R_NR), "picture", true);
             if (Changed(R_NRSCALE)) IniSet(vs, "neural_rendering_scale", SelVal(R_NRSCALE), "picture", true);
             if (Changed(R_RR)) IniSet(vs, "ray_reconstruction", SelVal(R_RR), "picture", true);
             if (Changed(R_FWARP)) IniSet(vs, "frame_warp", SelVal(R_FWARP), "picture", true);
             if (Changed(R_HDR)) IniSet(vs, "hdr", SelVal(R_HDR), "picture", true);
             if (Changed(R_DISPLAY)) IniSet(vs, "display_mode", SelVal(R_DISPLAY), "picture", true);
+            if (Changed(R_RES)) IniSet(vs, "resolution", SelVal(R_RES), "picture", true);
+            if (Changed(R_DOF)) IniSet(vs, "depth_of_field", SelVal(R_DOF) == "0" ? "off" : "on", "picture", true);
+            if (Changed(R_HEAT)) IniSet(vs, "heat_haze", SelVal(R_HEAT) == "0" ? "off" : "on", "picture", true);
+            if (Changed(R_VIG)) IniSet(vs, "vignette", SelVal(R_VIG) == "0" ? "off" : "on", "picture", true);
             Row* pr = FindRow(R_PRESET);
             if (pr && pr->sel != pr->loadedSel && pr->sel >= 0 && pr->sel < 4)
             {
@@ -1250,10 +1476,18 @@ static int Save(std::wstring& err) {
                     else if ((sf.amd || sf.lowVram) && !strcmp(kv.k, "tree_quality")) val = "medium";
                     IniSet(vs, kv.k, val, "untested", true);
                 }
+                // Shader bozulmalarini onleyen sabit korumalar
+                IniSet(vs, "rain_fix", "on", "picture", true);
+                IniSet(vs, "ray_reconstruction", "off", "picture", true);
+                IniSet(vs, "motion_blur", "off", "picture", true);
+                IniSet(vs, "frame_warp", "off", "picture", true);
+                IniSet(vs, "tree_tessellation_enabled", "off", "untested", true);
+                IniSet(vs, "directional_screen_space_shadow_quality", "0", "untested", true);
+                IniSet(vs, "world_height_shadow_quality", "0", "untested", true);
             }
             if (vs != orig) {
                 CopyFileW(S.p.vodkaSettings.c_str(), (S.p.vodkaSettings + L".kozmos.bak").c_str(), FALSE);
-                if (!WriteAll(S.p.vodkaSettings, vs)) { err = T(L"Grafik ayar dosyas\x0131 (settings.ini) yaz\x0131lamad\x0131"); return -1; }
+                if (!WriteAll(S.p.vodkaSettings, vs)) { err = T(L"Grafik ayar dosyas\u0131 (settings.ini) yaz\u0131lamad\u0131"); return -1; }
                 ++wrote;
             }
         }
@@ -1262,8 +1496,11 @@ static int Save(std::wstring& err) {
     {
         std::string o = ReadAll(S.p.options), orig = o;
         if (Changed(R_STREAM)) IniSet(o, "stream_budget", SelVal(R_STREAM), "", true);
-        if (Changed(R_FPS)) IniSet(o, "frame_rate", SelVal(R_FPS), "", true);
-        if (o != orig) { if (!WriteAll(S.p.options, o)) { err = T(L"options.ini yaz\x0131lamad\x0131"); return -1; } ++wrote; }
+        std::string curFps = SelVal(R_FPS);
+        if (Changed(R_FPS) || (!curFps.empty() && Lower(Trim(IniGet(o, "frame_rate"))) != Lower(curFps))) {
+            IniSet(o, "frame_rate", curFps, "", true);
+        }
+        if (o != orig) { if (!WriteAll(S.p.options, o)) { err = T(L"options.ini yaz\u0131lamad\u0131"); return -1; } ++wrote; }
     }
     // 3) kozmos.ini (Kozmos'a ait; her zaman tam yazilir, discord_url korunur)
     {
@@ -1274,7 +1511,7 @@ static int Save(std::wstring& err) {
         if (prep != "full" && prep != "balanced" && prep != "fast") prep = kzsf::Profile(S.hw).prepare;
         std::string oldGen = ReadAll(S.p.kozIni);
         std::string ayarKey = Trim(IniGet(oldGen, "ayar_tusu"));
-        if (ayarKey.empty()) ayarKey = "f12";
+        if (ayarKey.empty()) ayarKey = "f10";
         std::string basitProf = SelVal(R_SIMPLE_MODE);
         if (basitProf.empty()) basitProf = "otomatik";
         std::string amdSafeOut = FindRow(R_AMD_SAFE) ? SelVal(R_AMD_SAFE) : IniGet(oldGen, "amd_guvenli_baslangic", "1");
@@ -1289,7 +1526,8 @@ static int Save(std::wstring& err) {
             "; Kozmos launcher ayarlari (Kozmos.exe -> AYARLAR yazar, launch-vodka.ps1 okur)\r\n"
             "[genel]\r\ndil=" + std::string(kzl::kCodes[kzl::g_lang]) + "\r\n"
             "discord_url=" + S.discordUrl + "\r\n"
-            "ayar_tusu=" + ayarKey + "\r\n\r\n"
+            "ayar_tusu=" + ayarKey + "\r\n"
+            "vurgu_rengi=" + (SelVal(R_ACCENT).empty() ? std::string("turuncu") : SelVal(R_ACCENT)) + "\r\n\r\n"
             "[ses]\r\n"
             "altyazi=auto\r\n"
             "dublaj=auto\r\n"
@@ -1327,8 +1565,9 @@ static int Save(std::wstring& err) {
                 k += "\r\n" + blk + "\r\n";
             }
         }
-        if (k != ReadAll(S.p.kozIni)) { if (!WriteAll(S.p.kozIni, k)) { err = T(L"kozmos.ini yaz\x0131lamad\x0131"); return -1; } ++wrote; }
+        if (k != ReadAll(S.p.kozIni)) { if (!WriteAll(S.p.kozIni, k)) { err = T(L"kozmos.ini yaz\u0131lamad\u0131"); return -1; } ++wrote; }
         kzfx::g_audioEnabled = (SelVal(R_UI_SFX) != "0");
+        ui::SetAccentByName(SelVal(R_ACCENT));
     }
     // 3b) tr_yama.ini & dublaj dll senkronu (secilen dil Turkce ise otomatik etkin)
     {
@@ -1336,7 +1575,7 @@ static int Save(std::wstring& err) {
         if (Exists(S.p.trYamaIni)) {
             std::string tr = ReadAll(S.p.trYamaIni), origTr = tr;
             IniSet(tr, "enabled", wantTr ? "1" : "0", "tr_yama", true);
-            if (tr != origTr) { if (!WriteAll(S.p.trYamaIni, tr)) { err = T(L"tr_yama.ini yaz\x0131lamad\x0131"); return -1; } ++wrote; }
+            if (tr != origTr) { if (!WriteAll(S.p.trYamaIni, tr)) { err = T(L"tr_yama.ini yaz\u0131lamad\u0131"); return -1; } ++wrote; }
         }
         if (wantTr && Exists(S.p.rpfDllOff) && !Exists(S.p.rpfDll)) {
             MoveFileExW(S.p.rpfDllOff.c_str(), S.p.rpfDll.c_str(), MOVEFILE_REPLACE_EXISTING);
@@ -1348,7 +1587,7 @@ static int Save(std::wstring& err) {
     if (Changed(R_KEYS)) {
         Row* r = FindRow(R_KEYS);
         std::string from = (r->loadedSel >= 0) ? r->opts[r->loadedSel].value : "kozmos-ozel";
-        if (!SwitchBindings(from, SelVal(R_KEYS))) { err = T(L"Tu\x015F profili de\x011Fi\x015Ftirilemedi"); return -1; }
+        if (!SwitchBindings(from, SelVal(R_KEYS))) { err = T(L"Tu\u015F profili de\u011Fi\u015Ftirilemedi"); return -1; }
         ++wrote;
     }
     {
@@ -1367,7 +1606,7 @@ static int Save(std::wstring& err) {
                 }
                 return WriteAll(path, data);
             };
-            if (!applyTo(S.p.bindLive)) { err = T(L"bindings.ini yaz\x0131lamad\x0131"); return -1; }
+            if (!applyTo(S.p.bindLive)) { err = T(L"bindings.ini yaz\u0131lamad\u0131"); return -1; }
             applyTo(profFile);
             ++wrote;
         }
@@ -1377,23 +1616,23 @@ static int Save(std::wstring& err) {
         std::string c = ReadAll(S.p.coopIni), orig = c;
         if (Changed(R_NICK)) {
             std::string n = U8(FindRow(R_NICK)->text);
-            if (Trim(n).empty()) { err = T(L"Oyuncu ad\x0131 bo\x015F olamaz"); return -1; }
+            if (Trim(n).empty()) { err = T(L"Oyuncu ad\u0131 bo\u015F olamaz"); return -1; }
             IniSet(c, "nickname", Trim(n), "", false);
         }
         if (Changed(R_HOST)) IniSet(c, "host_ip", Trim(U8(FindRow(R_HOST)->text)), "", false);
         if (Changed(R_PORT)) {
             int pnum = _wtoi(FindRow(R_PORT)->text.c_str());
-            if (pnum < 1024 || pnum > 65535) { err = T(L"Port 1024-65535 aras\x0131nda olmal\x0131"); return -1; }
+            if (pnum < 1024 || pnum > 65535) { err = T(L"Port 1024-65535 aras\u0131nda olmal\u0131"); return -1; }
             IniSet(c, "port", std::to_string(pnum), "", false);
         }
         if (Changed(R_PVP)) IniSet(c, "pvp_damage", SelVal(R_PVP), "", false);
         if (Changed(R_TRAFFIC)) IniSet(c, "traffic_mode", SelVal(R_TRAFFIC), "", false);
-        if (c != orig) { if (!WriteAll(S.p.coopIni, c)) { err = T(L"KozmosCoop.ini yaz\x0131lamad\x0131"); return -1; } ++wrote; }
+        if (c != orig) { if (!WriteAll(S.p.coopIni, c)) { err = T(L"KozmosCoop.ini yaz\u0131lamad\u0131"); return -1; } ++wrote; }
         if (Changed(R_COOP)) {
             bool on = SelVal(R_COOP) == "1";
             BOOL ok = on ? MoveFileExW(S.p.coopAsiOff.c_str(), S.p.coopAsi.c_str(), MOVEFILE_REPLACE_EXISTING)
                          : MoveFileExW(S.p.coopAsi.c_str(), S.p.coopAsiOff.c_str(), MOVEFILE_REPLACE_EXISTING);
-            if (!ok) { err = T(L"KozmosCoop.asi a\x00E7\x0131l\x0131p/kapat\x0131lamad\x0131"); return -1; }
+            if (!ok) { err = T(L"KozmosCoop.asi a\u00E7\u0131l\u0131p/kapat\u0131lamad\u0131"); return -1; }
             ++wrote;
         }
     }
@@ -1402,7 +1641,7 @@ static int Save(std::wstring& err) {
         std::string u = ReadAll(S.p.updIni), orig = u;
         if (Changed(R_UPD_AUTO)) IniSet(u, "auto_update", SelVal(R_UPD_AUTO), "updater", false);
         if (Changed(R_UPD_CHANNEL)) IniSet(u, "channel", SelVal(R_UPD_CHANNEL), "updater", false);
-        if (u != orig) { if (!WriteAll(S.p.updIni, u)) { err = T(L"updater.ini yaz\x0131lamad\x0131"); return -1; } ++wrote; }
+        if (u != orig) { if (!WriteAll(S.p.updIni, u)) { err = T(L"updater.ini yaz\u0131lamad\u0131"); return -1; } ++wrote; }
     }
     // yeni "yuklenen" degerler
     for (auto& r : S.rows) { r.loadedSel = r.sel; r.loadedText = r.text; }
@@ -1428,7 +1667,7 @@ static bool PickGameDir(HWND hwnd) {
     DWORD opts = 0;
     dlg->GetOptions(&opts);
     dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
-    dlg->SetTitle(T(L"GTA VI oyun klas\x00F6r\x00FCn\x00FC se\x00E7 (game_scarlett_master.exe olan klas\x00F6r)"));
+    dlg->SetTitle(T(L"GTA VI oyun klas\u00F6r\u00FCn\u00FC se\u00E7 (game_scarlett_master.exe olan klas\u00F6r)"));
     bool changed = false;
     if (SUCCEEDED(dlg->Show(hwnd))) {
         IShellItem* item = nullptr;
@@ -1439,17 +1678,17 @@ static bool PickGameDir(HWND hwnd) {
                 CoTaskMemFree(path);
                 while (dir.size() > 3 && (dir.back() == L'\\' || dir.back() == L'/')) dir.pop_back();
                 if (!Exists(dir + L"\\game_scarlett_master.exe")) {
-                    ShowToast(T(L"Bu klas\x00F6rde game_scarlett_master.exe yok!"));
+                    ShowToast(T(L"Bu klas\u00F6rde game_scarlett_master.exe yok!"));
                 } else if (_wcsicmp(dir.c_str(), ReadGameDir().c_str()) != 0) {
                     std::string utf = "\xEF\xBB\xBF" + U8(dir) + "\r\n";
                     if (WriteAll(S.p.gameDirTxt, utf)) {
                         // KozmosRpfMods.ini: sadece game_dir guncellenir, rpf_dir'e dokunulmaz
                         std::string ini = ReadAll(S.p.rpfIni);
                         if (!ini.empty()) { IniSet(ini, "game_dir", U8(dir), "", false); WriteAll(S.p.rpfIni, ini); }
-                        ShowToast(T(L"Oyun klas\x00F6r\x00FC kaydedildi"));
+                        ShowToast(T(L"Oyun klas\u00F6r\u00FC kaydedildi"));
                         changed = true;
                     } else {
-                        ShowToast(T(L"game-dir.txt yaz\x0131lamad\x0131"));
+                        ShowToast(T(L"game-dir.txt yaz\u0131lamad\u0131"));
                     }
                 }
             }
@@ -1506,7 +1745,7 @@ static std::wstring PickPackage(HWND hwnd) {
     DWORD o = 0;
     dlg->GetOptions(&o);
     dlg->SetOptions(o | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
-    dlg->SetTitle(T(L"Kozmos g\x00FCncelleme paketini se\x00E7"));
+    dlg->SetTitle(T(L"Kozmos g\u00FCncelleme paketini se\u00E7"));
     if (SUCCEEDED(dlg->Show(hwnd))) {
         IShellItem* it = nullptr;
         if (SUCCEEDED(dlg->GetResult(&it))) {
@@ -1521,14 +1760,14 @@ static std::wstring PickPackage(HWND hwnd) {
 static std::wstring PkgError(const kzpk::Result& r) {
     std::wstring d = W(r.detail);
     switch (r.code) {
-    case 1: return T(L"Paket a\x00E7\x0131lamad\x0131");
-    case 2: return T(L"Ge\x00E7" L"ersiz paket: kozmos-paket.ini yok ya da bozuk");
-    case 3: return T(L"Do\x011Frulama ba\x015F" L"ar\x0131s\x0131z: ") + d + T(L"  \x2022  hi\x00E7" L"bir \x015F" L"ey yaz\x0131lmad\x0131");
-    case 4: return T(L"Pakette izin verilmeyen dosya: ") + d + T(L"  \x2022  hi\x00E7" L"bir \x015F" L"ey yaz\x0131lmad\x0131");
-    case 5: return T(L"Yaz\x0131lamad\x0131: ") + d + T(L"  \x2022  GER\x0130 AL ile eski h\x00E2line d\x00F6nebilirsin");
-    case 6: return T(L"Oyun a\x00E7\x0131kken g\x00FCncellenemez");
-    case 7: return T(L"Geri al\x0131nacak kurulum yok");
-    default: return T(L"\x0130\x015Flem ba\x015F" L"ar\x0131s\x0131z oldu");
+    case 1: return T(L"Paket a\u00E7\u0131lamad\u0131");
+    case 2: return T(L"Ge\u00E7" L"ersiz paket: kozmos-paket.ini yok ya da bozuk");
+    case 3: return T(L"Do\u011Frulama ba\u015F" L"ar\u0131s\u0131z: ") + d + T(L"  \u2022  hi\u00E7" L"bir \u015F" L"ey yaz\u0131lmad\u0131");
+    case 4: return T(L"Pakette izin verilmeyen dosya: ") + d + T(L"  \u2022  hi\u00E7" L"bir \u015F" L"ey yaz\u0131lmad\u0131");
+    case 5: return T(L"Yaz\u0131lamad\u0131: ") + d + T(L"  \u2022  GER\u0130 AL ile eski h\u00E2line d\u00F6nebilirsin");
+    case 6: return T(L"Oyun a\u00E7\u0131kken g\u00FCncellenemez");
+    case 7: return T(L"Geri al\u0131nacak kurulum yok");
+    default: return T(L"\u0130\u015Flem ba\u015F" L"ar\u0131s\u0131z oldu");
     }
 }
 static void PkgInstall(HWND hwnd) {
@@ -1539,9 +1778,9 @@ static void PkgInstall(HWND hwnd) {
     SetCursor(old);
     if (r.code == 0) {
         wchar_t b[160];
-        swprintf(b, 160, T(L"Kozmos v%ls kuruldu \x2714 (%d dosya)"), r.version.c_str(), r.written);
+        swprintf(b, 160, T(L"Kozmos v%ls kuruldu \u2714 (%d dosya)"), r.version.c_str(), r.written);
         std::wstring m = b;
-        if (r.exeReplaced) { S.pkgRestart = true; m += T(L"  \x2022  Launcher'\x0131 yeniden ba\x015Flat"); }
+        if (r.exeReplaced) { S.pkgRestart = true; m += T(L"  \u2022  Launcher'\u0131 yeniden ba\u015Flat"); }
         ShowToast(m);
     } else {
         ShowToast(PkgError(r));
@@ -1553,8 +1792,8 @@ static void PkgRollback() {
     kzpk::Result r = kzpk::Rollback(S.p.base, kzd::GameRunning());
     if (r.code == 0) {
         if (r.exeReplaced) S.pkgRestart = true;
-        ShowToast(T(L"\x00D6nceki Kozmos s\x00FCr\x00FCm\x00FCne d\x00F6n\x00FCld\x00FC") + (r.version.empty() ? std::wstring() : (L" (v" + r.version + L")")) +
-                  (r.exeReplaced ? T(L"  \x2022  Launcher'\x0131 yeniden ba\x015Flat") : std::wstring()));
+        ShowToast(T(L"\u00D6nceki Kozmos s\u00FCr\u00FCm\u00FCne d\u00F6n\u00FCld\u00FC") + (r.version.empty() ? std::wstring() : (L" (v" + r.version + L")")) +
+                  (r.exeReplaced ? T(L"  \u2022  Launcher'\u0131 yeniden ba\u015Flat") : std::wstring()));
     } else {
         ShowToast(PkgError(r));
     }
@@ -1578,15 +1817,15 @@ static void GhDlProgress(int pct, unsigned long long doneBytes, unsigned long lo
     HWND hwnd = static_cast<HWND>(ctx);
     wchar_t buf[160]{};
     if (phase && !strcmp(phase, "sha256")) {
-        swprintf_s(buf, L"SHA-256 do\x011Frulan\x0131yor... (%%%d)", pct);
+        swprintf_s(buf, L"SHA-256 do\u011Frulan\u0131yor... (%%%d)", pct);
     } else if (phase && !strcmp(phase, "verify_done")) {
-        swprintf_s(buf, L"Do\x011Frulama tamam, kurulum ba\x015Fl\x0131yor... (%%%d)", pct);
+        swprintf_s(buf, L"Do\u011Frulama tamam, kurulum ba\u015Fl\u0131yor... (%%%d)", pct);
     } else if (totalBytes > 0) {
         double doneMb = static_cast<double>(doneBytes) / (1024.0 * 1024.0);
         double totMb = static_cast<double>(totalBytes) / (1024.0 * 1024.0);
-        swprintf_s(buf, L"\x0130ndiriliyor... %.1f / %.1f MB (%%%d)", doneMb, totMb, pct);
+        swprintf_s(buf, L"\u0130ndiriliyor... %.1f / %.1f MB (%%%d)", doneMb, totMb, pct);
     } else {
-        swprintf_s(buf, L"GitHub'a ba\x011Flan\x0131l\x0131yor... (%%%d)", pct);
+        swprintf_s(buf, L"GitHub'a ba\u011Flan\u0131l\u0131yor... (%%%d)", pct);
     }
     PostGhProgress(hwnd, pct, buf);
 }
@@ -1641,11 +1880,11 @@ static DWORD WINAPI GhInstallThread(LPVOID param) {
 static bool StartGithubInstall(HWND hwnd) {
     if (S.ghBusy) return false;
     if (kzd::GameRunning()) {
-        ShowToast(T(L"Oyun a\x00E7\x0131kken g\x00FCncellenemez"));
+        ShowToast(T(L"Oyun a\u00E7\u0131kken g\u00FCncellenemez"));
         return false;
     }
     if (!S.ghRel.ok || !S.ghRel.updateAvailable || S.ghRel.zipUrl.empty()) {
-        ShowToast(T(L"\x00D6nce g\x00FCncelleme kontrol\x00FC yap\x0131l\x0131yor..."));
+        ShowToast(T(L"\u00D6nce g\u00FCncelleme kontrol\u00FC yap\u0131l\u0131yor..."));
         return StartGithubCheck(hwnd, true);
     }
     GhInstallJob* job = new GhInstallJob{hwnd, S.p.base, S.ghRel, HasFullDubArchive()};
@@ -1655,19 +1894,246 @@ static bool StartGithubInstall(HWND hwnd) {
     S.ghBusy = true;
     S.ghInstalling = true;
     S.ghPct = 1;
-    S.ghPhase = T(L"Ba\x011Flan\x0131l\x0131yor...");
+    S.ghPhase = T(L"Ba\u011Flan\u0131l\u0131yor...");
     S.ghBusyText = T(L"GitHub'dan indiriliyor ve kuruluyor...");
     ShowToast(T(L"Kozmos v") + W(S.ghRel.version) + T(L" GitHub'dan indiriliyor..."));
     RefreshUpdateInfo();
     return true;
 }
 
+struct HsInstallResult {
+    bool ok = false;
+    std::wstring msg;
+};
+
+static void StartHomesteadInstall(HWND hwnd) {
+    if (S.hsBusy || S.p.base.empty()) return;
+    if (kzd::GameRunning()) {
+        ShowToast(T(L"Oyun a\u00E7\u0131kken Homestead kurulamaz"));
+        return;
+    }
+    S.hsBusy = true;
+    S.hsStatus = T(L"Resm\u00EE Homestead y\u00FCkleyici indiriliyor ve kuruluyor...");
+    RefreshHomestead();
+    ShowToast(T(L"Homestead indiriliyor (~80 MB)..."));
+    std::wstring base = S.p.base;
+    std::thread([hwnd, base]() {
+        auto* res = new HsInstallResult();
+        std::wstring toolsDir = base + L"\\kozmos\\tools";
+        std::wstring modsDir = base + L"\\mods";
+        kzcln::MkDirs(toolsDir);
+        kzcln::MkDirs(modsDir);
+        std::wstring exePath = toolsDir + L"\\Homestead.exe";
+        std::wstring tmpPath = exePath + L".tmp";
+        DeleteFileW(tmpPath.c_str());
+
+        kzrt::Job dummyJob;
+        std::string sha;
+        std::wstring err;
+        std::wstring dlUrl = L"https://git.gtahub.st/seven/homestead/releases/download/v0.2.0-rc.19/Homestead.exe";
+        std::wstring apiTmp = toolsDir + L"\\homestead-latest.json.tmp";
+        DeleteFileW(apiTmp.c_str());
+        if (kzrt::Download(L"https://git.gtahub.st/api/v1/repos/seven/homestead/releases/latest",
+                           apiTmp, 512ull * 1024ull, dummyJob, sha, err)) {
+            std::string json = ReadAll(apiTmp);
+            DeleteFileW(apiTmp.c_str());
+            size_t pos = 0;
+            while ((pos = json.find("https://", pos)) != std::string::npos) {
+                size_t end = json.find('"', pos);
+                if (end == std::string::npos) break;
+                std::string cand = json.substr(pos, end - pos);
+                if (cand.size() > 14 && cand.compare(cand.size() - 14, 14, "/Homestead.exe") == 0) {
+                    dlUrl = W(cand);
+                    break;
+                }
+                pos = end;
+            }
+        } else {
+            DeleteFileW(apiTmp.c_str());
+        }
+        err.clear();
+        bool dlOk = kzrt::Download(dlUrl.c_str(), tmpPath, 64ull * 1024ull * 1024ull, dummyJob, sha, err);
+        if (dlOk) {
+            MoveFileExW(tmpPath.c_str(), exePath.c_str(), MOVEFILE_REPLACE_EXISTING);
+        } else {
+            DeleteFileW(tmpPath.c_str());
+        }
+        if (!dlOk && GetFileAttributesW(exePath.c_str()) == INVALID_FILE_ATTRIBUTES) {
+            res->ok = false;
+            res->msg = L"Homestead indirilemedi: " + err;
+            PostMessageW(hwnd, WM_KZ_HS_DONE, 0, reinterpret_cast<LPARAM>(res));
+            return;
+        }
+        // Remove any disabled copy so official installer places active homestead.dll cleanly
+        DeleteFileW((modsDir + L"\\homestead.dll.off").c_str());
+        std::wstring cmd = L"\"" + exePath + L"\" --install --mods \"" + modsDir + L"\"";
+        std::vector<wchar_t> cmdBuf(cmd.begin(), cmd.end());
+        cmdBuf.push_back(L'\0');
+        STARTUPINFOW si{}; si.cb = sizeof(si);
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(exePath.c_str(), cmdBuf.data(), nullptr, nullptr, FALSE,
+                            CREATE_NO_WINDOW, nullptr, toolsDir.c_str(), &si, &pi)) {
+            res->ok = false;
+            res->msg = L"Homestead.exe ba\u015Flat\u0131lamad\u0131";
+            PostMessageW(hwnd, WM_KZ_HS_DONE, 0, reinterpret_cast<LPARAM>(res));
+            return;
+        }
+        WaitForSingleObject(pi.hProcess, 180000);
+        DWORD code = 1;
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        if (code == 0 && GetFileAttributesW((modsDir + L"\\homestead.dll").c_str()) != INVALID_FILE_ATTRIBUTES) {
+            res->ok = true;
+            res->msg = L"Homestead (Ev & Mobilya) kuruldu \u2714";
+        } else {
+            res->ok = false;
+            res->msg = L"Homestead kurulumu ba\u015F" L"ar\u0131s\u0131z (kod " + std::to_wstring(code) + L")";
+        }
+        PostMessageW(hwnd, WM_KZ_HS_DONE, 0, reinterpret_cast<LPARAM>(res));
+    }).detach();
+}
+
+static void InstallHomesteadFromLocal(HWND hwnd) {
+    if (S.hsBusy || S.p.base.empty()) return;
+    if (kzd::GameRunning()) {
+        ShowToast(T(L"Oyun a\u00E7\u0131kken Homestead kurulamaz"));
+        return;
+    }
+    IFileOpenDialog* dlg = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) return;
+    COMDLG_FILTERSPEC fs[2] = {
+        {L"Homestead Paketi (*.zip;*.exe)", L"*.zip;*.exe"},
+        {L"Tum Dosyalar (*.*)", L"*.*"}
+    };
+    dlg->SetFileTypes(2, fs);
+    DWORD o = 0;
+    dlg->GetOptions(&o);
+    dlg->SetOptions(o | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
+    dlg->SetTitle(T(L"Homestead ZIP veya Homestead.exe se\u00E7"));
+    std::wstring picked;
+    if (SUCCEEDED(dlg->Show(hwnd))) {
+        IShellItem* it = nullptr;
+        if (SUCCEEDED(dlg->GetResult(&it))) {
+            PWSTR p = nullptr;
+            if (SUCCEEDED(it->GetDisplayName(SIGDN_FILESYSPATH, &p)) && p) {
+                picked = p;
+                CoTaskMemFree(p);
+            }
+            it->Release();
+        }
+    }
+    dlg->Release();
+    if (picked.empty()) return;
+
+    S.hsBusy = true;
+    S.hsStatus = T(L"Se\u00E7ilen Homestead paketi kuruluyor...");
+    RefreshHomestead();
+    ShowToast(T(L"Homestead kuruluyor..."));
+    std::wstring base = S.p.base;
+    std::thread([hwnd, base, picked]() {
+        auto* res = new HsInstallResult();
+        std::wstring modsDir = base + L"\\mods";
+        kzcln::MkDirs(modsDir);
+        DeleteFileW((modsDir + L"\\homestead.dll.off").c_str());
+
+        if (EndsWithI(picked, L".exe")) {
+            std::wstring cmd = L"\"" + picked + L"\" --install --mods \"" + modsDir + L"\"";
+            std::vector<wchar_t> cmdBuf(cmd.begin(), cmd.end());
+            cmdBuf.push_back(L'\0');
+            STARTUPINFOW si{}; si.cb = sizeof(si);
+            PROCESS_INFORMATION pi{};
+            if (!CreateProcessW(picked.c_str(), cmdBuf.data(), nullptr, nullptr, FALSE,
+                                CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+                res->ok = false;
+                res->msg = L"Homestead.exe ba\u015Flat\u0131lamad\u0131";
+            } else {
+                WaitForSingleObject(pi.hProcess, 180000);
+                DWORD code = 1;
+                GetExitCodeProcess(pi.hProcess, &code);
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+                if (code == 0 && GetFileAttributesW((modsDir + L"\\homestead.dll").c_str()) != INVALID_FILE_ATTRIBUTES) {
+                    res->ok = true;
+                    res->msg = L"Homestead (Ev & Mobilya) kuruldu \u2714";
+                } else {
+                    res->ok = false;
+                    res->msg = L"Homestead kurulumu ba\u015F" L"ar\u0131s\u0131z (kod " + std::to_wstring(code) + L")";
+                }
+            }
+            PostMessageW(hwnd, WM_KZ_HS_DONE, 0, reinterpret_cast<LPARAM>(res));
+            return;
+        }
+
+        FILE* zf = nullptr;
+        _wfopen_s(&zf, picked.c_str(), L"rb");
+        mz_zip_archive z{};
+        if (!zf || !mz_zip_reader_init_cfile(&z, zf, 0, 0)) {
+            if (zf) fclose(zf);
+            res->ok = false;
+            res->msg = L"ZIP ar\u015Fivi a\u00E7\u0131lamad\u0131";
+            PostMessageW(hwnd, WM_KZ_HS_DONE, 0, reinterpret_cast<LPARAM>(res));
+            return;
+        }
+        bool hasDll = false;
+        mz_uint num = mz_zip_reader_get_num_files(&z);
+        for (mz_uint i = 0; i < num; ++i) {
+            mz_zip_archive_file_stat st{};
+            if (!mz_zip_reader_file_stat(&z, i, &st)) continue;
+            std::string fn = st.m_filename;
+            if (fn.empty() || fn.find("..") != std::string::npos || fn[0] == '/' || fn[0] == '\\') continue;
+            if (st.m_is_directory) continue;
+            std::wstring rel = W(fn);
+            for (auto& ch : rel) if (ch == L'/') ch = L'\\';
+            std::wstring dst = modsDir + L"\\" + rel;
+            size_t sl = dst.find_last_of(L'\\');
+            if (sl != std::wstring::npos) kzcln::MkDirs(dst.substr(0, sl));
+            HANDLE f = CreateFileW(dst.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (f == INVALID_HANDLE_VALUE) continue;
+            kzrt::Sha dummySha;
+            kzrt::ExtractCtx ctx{f, &dummySha, false};
+            bool ex = mz_zip_reader_extract_to_callback(&z, i, kzrt::ExtractWrite, &ctx, 0) && !ctx.fail;
+            CloseHandle(f);
+            if (ex && EndsWithI(rel, L"homestead.dll")) hasDll = true;
+        }
+        mz_zip_reader_end(&z);
+        fclose(zf);
+        if (hasDll || GetFileAttributesW((modsDir + L"\\homestead.dll").c_str()) != INVALID_FILE_ATTRIBUTES) {
+            res->ok = true;
+            res->msg = L"Homestead (Ev & Mobilya) ZIP'ten kuruldu \u2714";
+        } else {
+            res->ok = false;
+            res->msg = L"ZIP i\u00E7inde homestead.dll bulunamad\u0131";
+        }
+        PostMessageW(hwnd, WM_KZ_HS_DONE, 0, reinterpret_cast<LPARAM>(res));
+    }).detach();
+}
+
+static void RemoveHomestead() {
+    if (S.hsBusy || S.p.base.empty()) return;
+    if (kzd::GameRunning()) {
+        ShowToast(T(L"Oyun a\u00E7\u0131kken Homestead kald\u0131r\u0131lamaz"));
+        return;
+    }
+    std::wstring modsDir = S.p.base + L"\\mods";
+    DeleteFileW((modsDir + L"\\homestead.dll").c_str());
+    DeleteFileW((modsDir + L"\\homestead.dll.off").c_str());
+    std::wstring hsDir = modsDir + L"\\Homestead";
+    if (IsDir(hsDir)) {
+        kzcln::DeleteDirContentsSafe(hsDir, 0);
+        RemoveDirectoryW(hsDir.c_str());
+    }
+    S.hsStatus.clear();
+    RefreshMods();
+    ShowToast(T(L"Homestead kald\u0131r\u0131ld\u0131 (oyun kay\u0131tlar\u0131 korundu)"));
+}
+
 static void DoAction(HWND hwnd, Action a) {
     switch (a) {
     case A_PICK_GAMEDIR: PickGameDir(hwnd); break;
     case A_UPD_CHECK: RunUpdater(hwnd, L"check --force", A_UPD_CHECK, T(L"Kontrol ediliyor...")); break;
-    case A_UPD_NOW: RunUpdater(hwnd, L"update", A_UPD_NOW, T(L"Kozmos \x00C7" L"ekirdek g\x00FCncelleniyor, l\x00FCtfen bekle...")); break;
-    case A_UPD_ROLLBACK: RunUpdater(hwnd, L"rollback", A_UPD_ROLLBACK, T(L"\x00D6nceki s\x00FCr\x00FCme d\x00F6n\x00FCl\x00FCyor...")); break;
+    case A_UPD_NOW: RunUpdater(hwnd, L"update", A_UPD_NOW, T(L"Kozmos \u00C7" L"ekirdek g\u00FCncelleniyor, l\u00FCtfen bekle...")); break;
+    case A_UPD_ROLLBACK: RunUpdater(hwnd, L"rollback", A_UPD_ROLLBACK, T(L"\u00D6nceki s\u00FCr\u00FCme d\u00F6n\u00FCl\u00FCyor...")); break;
     case A_OPEN_LOGS: ShellExecuteW(hwnd, L"open", (S.p.base + L"\\kozmos\\logs").c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
     case A_OPEN_FOLDER: ShellExecuteW(hwnd, L"open", S.p.base.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
     case A_PKG_INSTALL: PkgInstall(hwnd); break;
@@ -1689,6 +2155,10 @@ static void DoAction(HWND hwnd, Action a) {
     case A_MOD_ADD: AddModFile(hwnd); break;
     case A_MOD_REFRESH: RefreshMods(); ShowToast(T(L"Mod listesi yenilendi")); break;
     case A_MODS_FOLDER: ShellExecuteW(hwnd, L"open", (S.p.base + L"\\mods").c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
+    case A_HS_INSTALL: StartHomesteadInstall(hwnd); break;
+    case A_HS_ZIP: InstallHomesteadFromLocal(hwnd); break;
+    case A_HS_PAGE: ShellExecuteW(hwnd, L"open", L"https://git.gtahub.st/seven/homestead/releases/latest", nullptr, nullptr, SW_SHOWNORMAL); break;
+    case A_HS_REMOVE: RemoveHomestead(); break;
     case A_SAVES_BACKUP: SavesBackupNow(); break;
     case A_RT_NR: StartRuntime(kzrt::P_NR); break;
     case A_RT_RR: StartRuntime(kzrt::P_RR); break;
@@ -1732,31 +2202,54 @@ enum KzHit {
 };
 
 // SISTEM sekmesi: sistem puani, donanim, onerilen ayarlar; seviye artirilip dusurulebilir, UYGULA Grafik'e yazar
-static const wchar_t* kLevelNames[4] = {L"D\x00FC\x015F\x00FCk", L"Orta", L"Y\x00FCksek", L"Ultra"};
-static void ApplyRecommended() {
+static const wchar_t* kLevelNames[4] = {L"D\u00FC\u015F\u00FCk", L"Orta", L"Y\u00FCksek", L"Ultra"};
+static void ApplyRecommended(bool switchToGrafik = true) {
     using namespace kz;
     S.rec = kzsc::Recommend(S.hw, S.sysMode);
     int lv = std::max(0, std::min(3, S.sysLevel));
+    kzsc::SimResult sim = kzsc::Simulate(S.hw, S.sysMode, lv, SelVal(R_RES));
     Row* pr = FindRow(R_PRESET);
     if (pr) { pr->sel = lv; OnTierPicked(lv); }
-    if (Row* r = FindRow(R_FPS)) r->sel = OptIndex(*r, std::to_string(S.rec.fps));
-    if (Row* r = FindRow(R_FG)) r->sel = OptIndex(*r, S.rec.fg);
-    if (Row* r = FindRow(R_UPSCALER)) r->sel = OptIndex(*r, S.rec.upscaler);
-    if (Row* r = FindRow(R_FGEN)) r->sel = OptIndex(*r, (std::string(S.rec.upscaler) == "dlss") ? "dlss" : "xess");
-    if (S.sysMode == 1 || kzsc::FgMult(S.rec.fg) >= 3) {
-        if (Row* r = FindRow(R_DOF)) r->sel = OptIndex(*r, "0");
-        if (Row* r = FindRow(R_HEAT)) r->sel = OptIndex(*r, "0");
-        if (Row* r = FindRow(R_VIG)) r->sel = OptIndex(*r, "0");
-    }
+    if (Row* r = FindRow(R_FPS)) r->sel = OptIndex(*r, std::to_string(sim.targetFps));
+    if (Row* r = FindRow(R_FG)) r->sel = OptIndex(*r, sim.fg);
+    if (Row* r = FindRow(R_UPSCALER)) r->sel = OptIndex(*r, sim.upscaler);
+    if (Row* r = FindRow(R_UPMODE)) r->sel = OptIndex(*r, sim.upMode);
+    if (Row* r = FindRow(R_FGEN)) r->sel = OptIndex(*r, (std::string(sim.upscaler) == "dlss") ? "dlss" : "xess");
+    if (Row* r = FindRow(R_TEXDETAIL)) r->sel = OptIndex(*r, sim.texDetail);
+    if (Row* r = FindRow(R_RR)) r->sel = OptIndex(*r, "off");
+    if (Row* r = FindRow(R_FWARP)) r->sel = OptIndex(*r, "off");
+    if (Row* r = FindRow(R_SHARP)) r->sel = OptIndex(*r, "off");
+    if (Row* r = FindRow(R_MBLUR)) r->sel = OptIndex(*r, "off");
+    if (Row* r = FindRow(R_RAINFIX)) r->sel = OptIndex(*r, "on");
+    if (Row* r = FindRow(R_AIMVIG)) r->sel = OptIndex(*r, "off");
+    if (Row* r = FindRow(R_DARKEDGE)) r->sel = OptIndex(*r, "off");
+    if (Row* r = FindRow(R_REFLEX)) r->sel = OptIndex(*r, (std::string(sim.upscaler) == "dlss") ? "boost" : "off");
+    if (Row* r = FindRow(R_DOF)) r->sel = OptIndex(*r, "0");
+    if (Row* r = FindRow(R_HEAT)) r->sel = OptIndex(*r, "0");
+    if (Row* r = FindRow(R_VIG)) r->sel = OptIndex(*r, "0");
     kzsf::Safe sf = kzsf::Profile(S.hw);
-    if (Row* r = FindRow(R_SIMPLE_MODE)) r->sel = OptIndex(*r, "otomatik");
+    if (Row* r = FindRow(R_SIMPLE_MODE)) r->sel = OptIndex(*r, S.sysMode == 1 ? "akicilik" : "kalite");
     if (Row* r = FindRow(R_STREAM)) r->sel = OptIndex(*r, sf.stream);
-    if (Row* r = FindRow(R_CONSOLE)) r->sel = OptIndex(*r, sf.console);
-    if (sf.texDown) if (Row* r = FindRow(R_TEXDETAIL)) r->sel = OptIndex(*r, "1 level down");
+    if (Row* r = FindRow(R_CONSOLE)) r->sel = OptIndex(*r, sim.console);
     if (!sf.allowNeural) if (Row* r = FindRow(R_NR)) r->sel = OptIndex(*r, "off");
-    S.tab = T_GRAFIK;
-    if (sf.lowVram || sf.amd) ShowToast(T(L"\x00D6nerilen ayarlar + g\x00FCvenli profil (8 GB VRAM / AMD) se\x00E7ildi: KAYDET ile kaydet"));
-    else ShowToast(T(L"\x00D6nerilen ayarlar se\x00E7ildi: KAYDET ile kaydet"));
+    if (switchToGrafik) {
+        S.tab = T_GRAFIK;
+        S.tabScroll = 0;
+        S.tabScrollMax = 0;
+    }
+    std::wstring err;
+    int n = Save(err);
+    if (n < 0) {
+        ShowToast(T(L"Kaydedilemedi: ") + err);
+    } else {
+        int fgm = kzsc::FgMult(sim.fg);
+        wchar_t tb[180] = {};
+        if (fgm > 1)
+            swprintf(tb, 180, T(L"Ayarlar uyguland\u0131 ve kaydedildi \u2714 (tavan %d FPS, %dX FG \u2192 ~%d FPS)"), sim.targetFps, fgm, sim.estOutFps);
+        else
+            swprintf(tb, 180, T(L"Ayarlar uyguland\u0131 ve kaydedildi \u2714 (tavan %d FPS \u2192 ~%d FPS)"), sim.targetFps, sim.estOutFps);
+        ShowToast(tb);
+    }
 }
 
 // ------------------------------------------------------------------ SISTEM > PC TANILAMA
@@ -1775,23 +2268,23 @@ static void DiagButtons(int item, std::vector<std::pair<int, std::wstring>>& out
     case kzd::D_PAGEFILE:
         if (st == kzd::ST_WARN || st == kzd::ST_BAD) {
             out.push_back({kzd::OP_PAGEFILE_32G, T(L"24-32 GB SSD AYARLA")});
-            out.push_back({kzd::OP_PAGEFILE_AUTO, T(L"WINDOWS Y\x00D6NETS\x0130N")});
-            out.push_back({DC_OPEN_PF, T(L"AYARI A\x00C7")});
+            out.push_back({kzd::OP_PAGEFILE_AUTO, T(L"WINDOWS Y\u00D6NETS\u0130N")});
+            out.push_back({DC_OPEN_PF, T(L"AYARI A\u00C7")});
         }
         break;
     case kzd::D_DEFENDER:
         if (st != kzd::ST_OK) {
-            out.push_back({kzd::OP_DEFENDER_EXCL, T(L"DI\x015ELAMA EKLE (Y\x00D6NET\x0130" L"C\x0130)")});
+            out.push_back({kzd::OP_DEFENDER_EXCL, T(L"DI\u015ELAMA EKLE (Y\u00D6NET\u0130" L"C\u0130)")});
         }
         break;
     case kzd::D_HAGS:
         if (st == kzd::ST_WARN) {
-            out.push_back({kzd::OP_HAGS_ON, T(L"A\x00C7 (Y\x00D6NET\x0130" L"C\x0130)")});
+            out.push_back({kzd::OP_HAGS_ON, T(L"A\u00C7 (Y\u00D6NET\u0130" L"C\u0130)")});
             out.push_back({DC_OPEN_HAGS, T(L"WINDOWS AYARI")});
         }
         break;
     case kzd::D_GPU:
-        if (st == kzd::ST_WARN) out.push_back({kzd::OP_GPU_PREF, T(L"Y\x00DCKSEK PERFORMANS ATA")});
+        if (st == kzd::ST_WARN) out.push_back({kzd::OP_GPU_PREF, T(L"Y\u00DCKSEK PERFORMANS ATA")});
         break;
     case kzd::D_NVPROF:
         if (st == kzd::ST_WARN || st == kzd::ST_BAD) out.push_back({kzd::OP_NVPROF, T(L"TEK TIKLA AYARLA")});
@@ -1800,8 +2293,8 @@ static void DiagButtons(int item, std::vector<std::pair<int, std::wstring>>& out
         if (st != kzd::ST_WAIT) {
             out.push_back({kzd::OP_CACHE_REPAIR, T(L"ONAR")});
             bool armed = GetTickCount64() < S.clearArmUntil;
-            out.push_back({armed ? kzd::OP_CACHE_CLEAR : DC_CLEAR_ARM, armed ? T(L"EM\x0130N M\x0130S\x0130N? TEKRAR TIKLA") : T(L"TEM\x0130ZLE")});
-            out.push_back({DC_OPEN_CACHE, T(L"KLAS\x00D6R")});
+            out.push_back({armed ? kzd::OP_CACHE_CLEAR : DC_CLEAR_ARM, armed ? T(L"EM\u0130N M\u0130S\u0130N? TEKRAR TIKLA") : T(L"TEM\u0130ZLE")});
+            out.push_back({DC_OPEN_CACHE, T(L"KLAS\u00D6R")});
         }
         break;
     default: break;
@@ -1816,61 +2309,71 @@ static void DiagText(int item, std::wstring& title, std::wstring& detail) {
     case kzd::D_PAGEFILE: {
         title = T(L"Sanal Bellek (Pagefile & Commit)");
         unsigned long long pf = r.commitMB > r.ramMB ? r.commitMB - r.ramMB : 0;
-        swprintf(b, 256, T(L"RAM %llu GB  \x2022  Sanal %llu GB  \x2022  Toplam %llu GB"), (r.ramMB + 512) / 1024, (pf + 512) / 1024, (r.commitMB + 512) / 1024);
+        swprintf(b, 256, T(L"RAM %llu GB  \u2022  Sanal %llu GB  \u2022  Toplam %llu GB"), (r.ramMB + 512) / 1024, (pf + 512) / 1024, (r.commitMB + 512) / 1024);
         detail = b;
         if (st == kzd::ST_WAIT) detail = T(L"Kontrol ediliyor...");
-        else if (r.commitMB >= 36864) detail += T(L"  \x2022  36+ GB Yeterli \x2714");
-        else detail += T(L"  \x2022  <36 GB: 21+ GB oyun y\x00FCk\x00FCnde donmay\x0131 \x00F6nlemek i\x00E7in 24-32 GB \x00F6nerilir");
+        else if (r.ramMB >= 47000ull) detail += T(L"  \u2022  Y\u00FCksek RAM: Statik sanal bellek gerekmez \u2714");
+        else if (r.commitMB >= 36864ull) detail += T(L"  \u2022  36+ GB Yeterli \u2714");
+        else {
+            unsigned long long iMB = 0, mMB = 0; bool sk = false;
+            kzd::RecommendedPagefile(r.ramMB, kzd::DiskFreeMB(L"C:\\"), iMB, mMB, sk);
+            if (sk) detail += T(L"  \u2022  Diskte yer az: Windows otomatik y\u00F6netimi korundu");
+            else {
+                wchar_t rec[128] = {};
+                swprintf(rec, 128, T(L"  \u2022  Ak\u0131ll\u0131 \u00F6neri: %llu-%llu GB SSD sanal bellek"), iMB / 1024, mMB / 1024);
+                detail += rec;
+            }
+        }
         break;
     }
     case kzd::D_HAGS:
-        title = T(L"Donan\x0131m H\x0131zland\x0131rmal\x0131 GPU Zamanlamas\x0131 (HAGS)");
+        title = T(L"Donan\u0131m H\u0131zland\u0131rmal\u0131 GPU Zamanlamas\u0131 (HAGS)");
         if (st == kzd::ST_WAIT) detail = T(L"Kontrol ediliyor...");
-        else if (r.hags == 1) detail = T(L"A\x00E7\x0131k \x2714 (kare olu\x015Fturma i\x00E7in gerekli)");
-        else if (st == kzd::ST_NA) detail = T(L"NVIDIA kart yok: FSR kare olu\x015Fturma i\x00E7in gerekmez");
-        else if (r.hags == 0) detail = T(L"Kapal\x0131: NVIDIA kare olu\x015Fturma i\x00E7in a\x00E7\x0131lmal\x0131 (yeniden ba\x015Flatma gerekir)");
-        else detail = T(L"Durum okunamad\x0131: Windows ayar\x0131ndan a\x00E7\x0131k oldu\x011Funu kontrol et");
+        else if (r.hags == 1) detail = T(L"A\u00E7\u0131k \u2714 (kare olu\u015Fturma i\u00E7in gerekli)");
+        else if (st == kzd::ST_NA) detail = T(L"NVIDIA kart yok: FSR kare olu\u015Fturma i\u00E7in gerekmez");
+        else if (r.hags == 0) detail = T(L"Kapal\u0131: NVIDIA kare olu\u015Fturma i\u00E7in a\u00E7\u0131lmal\u0131 (yeniden ba\u015Flatma gerekir)");
+        else detail = T(L"Durum okunamad\u0131: Windows ayar\u0131ndan a\u00E7\u0131k oldu\u011Funu kontrol et");
         break;
     case kzd::D_GPU:
-        title = T(L"Y\x00FCksek Performansl\x0131 Ekran Kart\x0131");
+        title = T(L"Y\u00FCksek Performansl\u0131 Ekran Kart\u0131");
         if (st == kzd::ST_WAIT) detail = T(L"Kontrol ediliyor...");
-        else if (r.gpuCount <= 1) detail = T(L"Tek ekran kart\x0131: ayar gerekmez \x2714");
-        else if (r.gpuPref) detail = T(L"Oyun y\x00FCksek performansl\x0131 karta atanm\x0131\x015F \x2714");
-        else detail = T(L"\x0130ki ekran kart\x0131 bulundu: oyun t\x00FCmle\x015Fik karta d\x00FC\x015F" L"ebilir");
+        else if (r.gpuCount <= 1) detail = T(L"Tek ekran kart\u0131: ayar gerekmez \u2714");
+        else if (r.gpuPref) detail = T(L"Oyun y\u00FCksek performansl\u0131 karta atanm\u0131\u015F \u2714");
+        else detail = T(L"\u0130ki ekran kart\u0131 bulundu: oyun t\u00FCmle\u015Fik karta d\u00FC\u015F" L"ebilir");
         break;
     case kzd::D_NVPROF:
         title = T(L"NVIDIA Shader Heap Profili");
-        if (st == kzd::ST_NA) detail = T(L"NVIDIA kart yok ya da \x00E7" L"ekirdek kurulu de\x011Fil: gerekmez");
-        else if (st == kzd::ST_WAIT) detail = r.gameRunning ? T(L"Oyun a\x00E7\x0131kken kontrol edilmez") : T(L"Kontrol ediliyor...");
-        else if (st == kzd::ST_OK) detail = T(L"Ayarl\x0131 \x2714 (shader tak\x0131lmalar\x0131n\x0131 ve VRAM ta\x015F\x0131mas\x0131n\x0131 azalt\x0131r)");
-        else if (st == kzd::ST_WARN) detail = T(L"Ayarl\x0131 de\x011Fil: bir kez y\x00F6netici izniyle ayarlanmal\x0131");
-        else { swprintf(b, 256, T(L"Ayarlanamad\x0131 (kod %d)"), r.nvCode); detail = b; }
+        if (st == kzd::ST_NA) detail = T(L"NVIDIA kart yok ya da \u00E7" L"ekirdek kurulu de\u011Fil: gerekmez");
+        else if (st == kzd::ST_WAIT) detail = r.gameRunning ? T(L"Oyun a\u00E7\u0131kken kontrol edilmez") : T(L"Kontrol ediliyor...");
+        else if (st == kzd::ST_OK) detail = T(L"Ayarl\u0131 \u2714 (shader tak\u0131lmalar\u0131n\u0131 ve VRAM ta\u015F\u0131mas\u0131n\u0131 azalt\u0131r)");
+        else if (st == kzd::ST_WARN) detail = T(L"Ayarl\u0131 de\u011Fil: bir kez y\u00F6netici izniyle ayarlanmal\u0131");
+        else { swprintf(b, 256, T(L"Ayarlanamad\u0131 (kod %d)"), r.nvCode); detail = b; }
         break;
     case kzd::D_CACHE: {
-        title = T(L"Shader \x00D6nbelle\x011Fi");
-        if (st == kzd::ST_WAIT) { detail = T(L"Hesaplan\x0131yor..."); break; }
-        swprintf(b, 256, T(L"Kozmos: %ls (%llu dosya)  \x2022  NVIDIA DXCache: %ls"), kzd::FmtSize(r.cacheBytes).c_str(), r.cacheFiles,
+        title = T(L"Shader \u00D6nbelle\u011Fi");
+        if (st == kzd::ST_WAIT) { detail = T(L"Hesaplan\u0131yor..."); break; }
+        swprintf(b, 256, T(L"Kozmos: %ls (%llu dosya)  \u2022  NVIDIA DXCache: %ls"), kzd::FmtSize(r.cacheBytes).c_str(), r.cacheFiles,
                  kzd::FmtSize(r.nvCacheBytes).c_str());
         detail = b;
         if (r.brokenFiles) {
-            swprintf(b, 256, T(L"  \x2022  %llu bozuk/yar\x0131m dosya: ONAR"), r.brokenFiles);
+            swprintf(b, 256, T(L"  \u2022  %llu bozuk/yar\u0131m dosya: ONAR"), r.brokenFiles);
             detail += b;
         } else {
-            detail += T(L"  \x2022  G\x00FCncellemelerde korunur");
+            detail += T(L"  \u2022  G\u00FCncellemelerde korunur");
         }
         break;
     }
     case kzd::D_DISK:
-        title = T(L"Disk Alan\x0131");
+        title = T(L"Disk Alan\u0131");
         if (st == kzd::ST_WAIT) { detail = T(L"Kontrol ediliyor..."); break; }
-        swprintf(b, 256, T(L"Bo\x015F: %ls  \x2022  En az 20 GB \x00F6nerilir (shader \x00F6nbelle\x011Fi b\x00FCy\x00FCr)"), kzd::FmtSize(r.freeBytes).c_str());
+        swprintf(b, 256, T(L"Bo\u015F: %ls  \u2022  En az 20 GB \u00F6nerilir (shader \u00F6nbelle\u011Fi b\u00FCy\u00FCr)"), kzd::FmtSize(r.freeBytes).c_str());
         detail = b;
         break;
     case kzd::D_DEFENDER:
-        title = T(L"Windows Defender D\x0131\x015Flamas\x0131");
+        title = T(L"Windows Defender D\u0131\u015Flamas\u0131");
         if (st == kzd::ST_WAIT) detail = T(L"Kontrol ediliyor...");
-        else if (r.defenderExcl == 1) detail = T(L"Oyun ve Kozmos klas\x00F6rleri d\x0131\x015Flama listesinde \x2714");
-        else detail = T(L"Oyun/Kozmos klas\x00F6rlerini d\x0131\x015Flamalara ekleyerek y\x00FCkleme tak\x0131lmalar\x0131n\x0131 azalt");
+        else if (r.defenderExcl == 1) detail = T(L"Oyun ve Kozmos klas\u00F6rleri d\u0131\u015Flama listesinde \u2714");
+        else detail = T(L"Oyun/Kozmos klas\u00F6rlerini d\u0131\u015Flamalara ekleyerek y\u00FCkleme tak\u0131lmalar\u0131n\u0131 azalt");
         break;
     default: break;
     }
@@ -1882,10 +2385,10 @@ static void DrawDiag(Graphics& g, REAL cx, REAL cy, REAL right, REAL bottom, REA
     Font hintF(&sf, std::max(9.4f, 9.8f * s), FontStyleRegular, UnitPoint);
     Font tF(&ff, 10.8f * s, FontStyleBold, UnitPoint), dF(&sf, std::max(9.4f, 9.8f * s), FontStyleRegular, UnitPoint);
     REAL w = right - cx;
-    std::wstring head = S.diagBusy ? T(L"Kontrol ediliyor... (y\x00F6netici gereken i\x015Flemde Windows onay ister)")
-                                   : T(L"\x00C7\x00F6kme ve tak\x0131lmalar\x0131n bilinen PC nedenleri. Oyun kapal\x0131yken kontrol et.");
+    std::wstring head = S.diagBusy ? T(L"Kontrol ediliyor... (y\u00F6netici gereken i\u015Flemde Windows onay ister)")
+                                   : T(L"\u00C7\u00F6kme ve tak\u0131lmalar\u0131n bilinen PC nedenleri. Oyun kapal\u0131yken kontrol et.");
     ui::Text(g, ui::Ellipsize(g, head, hintF, w - 230.0f * s), hintF, cx, cy + 6.0f * s, faint);
-    std::wstring rl = T(L"YEN\x0130" L"DEN KONTROL ET");
+    std::wstring rl = T(L"YEN\u0130" L"DEN KONTROL ET");
     REAL rw = 210.0f * s;
     if (!S.diagBusy) ui::GhostBtn(g, HIT_KZ_DIAG_RECHECK, right - rw, cy - 4.0f * s, rw, 36.0f * s, rl, s);
     REAL y = cy + 40.0f * s;
@@ -1900,22 +2403,22 @@ static void DrawDiag(Graphics& g, REAL cx, REAL cy, REAL right, REAL bottom, REA
         ui::FillRound(g, cx, ry, w, rowH, 9.0f * s, bg);
         ui::StrokeRound(g, cx, ry, w, rowH, 9.0f * s, bd);
         int st = S.diag.st[i];
-        Color dc = st == kzd::ST_OK ? Color(255, 120, 236, 158) : st == kzd::ST_WARN ? Color(255, 255, 200, 90)
-                 : st == kzd::ST_BAD ? Color(255, 255, 92, 116) : st == kzd::ST_NA ? Color(150, 200, 200, 210)
-                 : Color(static_cast<BYTE>(120 + 120 * (0.5 + 0.5 * sin(tick / 220.0))), 0, 245, 212);
+        Color dc = st == kzd::ST_OK ? ui::kGreen : st == kzd::ST_WARN ? ui::kGold
+                 : st == kzd::ST_BAD ? ui::kRed : st == kzd::ST_NA ? Color(140, 152, 160, 174)
+                 : Color(static_cast<BYTE>(120 + 120 * (0.5 + 0.5 * sin(tick / 220.0))), 223, 170, 98);
         SolidBrush db(dc);
-        REAL dr = 6.0f * s;
+        REAL dr = 5.0f * s;
         g.FillEllipse(&db, cx + 18.0f * s, ry + rowH / 2 - dr, dr * 2, dr * 2);
         std::wstring title, detail;
         DiagText(i, title, detail);
         std::vector<std::pair<int, std::wstring>> btns;
         if (!S.diagBusy) DiagButtons(i, btns);
         // sagdan sola dugmeler
-        REAL bx = cx + w - 14.0f * s, bh = 34.0f * s;
-        FontFamily hf(ui::HeavyFamily());
-        Font bf(&hf, 10.6f * s, FontStyleRegular, UnitPoint);
+        REAL bx = cx + w - 14.0f * s, bh = 32.0f * s;
+        FontFamily bfDiag(ui::BodyFamily());
+        Font bf(&bfDiag, 9.4f * s, FontStyleBold, UnitPoint);
         for (int k = (int)btns.size() - 1; k >= 0; --k) {
-            REAL bw = ui::TrackW(g, btns[k].second, bf, 1.5f * s) + 34.0f * s;
+            REAL bw = ui::TextW(g, btns[k].second, bf) + 28.0f * s;
             bx -= bw;
             bool danger = (btns[k].first == kzd::OP_CACHE_CLEAR);
             ui::GhostBtn(g, HIT_KZ_DIAG_BTN + i * 4 + k, bx, ry + (rowH - bh) / 2, bw, bh, btns[k].second, s, danger);
@@ -1940,7 +2443,7 @@ static void DiagClick(HWND hwnd, int item, int k) {
         ShellExecuteW(hwnd, L"open", d.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     } else if (c == DC_CLEAR_ARM) {
         S.clearArmUntil = GetTickCount64() + 5000;
-        ShowToast(T(L"T\x00FCm shader \x00F6nbelle\x011Fi silinecek (kay\x0131tlar korunur). Onaylamak i\x00E7in tekrar t\x0131kla."));
+        ShowToast(T(L"T\u00FCm shader \u00F6nbelle\u011Fi silinecek (kay\u0131tlar korunur). Onaylamak i\u00E7in tekrar t\u0131kla."));
     } else {
         S.clearArmUntil = 0;
         StartDiag(hwnd, c);
@@ -1951,24 +2454,24 @@ static void OnDiagDone(const kzd::Result& r) {
     S.diag = r;
     S.diagBusy = false;
     if (r.op == kzd::OP_CHECK) return;
-    if (r.opResult == 3) { ShowToast(T(L"Oyun a\x00E7\x0131kken yap\x0131lamaz")); return; }
-    if (r.opResult == 2) { ShowToast(T(L"Y\x00F6netici onay\x0131 verilmedi")); return; }
-    if (r.opResult == 1) { ShowToast(T(L"\x0130\x015Flem ba\x015F" L"ar\x0131s\x0131z oldu")); return; }
+    if (r.opResult == 3) { ShowToast(T(L"Oyun a\u00E7\u0131kken yap\u0131lamaz")); return; }
+    if (r.opResult == 2) { ShowToast(T(L"Y\u00F6netici onay\u0131 verilmedi")); return; }
+    if (r.opResult == 1) { ShowToast(T(L"\u0130\u015Flem ba\u015F" L"ar\u0131s\u0131z oldu")); return; }
     wchar_t b[200] = {};
     switch (r.op) {
-    case kzd::OP_PAGEFILE_AUTO: ShowToast(T(L"Sanal bellek Windows y\x00F6netimine al\x0131nd\x0131 \x2714 (yeniden ba\x015Flat\x0131nca ge\x00E7" L"erli)")); break;
-    case kzd::OP_PAGEFILE_32G: ShowToast(T(L"24-32 GB SSD Sanal Bellek ayarland\x0131 \x2714 (tam etkinle\x015Fme i\x00E7in PC'yi yeniden ba\x015Flatabilirsin)")); break;
-    case kzd::OP_DEFENDER_EXCL: ShowToast(T(L"Oyun ve Kozmos klas\x00F6rleri Defender d\x0131\x015Flamalar\x0131na eklendi \x2714")); break;
-    case kzd::OP_PRELAUNCH_FIX: ShowToast(T(L"24-32 GB SSD Sanal Bellek + Defender d\x0131\x015Flamas\x0131 uyguland\x0131 \x2714")); break;
-    case kzd::OP_HAGS_ON: ShowToast(T(L"HAGS a\x00E7\x0131ld\x0131 \x2714 (yeniden ba\x015Flat\x0131nca ge\x00E7" L"erli)")); break;
-    case kzd::OP_GPU_PREF: ShowToast(T(L"Oyun y\x00FCksek performansl\x0131 karta atand\x0131 \x2714")); break;
-    case kzd::OP_NVPROF: ShowToast(T(L"NVIDIA shader heap profili ayarland\x0131 \x2714")); break;
+    case kzd::OP_PAGEFILE_AUTO: ShowToast(T(L"Sanal bellek Windows y\u00F6netimine al\u0131nd\u0131 \u2714 (yeniden ba\u015Flat\u0131nca ge\u00E7" L"erli)")); break;
+    case kzd::OP_PAGEFILE_32G: ShowToast(T(L"Ak\u0131ll\u0131 SSD Sanal Bellek RAM'ine g\u00F6re ayarland\u0131 \u2714 (yeniden ba\u015Flatma sonras\u0131 tam etkin)")); break;
+    case kzd::OP_DEFENDER_EXCL: ShowToast(T(L"Oyun ve Kozmos klas\u00F6rleri Defender d\u0131\u015Flamalar\u0131na eklendi \u2714")); break;
+    case kzd::OP_PRELAUNCH_FIX: ShowToast(T(L"Ak\u0131ll\u0131 Bellek Optimizasyonu + Defender d\u0131\u015Flamas\u0131 uyguland\u0131 \u2714")); break;
+    case kzd::OP_HAGS_ON: ShowToast(T(L"HAGS a\u00E7\u0131ld\u0131 \u2714 (yeniden ba\u015Flat\u0131nca ge\u00E7" L"erli)")); break;
+    case kzd::OP_GPU_PREF: ShowToast(T(L"Oyun y\u00FCksek performansl\u0131 karta atand\u0131 \u2714")); break;
+    case kzd::OP_NVPROF: ShowToast(T(L"NVIDIA shader heap profili ayarland\u0131 \u2714")); break;
     case kzd::OP_CACHE_REPAIR:
-        swprintf(b, 200, T(L"\x00D6nbellek onar\x0131ld\x0131: %llu bozuk dosya kald\x0131r\x0131ld\x0131"), r.opCount);
+        swprintf(b, 200, T(L"\u00D6nbellek onar\u0131ld\u0131: %llu bozuk dosya kald\u0131r\u0131ld\u0131"), r.opCount);
         ShowToast(b);
         break;
     case kzd::OP_CACHE_CLEAR:
-        swprintf(b, 200, T(L"Shader \x00F6nbelle\x011Fi temizlendi (%llu dosya). \x0130lk a\x00E7\x0131l\x0131\x015F uzun s\x00FCrebilir."), r.opCount);
+        swprintf(b, 200, T(L"Shader \u00F6nbelle\u011Fi temizlendi (%llu dosya). \u0130lk a\u00E7\u0131l\u0131\u015F uzun s\u00FCrebilir."), r.opCount);
         ShowToast(b);
         break;
     default: break;
@@ -1977,67 +2480,71 @@ static void OnDiagDone(const kzd::Result& r) {
 static void DrawSystemTab(Graphics& g, REAL cx, REAL cy, REAL right, REAL bottom, REAL s) {
     using namespace kz;
     {
-        // ust sag: PUAN & ONERI | PC TANILAMA
-        FontFamily hf(ui::HeavyFamily());
-        Font pf(&hf, 9.5f * s, FontStyleRegular, UnitPoint);
-        const wchar_t* lbl[2] = {L"PUAN & \x00D6NER\x0130", L"PC TANILAMA"};
-        REAL pw = 170.0f * s, ph = 34.0f * s, py = cy - 46.0f * s, gap = 8.0f * s;
+        // ust sag: Puan & Oneri | PC Tanilama
+        FontFamily bfSys(ui::BodyFamily());
+        Font pf(&bfSys, 9.0f * s, FontStyleBold, UnitPoint);
+        const wchar_t* lbl[2] = {L"Puan & \u00D6neri", L"PC Tan\u0131lama"};
+        REAL pw = 148.0f * s, ph = 32.0f * s, py = cy - 42.0f * s, gap = 8.0f * s;
+        StringFormat sfC; sfC.SetAlignment(StringAlignmentCenter); sfC.SetLineAlignment(StringAlignmentCenter);
         for (int i = 0; i < 2; ++i) {
             REAL x = right - (2 - i) * pw - (1 - i) * gap;
             bool on = (S.sysView == i), hv = g_hoverId == HIT_KZ_SYS_VIEW + i;
             if (on) {
-                std::unique_ptr<LinearGradientBrush> b(ui::Vice(x, x + pw));
-                ui::FillRound(g, x, py, pw, ph, 6.0f * s, *b);
-            } else {
-                SolidBrush b(hv ? Color(48, 255, 255, 255) : Color(20, 255, 255, 255));
+                const ui::AccentTheme& th = ui::Theme();
+                SolidBrush b(th.top);
+                Pen bp(th.rim, 1.0f);
                 ui::FillRound(g, x, py, pw, ph, 6.0f * s, b);
-                Pen pn(Color(hv ? 140 : 58, 255, 255, 255), 1.0f * s);
+                ui::StrokeRound(g, x, py, pw, ph, 6.0f * s, bp);
+                SolidBrush dt(Color(255, 255, 255, 255));
+                g.DrawString(T(lbl[i]), -1, &pf, RectF(x, py, pw, ph), &sfC, &dt);
+            } else {
+                SolidBrush b(hv ? ui::kSurfaceHi : ui::kSurface);
+                Pen pn(ui::kBorder, 1.0f);
+                ui::FillRound(g, x, py, pw, ph, 6.0f * s, b);
                 ui::StrokeRound(g, x, py, pw, ph, 6.0f * s, pn);
+                SolidBrush wb(ui::kSub);
+                g.DrawString(T(lbl[i]), -1, &pf, RectF(x, py, pw, ph), &sfC, &wb);
             }
-            std::wstring t = ui::Upper(T(lbl[i]));
-            SolidBrush wb(Color(255, 255, 255, 255));
-            REAL tw = ui::TrackW(g, t, pf, 1.1f * s);
-            ui::Track(g, t, pf, x + (pw - tw) / 2, py + (ph - pf.GetHeight(&g)) / 2, wb, 1.1f * s);
             g_hitZones.push_back({HIT_KZ_SYS_VIEW + i, RectF(x, py, pw, ph)});
         }
     }
     if (S.sysView == 1) { DrawDiag(g, cx, cy, right, bottom, s); return; }
     const kzsc::Rec& rc = S.rec;
-    FontFamily ff(kzl::UiFont()), hf(ui::HeavyFamily()), sf(ui::SemiFamily());
-    SolidBrush white(Color(255, 255, 255, 255)), muted(Color(212, 236, 234, 250)), faint(Color(182, 214, 210, 238)), cyanBr(Color(255, 110, 235, 225));
+    FontFamily ff(ui::BodyFamily()), hf(ui::DisplayFamily()), sf(ui::BodyFamily());
+    SolidBrush white(ui::kText), muted(ui::kSub), faint(ui::kDim), cyanBr(ui::kGold);
     // sol: puan
-    REAL lw = std::min(560.0f * s, (right - cx) * 0.44f);
-    Font big(&hf, 54.0f * s, FontStyleRegular, UnitPoint), of100(&sf, 17.0f * s, FontStyleRegular, UnitPoint);
+    REAL lw = std::min(520.0f * s, (right - cx) * 0.44f);
+    Font big(&hf, 46.0f * s, FontStyleBold, UnitPoint), of100(&sf, 15.0f * s, FontStyleRegular, UnitPoint);
     std::wstring sc = std::to_wstring(rc.total);
-    ui::Eyebrow(g, T(L"S\x0130STEM PUANI"), cx, cy, s);
-    ui::Text(g, sc, big, cx - 3.0f * s, cy + 24.0f * s, white);
+    ui::Eyebrow(g, T(L"S\u0130STEM PUANI"), cx, cy, s, false);
+    ui::Text(g, sc, big, cx - 2.0f * s, cy + 20.0f * s, white);
     REAL bw = ui::TextW(g, sc, big);
-    ui::Text(g, L"/100", of100, cx + bw + 8.0f * s, cy + 70.0f * s, muted);
+    ui::Text(g, L"/100", of100, cx + bw + 6.0f * s, cy + 56.0f * s, muted);
     // dort kademeli cubuk
-    REAL barY = cy + 128.0f * s, segGap = 8.0f * s, segW = (lw - 3 * segGap) / 4, segH = 10.0f * s;
-    Font fSmall(&sf, std::max(9.4f, 9.8f * s), FontStyleRegular, UnitPoint);
+    REAL barY = cy + 114.0f * s, segGap = 8.0f * s, segW = (lw - 3 * segGap) / 4, segH = 6.0f * s;
+    Font fSmall(&sf, std::max(9.6f, 10.0f * s), FontStyleRegular, UnitPoint);
     for (int i = 0; i < 4; ++i) {
         REAL x = cx + i * (segW + segGap);
         if (i <= rc.tier) {
-            std::unique_ptr<LinearGradientBrush> b(ui::Vice(cx, cx + lw));
-            ui::FillRound(g, x, barY, segW, segH, 5.0f * s, *b);
+            SolidBrush b(ui::kGold);
+            ui::FillRound(g, x, barY, segW, segH, 3.0f * s, b);
         } else {
-            SolidBrush b(Color(34, 255, 255, 255));
-            ui::FillRound(g, x, barY, segW, segH, 5.0f * s, b);
+            SolidBrush b(Color(255, 32, 36, 46));
+            ui::FillRound(g, x, barY, segW, segH, 3.0f * s, b);
         }
         std::wstring ln = T(kLevelNames[i]);
-        ui::Text(g, ln, fSmall, x + (segW - ui::TextW(g, ln, fSmall)) / 2, barY + 18.0f * s, i == rc.tier ? white : faint);
+        ui::Text(g, ln, fSmall, x + (segW - ui::TextW(g, ln, fSmall)) / 2, barY + 12.0f * s, i == rc.tier ? white : faint);
     }
     // parca parca
     REAL ry = barY + 50.0f * s;
-    Font lab(&ff, 10.5f * s, FontStyleBold, UnitPoint), val(&sf, std::max(9.4f, 9.8f * s), FontStyleRegular, UnitPoint);
+    Font lab(&ff, 11.8f * s, FontStyleBold, UnitPoint), val(&sf, std::max(10.2f, 10.8f * s), FontStyleRegular, UnitPoint);
     struct Part { const wchar_t* name; std::wstring info; int pts, max; };
     wchar_t thr[96] = {};
-    swprintf(thr, 96, T(L"%d i\x015F par\x00E7" L"ac\x0131\x011F\x0131"), S.hw.threads);
-    std::wstring cpuInfo = (S.hw.cpuName.empty() ? std::wstring() : S.hw.cpuName + L"  \x2022  ") + thr;
-    std::wstring gpuInfo = S.hw.gpuName + L"  \x2022  " + std::to_wstring((S.hw.vramMB + 512) / 1024) + L" GB";
+    swprintf(thr, 96, T(L"%d i\u015F par\u00E7" L"ac\u0131\u011F\u0131"), S.hw.threads);
+    std::wstring cpuInfo = (S.hw.cpuName.empty() ? std::wstring() : S.hw.cpuName + L"  \u2022  ") + thr;
+    std::wstring gpuInfo = S.hw.gpuName + L"  \u2022  " + std::to_wstring((S.hw.vramMB + 512) / 1024) + L" GB";
     std::wstring ramInfo = std::to_wstring((S.hw.ramMB + 512) / 1024) + L" GB";
-    const Part parts[3] = {{L"\x0130\x015Flemci", cpuInfo, rc.cpu, 45}, {L"Ekran Kart\x0131", gpuInfo, rc.gpu, 40}, {L"Bellek (RAM)", ramInfo, rc.ram, 15}};
+    const Part parts[3] = {{L"\u0130\u015Flemci", cpuInfo, rc.cpu, 45}, {L"Ekran Kart\u0131", gpuInfo, rc.gpu, 40}, {L"Bellek (RAM)", ramInfo, rc.ram, 15}};
     for (const Part& p : parts) {
         std::wstring nm = T(p.name);
         ui::Text(g, nm, lab, cx, ry, white);
@@ -2054,32 +2561,40 @@ static void DrawSystemTab(Graphics& g, REAL cx, REAL cy, REAL right, REAL bottom
     // sag: onerilen ayarlar + seviye secimi
     REAL rx = cx + lw + 46.0f * s, rw = right - rx;
     if (rw < 300.0f * s) return;
-    ui::Eyebrow(g, T(L"\x00D6NER\x0130LEN AYARLAR"), rx, cy, s);
+    ui::Eyebrow(g, T(L"\u00D6NER\u0130LEN AYARLAR"), rx, cy, s);
     int lv = std::max(0, std::min(3, S.sysLevel));
     int md = std::max(0, std::min(1, S.sysMode));
+    kzsc::SimResult sim = kzsc::Simulate(S.hw, md, lv, SelVal(R_RES));
     REAL boxY = cy + 30.0f * s;
-    REAL rowH = 36.0f * s;
+    REAL rowH = 39.0f * s;
     SolidBrush boxBg(Color(18, 255, 255, 255));
     Pen boxBd(Color(34, 255, 255, 255), 1.0f * s);
     ui::FillRound(g, rx, boxY, rw, rowH * 5 + 16.0f * s, 6.0f * s, boxBg);
     ui::StrokeRound(g, rx, boxY, rw, rowH * 5 + 16.0f * s, 6.0f * s, boxBd);
-    int fgm = kzsc::FgMult(rc.fg);
-    std::wstring fgv = fgm <= 1 ? std::wstring(T(L"Kapal\x0131")) : (std::to_wstring(fgm) + L"X");
-    if (fgm > 1) {
+    int fgm = kzsc::FgMult(sim.fg);
+    std::wstring fgv;
+    if (fgm <= 1) {
         wchar_t ob[64] = {};
-        swprintf(ob, 64, T(L"\x00E7\x0131k\x0131\x015F ~%d FPS"), rc.fps * fgm);
-        fgv += L"  (" + std::wstring(ob) + L")";
+        swprintf(ob, 64, T(L"Kapal\u0131 (saf ~%d FPS)"), sim.estOutFps);
+        fgv = ob;
+    } else {
+        wchar_t ob[64] = {};
+        swprintf(ob, 64, T(L"%dX (\u00E7\u0131k\u0131\u015F ~%d FPS)"), fgm, sim.estOutFps);
+        fgv = ob;
     }
-    std::wstring upv = std::string(rc.upscaler) == "dlss" ? L"DLSS" : (std::string(rc.upscaler) == "xess" ? L"XeSS" : L"FSR");
-    upv += L"  \x2022  " + std::wstring(T(lv >= 2 ? L"Kalite" : lv == 1 ? L"Dengeli" : L"Performans"));
-    std::wstring texv = T(lv == 0 ? L"1 Seviye D\x00FC\x015F\x00FCk" : L"Tam");
+    std::wstring upv = std::string(sim.upscaler) == "dlss" ? L"DLSS" : (std::string(sim.upscaler) == "xess" ? L"XeSS" : L"FSR");
+    std::string umStr = sim.upMode ? sim.upMode : "quality";
+    const wchar_t* umLbl = (umStr == "native") ? L"Yerel (DLAA)" : (umStr == "balanced") ? L"Dengeli" : (umStr == "performance") ? L"Performans" : L"Kalite";
+    upv += L"  \u2022  " + std::wstring(T(umLbl));
+    std::string tdStr = sim.texDetail ? sim.texDetail : "full";
+    std::wstring texv = T(tdStr == "2 levels down" ? L"2 Seviye D\u00FC\u015F\u00FCk" : tdStr == "1 level down" ? L"1 Seviye D\u00FC\u015F\u00FCk" : L"Tam");
     struct KV { const wchar_t* k; std::wstring v; };
     const KV kv[5] = {{L"Kalite Paketi", std::wstring(T(kLevelNames[lv]))},
-                      {L"FPS S\x0131n\x0131r\x0131", std::to_wstring(rc.fps)},
-                      {L"Kare Olu\x015Fturma", fgv},
-                      {L"\x00D6l\x00E7" L"ekleyici", upv},
-                      {L"Doku Detay\x0131", texv}};
-    Font kf(&ff, 11.0f * s, FontStyleRegular, UnitPoint), vf(&ff, 11.0f * s, FontStyleBold, UnitPoint);
+                      {L"Temel FPS S\u0131n\u0131r\u0131", std::to_wstring(sim.targetFps) + L" FPS"},
+                      {L"Kare Olu\u015Fturma", fgv},
+                      {L"\u00D6l\u00E7" L"ekleyici", upv},
+                      {L"Doku Detay\u0131", texv}};
+    Font kf(&ff, 11.8f * s, FontStyleRegular, UnitPoint), vf(&ff, 11.8f * s, FontStyleBold, UnitPoint);
     for (int i = 0; i < 5; ++i) {
         REAL y = boxY + 8.0f * s + i * rowH;
         if (i > 0) { SolidBrush ln(Color(20, 255, 255, 255)); g.FillRectangle(&ln, rx + 18.0f * s, y, rw - 36.0f * s, 1.0f * s); }
@@ -2090,236 +2605,490 @@ static void DrawSystemTab(Graphics& g, REAL cx, REAL cy, REAL right, REAL bottom
         if (star > 0) { SolidBrush sb(Color(255, 255, 209, 102)); ui::StarIcon(g, rx + rw - 20.0f * s - 7.0f * s, y + rowH / 2, 7.0f * s, sb); }
     }
 
-    REAL my = boxY + rowH * 5 + 26.0f * s;
-    Font capF(&hf, 8.8f * s, FontStyleRegular, UnitPoint);
-    SolidBrush capBr(Color(170, 255, 255, 255));
-    ui::Track(g, T(L"AKICILIK MODU"), capF, rx, my, capBr, 3.0f * s);
-    REAL mpy = my + 20.0f * s, mw = (rw - 10.0f * s) / 2, mh = 38.0f * s;
-    Font pf(&hf, 9.5f * s, FontStyleRegular, UnitPoint);
-    const wchar_t* modeLabels[2] = {L"Dengeli", L"Y\x00FCksek Ak\x0131" L"c\x0131l\x0131k"};
+    REAL my = boxY + rowH * 5 + 22.0f * s;
+    ui::Eyebrow(g, T(L"AKICILIK MODU"), rx, my, s, false);
+    REAL mpy = my + 18.0f * s, mw = (rw - 10.0f * s) / 2, mh = 36.0f * s;
+    Font pf(&sf, 10.2f * s, FontStyleBold, UnitPoint);
+    StringFormat sfCSys; sfCSys.SetAlignment(StringAlignmentCenter); sfCSys.SetLineAlignment(StringAlignmentCenter);
+    const wchar_t* fluidLbl = (S.hw.monHz >= 165) ? L"Ak\u0131c\u0131l\u0131k (120\u2013180 Hz)"
+                            : (S.hw.monHz >= 100) ? L"Ak\u0131c\u0131l\u0131k (120 Hz)"
+                                                  : L"Ak\u0131c\u0131l\u0131k";
+    const wchar_t* modeLabels[2] = {L"Kalite", fluidLbl};
     for (int i = 0; i < 2; ++i) {
         REAL x = rx + i * (mw + 10.0f * s);
         bool on = i == md, hv = g_hoverId == HIT_KZ_SYS_MODE + i;
         if (on) {
-            std::unique_ptr<LinearGradientBrush> b(ui::Vice(x, x + mw));
-            ui::FillRound(g, x, mpy, mw, mh, 6.0f * s, *b);
-        } else {
-            SolidBrush b(hv ? Color(48, 255, 255, 255) : Color(20, 255, 255, 255));
+            const ui::AccentTheme& th = ui::Theme();
+            SolidBrush b(th.top);
+            Pen bp(th.rim, 1.0f);
             ui::FillRound(g, x, mpy, mw, mh, 6.0f * s, b);
-            Pen pn(Color(hv ? 140 : 58, 255, 255, 255), 1.0f * s);
+            ui::StrokeRound(g, x, mpy, mw, mh, 6.0f * s, bp);
+            SolidBrush dt(Color(255, 255, 255, 255));
+            g.DrawString(T(modeLabels[i]), -1, &pf, RectF(x, mpy, mw, mh), &sfCSys, &dt);
+        } else {
+            SolidBrush b(hv ? ui::kSurfaceHi : ui::kSurface);
+            Pen pn(ui::kBorder, 1.0f);
+            ui::FillRound(g, x, mpy, mw, mh, 6.0f * s, b);
             ui::StrokeRound(g, x, mpy, mw, mh, 6.0f * s, pn);
+            g.DrawString(T(modeLabels[i]), -1, &pf, RectF(x, mpy, mw, mh), &sfCSys, &muted);
         }
-        std::wstring t = ui::Upper(T(modeLabels[i]));
-        REAL star = (i == 1) ? 16.0f * s : 0.0f;
-        REAL tw = ui::TrackW(g, t, pf, 1.1f * s), tx = x + (mw - tw - star) / 2;
-        ui::Track(g, t, pf, tx, mpy + (mh - pf.GetHeight(&g)) / 2, white, 1.1f * s);
-        if (star > 0) { SolidBrush sb(on ? Color(255, 255, 255, 255) : Color(255, 255, 209, 102)); ui::StarIcon(g, tx + tw + 10.0f * s, mpy + mh / 2, 5.2f * s, sb); }
         g_hitZones.push_back({HIT_KZ_SYS_MODE + i, RectF(x, mpy, mw, mh)});
     }
-    ui::Text(g, T(L"\x00D6nerilen: Y\x00FCksek Ak\x0131" L"c\x0131l\x0131k \x2014 4X k\x0131r\x0131lmalar\x0131n\x0131 azaltan optimizasyon uygulan\x0131r."), fSmall, rx, mpy + mh + 6.0f * s, cyanBr);
+    std::wstring simLine = kzsc::SimulationNote(S.hw, md, lv, SelVal(R_RES));
+    ui::Text(g, ui::Ellipsize(g, simLine, fSmall, rw), fSmall, rx, mpy + mh + 6.0f * s, cyanBr);
 
-    REAL ly = mpy + mh + 32.0f * s;
-    ui::Track(g, T(L"SEV\x0130YE"), capF, rx, ly, capBr, 3.0f * s);
-    REAL py = ly + 20.0f * s, pg = 8.0f * s, pw = (rw - 3 * pg) / 4, ph = 36.0f * s;
+    REAL ly = mpy + mh + 28.0f * s;
+    ui::Eyebrow(g, T(L"SEV\u0130YE"), rx, ly, s, false);
+    REAL py = ly + 18.0f * s, pg = 8.0f * s, pw = (rw - 3 * pg) / 4, ph = 36.0f * s;
     for (int i = 0; i < 4; ++i) {
         REAL x = rx + i * (pw + pg);
         bool on = i == lv, hv = g_hoverId == HIT_KZ_SYS_LEVEL + i;
         if (on) {
-            std::unique_ptr<LinearGradientBrush> b(ui::Vice(x, x + pw));
-            ui::FillRound(g, x, py, pw, ph, 6.0f * s, *b);
-        } else {
-            SolidBrush b(hv ? Color(48, 255, 255, 255) : Color(20, 255, 255, 255));
+            const ui::AccentTheme& th = ui::Theme();
+            SolidBrush b(th.top);
+            Pen bp(th.rim, 1.0f);
             ui::FillRound(g, x, py, pw, ph, 6.0f * s, b);
-            Pen pn(Color(hv ? 140 : 58, 255, 255, 255), 1.0f * s);
+            ui::StrokeRound(g, x, py, pw, ph, 6.0f * s, bp);
+            SolidBrush dt(Color(255, 255, 255, 255));
+            g.DrawString(T(kLevelNames[i]), -1, &pf, RectF(x, py, pw, ph), &sfCSys, &dt);
+        } else {
+            SolidBrush b(hv ? ui::kSurfaceHi : ui::kSurface);
+            Pen pn(ui::kBorder, 1.0f);
+            ui::FillRound(g, x, py, pw, ph, 6.0f * s, b);
             ui::StrokeRound(g, x, py, pw, ph, 6.0f * s, pn);
+            g.DrawString(T(kLevelNames[i]), -1, &pf, RectF(x, py, pw, ph), &sfCSys, &muted);
         }
-        std::wstring t = ui::Upper(T(kLevelNames[i]));
-        REAL star = (i == rc.tier) ? 16.0f * s : 0.0f;
-        REAL tw = ui::TrackW(g, t, pf, 1.1f * s), tx = x + (pw - tw - star) / 2;
-        ui::Track(g, t, pf, tx, py + (ph - pf.GetHeight(&g)) / 2, white, 1.1f * s);
-        if (star > 0) { SolidBrush sb(on ? Color(255, 255, 255, 255) : Color(255, 255, 209, 102)); ui::StarIcon(g, tx + tw + 10.0f * s, py + ph / 2, 5.2f * s, sb); }
         g_hitZones.push_back({HIT_KZ_SYS_LEVEL + i, RectF(x, py, pw, ph)});
     }
-    REAL ay = py + ph + 12.0f * s;
-    std::wstring al = T(L"BU AYARLARI UYGULA");
-    Font abF(&hf, 12.0f * s, FontStyleRegular, UnitPoint);
-    REAL aw = std::max(270.0f * s, ui::TrackW(g, al, abF, 2.0f * s) + 70.0f * s);
-    if (ay + 48.0f * s <= bottom + 8.0f * s) ui::PrimaryBtn(g, HIT_KZ_SYS_APPLY, rx, ay, std::min(aw, rw), 48.0f * s, al, s);
+    REAL ay = py + ph + 14.0f * s;
+    std::wstring al = T(L"Bu Ayarlar\u0131 Uygula");
+    REAL aw = std::max(210.0f * s, ui::TextW(g, al, pf) + 48.0f * s);
+    if (ay + 42.0f * s <= bottom + 8.0f * s) ui::PrimaryBtn(g, HIT_KZ_SYS_APPLY, rx, ay, std::min(aw, rw), 42.0f * s, al, s);
     REAL ny = ry + 4.0f * s;
-    if (ny + 56.0f * s <= bottom + 8.0f * s)
-        g.DrawString(T(L"Dengeli: kararl\x0131 FPS, minimum gecikme. Y\x00FCksek Ak\x0131" L"c\x0131l\x0131k (\x00F6nerilen): 4X k\x0131r\x0131lma azalt\x0131" L"c\x0131 optimizasyonla en ak\x0131" L"c\x0131 deneyim."),
-                     -1, &val, RectF(cx, ny, lw, 68.0f * s), nullptr, &faint);
+    if (ny + 56.0f * s <= bottom + 8.0f * s) {
+        wchar_t simNote[260] = {};
+        swprintf(simNote, 260, L"Tahmini VRAM: ~%.1f GB / %.0f GB  \u2022  Darbo\u011Faz: %ls  \u2022  Ekran: %dx%d @ %d Hz\r\nKalite: y\u00FCksek tavan + 2X (temiz g\u00F6r\u00FCnt\u00FC)  \u2022  Ak\u0131c\u0131l\u0131k: serbest tavan + 3X/4X (120\u2013180 Hz).",
+                 static_cast<double>(sim.estVramMB) / 1024.0, static_cast<double>(S.hw.vramMB) / 1024.0,
+                 W(sim.bottleneck).c_str(), S.hw.monW, S.hw.monH, S.hw.monHz);
+        g.DrawString(simNote, -1, &val, RectF(cx, ny, lw, 68.0f * s), nullptr, &faint);
+    }
 }
 
 static void DrawSupportTab(Graphics& g, REAL cx, REAL cy, REAL right, REAL bottom, REAL s) {
-    FontFamily hf(ui::HeavyFamily()), sf(ui::SemiFamily());
-    SolidBrush white(Color(255, 255, 255, 255));
-    SolidBrush bodyBr(Color(232, 234, 232, 248));
-    SolidBrush cyanBr(Color(255, 0, 245, 212));
-    Font bodyF(&sf, std::max(9.8f, 10.2f * s), FontStyleRegular, UnitPoint);
-    Font urlF(&hf, 9.6f * s, FontStyleRegular, UnitPoint);
+    FontFamily bf(ui::BodyFamily());
+    SolidBrush white(ui::kText);
+    SolidBrush bodyBr(ui::kSub);
+    SolidBrush mutedBr(ui::kDim);
+    SolidBrush goldBr(ui::kGold);
+    Font bodyF(&bf, std::max(9.0f, 9.4f * s), FontStyleRegular, UnitPoint);
+    Font eyeF(&bf, std::max(7.8f, 8.2f * s), FontStyleBold, UnitPoint);
+    Font urlF(&bf, 9.2f * s, FontStyleBold, UnitPoint);
 
-    REAL rw = right - cx;
-    struct CardDef {
-        REAL yOff, h;
-        const wchar_t* title;
-        const wchar_t* body;
-        bool hasAction;
-    };
-    const CardDef cards[4] = {
-        {0.0f, 128.0f, L"ZORLU S\u00DCRE\u00C7 VE TOPLULUK V\u0130ZYONU",
-         L"Kozmos; GTA VI'y\u0131 PC'de y\u00FCksek ak\u0131c\u0131l\u0131k, \u00F6zel optimizasyonlar, \u00E7evrimi\u00E7i Co-op / Multiplayer altyap\u0131s\u0131, oyun i\u00E7i Kozmos Men\u00FC (F4 hile, ara\u00E7 & mod men\u00FCs\u00FC, F10 grafik & canl\u0131 kontroller, Home m\u00FCzik & h\u0131zl\u0131 ara\u00E7lar), T\u00FCrk\u00E7e aray\u00FCz, T\u00FCrk\u00E7e altyaz\u0131 ve T\u00FCrk\u00E7e dublajla en iyi deneyime ula\u015Ft\u0131rmak i\u00E7in b\u00FCy\u00FCk bir emek ve zaman harcanarak geli\u015Ftirilen ba\u011F\u0131ms\u0131z bir projedir. Projenin kesintisiz s\u00FCrd\u00FCr\u00FClebilmesi ve yeni i\u00E7eriklerin h\u0131zla tamamlanabilmesi topluluk deste\u011Fiyle m\u00FCmk\u00FCn olmaktad\u0131r.",
-         false},
-        {136.0f, 134.0f, L"T\u00DCRK\u00C7E DUBLAJ VE B\u00DCT\u00C7E MAL\u0130YET\u0130",
-         L"Projedeki en a\u011F\u0131r emek ve b\u00FCt\u00E7e kalemi tam T\u00FCrk\u00E7e dublajd\u0131r. Karakterlere uygun do\u011Fal seslendirmeler, sahne bazl\u0131 zamanlama senkronizasyonu ve st\u00FCdyo kalitesindeki ses \u00FCretim servisleri ciddi bir maliyet olu\u015Fturmaktad\u0131r. \u015Eu an a\u00E7\u0131l\u0131\u015F sinematikleri prolog demosu olarak sunulmakta; ana hik\u00E2yedeki t\u00FCm ara sahneleri ve g\u00F6rev diyaloglar\u0131n\u0131 eksiksiz tamamlayabilmemiz i\u00E7in topluluk deste\u011Fi b\u00FCy\u00FCk \u00F6nem ta\u015F\u0131maktad\u0131r.",
-         false},
-        {278.0f, 146.0f, L"T\u00DCM DESTEK VE G\u00DCNCELLEMELER DISCORD'DA",
-         L"Tam T\u00FCrk\u00E7e dublaj\u0131n tamamlanmas\u0131na g\u00F6n\u00FCll\u00FC maddi destek olmak, g\u00FCncel Kozmos Launcher, Multiplayer (Co-op) ve oyun i\u00E7i mod men\u00FCs\u00FC s\u00FCr\u00FCmlerini indirmek, geli\u015Ftirme s\u00FCrecini yak\u0131ndan takip etmek i\u00E7in t\u00FCm destek ve payla\u015F\u0131mlar yaln\u0131zca Discord sunucumuz \u00FCzerinden y\u00FCr\u00FCt\u00FClmektedir.",
-         true},
-        {432.0f, 74.0f, L"ALTYAPI VE A\u00C7IK KAYNAK B\u0130LD\u0130R\u0130M\u0130",
-         L"Altyap\u0131: VODKA (GPL-3.0) \u00E7atal\u0131 Kozmos \u00C7ekirdek; Aray\u00FCz, T\u00FCrk\u00E7e Dublaj, M\u00FCzik, Mod & Kontrol sistemleri Kozmos ekibi taraf\u0131ndan geli\u015Ftirilmi\u015Ftir.",
-         false}
+    REAL totalW = right - cx;
+    REAL gap = 14.0f * s;
+    REAL colW = (totalW - gap) * 0.5f;
+    REAL topH = std::min(194.0f * s, (bottom - cy - gap * 2.0f) * 0.42f);
+    REAL midH = std::min(172.0f * s, (bottom - cy - topH - gap * 2.0f) * 0.68f);
+    REAL botY = cy + topH + gap + midH + gap;
+    REAL botH = std::max(64.0f * s, bottom - botY);
+
+    auto drawCard = [&](REAL x, REAL y, REAL w, REAL h, const wchar_t* title, const wchar_t* body) {
+        ui::GlassCard(g, x, y, w, h, 9.0f * s);
+        ui::Text(g, T(title), eyeF, x + 20.0f * s, y + 14.0f * s, goldBr);
+        g.DrawString(T(body), -1, &bodyF, RectF(x + 20.0f * s, y + 36.0f * s, w - 40.0f * s, h - 46.0f * s), nullptr, &bodyBr);
     };
 
-    for (const CardDef& cd : cards) {
-        REAL y = cy + cd.yOff * s;
-        REAL h = cd.h * s;
-        if (y + h > bottom + 12.0f * s) h = std::max(64.0f * s, bottom + 8.0f * s - y);
-        SolidBrush cBg(Color(145, 16, 12, 30));
-        Pen cBd(Color(38, 255, 255, 255), 1.0f * s);
-        ui::FillRound(g, cx, y, rw, h, 10.0f * s, cBg);
-        ui::StrokeRound(g, cx, y, rw, h, 10.0f * s, cBd);
-        std::unique_ptr<LinearGradientBrush> topStripe(ui::Vice(cx + 16.0f * s, cx + 180.0f * s));
-        ui::FillRound(g, cx + 18.0f * s, y + 14.0f * s, 26.0f * s, 3.0f * s, 1.5f * s, *topStripe);
-        Font eyeF(&hf, 9.0f * s, FontStyleRegular, UnitPoint);
-        ui::Track(g, T(cd.title), eyeF, cx + 52.0f * s, y + 9.0f * s, cyanBr, 2.2f * s);
-        g.DrawString(T(cd.body), -1, &bodyF, RectF(cx + 18.0f * s, y + 34.0f * s, rw - 36.0f * s, h - (cd.hasAction ? 84.0f * s : 38.0f * s)), nullptr, &bodyBr);
+    drawCard(cx, cy, colW, topH, L"TOPLULUK V\u0130ZYONU",
+             L"Kozmos; GTA VI'y\u0131 PC'de y\u00FCksek ak\u0131c\u0131l\u0131k, \u00F6zel optimizasyonlar, Co-op / Multiplayer, Kozmos Men\u00FC (F4), F10 canl\u0131 ayarlar, Polis Modu (T / Y), T\u00FCrk\u00E7e aray\u00FCz, altyaz\u0131 ve dublajla en iyi deneyime ula\u015Ft\u0131rmak i\u00E7in geli\u015Ftirilen ba\u011F\u0131ms\u0131z bir projedir.");
 
-        if (cd.hasAction) {
-            REAL btnY = y + h - 48.0f * s;
-            std::wstring dl = T(L"DISCORD SUNUCUSUNA KATIL");
-            REAL btnW = std::max(270.0f * s, ui::TextW(g, dl, urlF) + 76.0f * s);
-            ui::DiscordBtn(g, HIT_BTN_DISCORD, cx + 18.0f * s, btnY, btnW, 38.0f * s, dl, s);
+    drawCard(cx + colW + gap, cy, colW, topH, L"T\u00DCRK\u00C7E DUBLAJ VE MAL\u0130YET",
+             L"Projedeki en b\u00FCy\u00FCk emek ve b\u00FCt\u00E7e kalemi tam T\u00FCrk\u00E7e dublajd\u0131r. Do\u011Fal karakter seslendirmeleri, sahne bazl\u0131 zamanlama senkronu ve ses \u00FCretim servisleri y\u00FCksek maliyet gerektirir. T\u00FCm hik\u00E2yeyi tamamlamak topluluk deste\u011Fiyle m\u00FCmk\u00FCn olur.");
 
-            const wchar_t* urlTxt = L"discord.gg/xC7tJPDtSa";
-            REAL ux = cx + 18.0f * s + btnW + 14.0f * s;
-            REAL uw = std::min(rw - (ux - cx) - 18.0f * s, ui::TextW(g, urlTxt, urlF) + 36.0f * s);
-            if (uw > 120.0f * s) {
-                float hv = g_animUi.GetHover(HIT_BTN_DISCORD);
-                SolidBrush ub(Color(static_cast<BYTE>(34 + 34 * hv), 255, 255, 255));
-                Pen up(Color(static_cast<BYTE>(58 + 90 * hv), 0, 245, 212), 1.0f * s);
-                ui::FillRound(g, ux, btnY, uw, 38.0f * s, 10.0f * s, ub);
-                ui::StrokeRound(g, ux, btnY, uw, 38.0f * s, 10.0f * s, up);
-                StringFormat sfC;
-                sfC.SetAlignment(StringAlignmentCenter);
-                sfC.SetLineAlignment(StringAlignmentCenter);
-                g.DrawString(urlTxt, -1, &urlF, RectF(ux, btnY, uw, 38.0f * s), &sfC, &white);
-                g_hitZones.push_back({HIT_BTN_DISCORD, RectF(ux, btnY, uw, 38.0f * s)});
-            }
+    // Orta genis kart: Discord + GitHub eylemleri
+    REAL my = cy + topH + gap;
+    ui::GlassCard(g, cx, my, totalW, midH, 9.0f * s);
+    ui::Text(g, T(L"DESTEK, G\u00DCNCELLEME VE KAYNAK"), eyeF, cx + 20.0f * s, my + 14.0f * s, goldBr);
+    g.DrawString(T(L"G\u00F6n\u00FCll\u00FC destek, g\u00FCncel s\u00FCr\u00FCm duyurular\u0131 ve hata bildirimleri i\u00E7in Discord sunucumuza kat\u0131labilir; a\u00E7\u0131k g\u00FCncelleme s\u00FCr\u00FCmlerine GitHub \u00FCzerinden ula\u015Fabilirsin."),
+                 -1, &bodyF, RectF(cx + 20.0f * s, my + 38.0f * s, totalW - 40.0f * s, 54.0f * s), nullptr, &bodyBr);
+    REAL btnY = my + midH - 52.0f * s;
+    ui::DiscordBtn(g, HIT_BTN_DISCORD, cx + 20.0f * s, btnY, 210.0f * s, 36.0f * s, L"Discord Sunucusu", s);
+    REAL gx = cx + 20.0f * s + 222.0f * s;
+    REAL gw = 200.0f * s;
+    float ghv = g_animUi.GetHover(HIT_BTN_GITHUB);
+    Color gBgC(255, static_cast<BYTE>(24 + 10 * ghv), static_cast<BYTE>(27 + 11 * ghv), static_cast<BYTE>(34 + 15 * ghv));
+    Color gBdC(255, static_cast<BYTE>(43 + 23 * ghv), static_cast<BYTE>(48 + 24 * ghv), static_cast<BYTE>(61 + 30 * ghv));
+    SolidBrush gb(gBgC); Pen gp(gBdC, 1.0f);
+    ui::FillRound(g, gx, btnY, gw, 36.0f * s, 7.0f * s, gb);
+    ui::StrokeRound(g, gx, btnY, gw, 36.0f * s, 7.0f * s, gp);
+    ui::GitHubIcon(g, gx + 24.0f * s, btnY + 18.0f * s, 8.2f * s, Color(255, 220, 224, 234), gBgC);
+    StringFormat sfL; sfL.SetLineAlignment(StringAlignmentCenter);
+    g.DrawString(L"GitHub Deposu", -1, &urlF, RectF(gx + 42.0f * s, btnY, gw - 50.0f * s, 36.0f * s), &sfL, &white);
+    g_hitZones.push_back({HIT_BTN_GITHUB, RectF(gx, btnY, gw, 36.0f * s)});
+
+    REAL ux = gx + gw + 18.0f * s;
+    if (cx + totalW - ux > 160.0f * s) {
+        g.DrawString(L"discord.gg/xC7tJPDtSa\r\ngithub.com/kozmoslauncher-max", -1, &bodyF,
+                     RectF(ux, btnY - 2.0f * s, cx + totalW - ux - 16.0f * s, 42.0f * s), nullptr, &mutedBr);
+    }
+
+    // Alt acik kaynak bildirimi
+    ui::GlassCard(g, cx, botY, totalW, botH, 9.0f * s);
+    ui::Text(g, T(L"A\u00C7IK KAYNAK & ATIFLAR"), eyeF, cx + 20.0f * s, botY + 12.0f * s, goldBr);
+    g.DrawString(T(L"Altyap\u0131 & At\u0131flar: VODKA 0.8.1 (GPL-3.0) \u2022 Florinida FR \u2022 Kerosene (MIT) \u2022 VIbrant FR \u2022 Homestead (Seven) \u2022 ViceHook (MIT) \u2022 SDL3 (zlib) \u2022 miniz (MIT). T\u00FCrk\u00E7e dublaj, aray\u00FCz, optimizasyon ve polis geni\u015Fletmeleri: Kozmos."),
+                 -1, &bodyF, RectF(cx + 20.0f * s, botY + 32.0f * s, totalW - 40.0f * s, botH - 38.0f * s), nullptr, &bodyBr);
+}
+
+static void DrawModsCatalog(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REAL s) {
+    using namespace kz;
+    FontFamily df(ui::DisplayFamily()), bf(ui::BodyFamily());
+    Font titleF(&df, 22.0f * s, FontStyleBold, UnitPoint);
+    Font subF(&bf, std::max(9.6f, 10.0f * s), FontStyleRegular, UnitPoint);
+    Font catF(&bf, std::max(8.4f, 8.8f * s), FontStyleBold, UnitPoint);
+    Font cardF(&bf, 10.4f * s, FontStyleBold, UnitPoint);
+    Font cardSubF(&bf, std::max(8.6f, 9.0f * s), FontStyleRegular, UnitPoint);
+    Font detTitleF(&df, 15.0f * s, FontStyleBold, UnitPoint);
+    Font btnF(&bf, 9.4f * s, FontStyleBold, UnitPoint);
+    SolidBrush whiteBr(ui::kText);
+    SolidBrush mutedBr(ui::kSub);
+    SolidBrush dimBr(Color(255, 146, 155, 172));
+    SolidBrush goldBr(ui::kGold);
+    SolidBrush greenBr(Color(255, 110, 231, 168));
+    SolidBrush aboutBr(Color(255, 206, 213, 224));
+    StringFormat sfC; sfC.SetAlignment(StringAlignmentCenter); sfC.SetLineAlignment(StringAlignmentCenter);
+    StringFormat sfL; sfL.SetLineAlignment(StringAlignmentCenter); sfL.SetFormatFlags(StringFormatFlagsNoWrap); sfL.SetTrimming(StringTrimmingEllipsisCharacter);
+
+    // Header
+    ui::Text(g, T(L"Modlar"), titleF, px, py - 2.0f * s, whiteBr);
+    ui::Text(g, T(L"Oyun i\u00E7i ara\u00E7lar, polis modu, ara\u00E7 paketleri ve eklentiler  \u2022  Canl\u0131 kontrol: F3"), subF, px, py + 28.0f * s, mutedBr);
+
+    // Top-right action buttons
+    auto miniBtn = [&](int id, REAL x, REAL y, REAL w, REAL h, const wchar_t* lbl) {
+        float hv = g_animUi.GetHover(id);
+        SolidBrush bg(Color(255, static_cast<BYTE>(24 + 10 * hv), static_cast<BYTE>(27 + 11 * hv), static_cast<BYTE>(34 + 15 * hv)));
+        Pen bd(Color(255, static_cast<BYTE>(43 + 22 * hv), static_cast<BYTE>(48 + 23 * hv), static_cast<BYTE>(61 + 28 * hv)), 1.0f);
+        ui::FillRound(g, x, y, w, h, 7.0f * s, bg);
+        ui::StrokeRound(g, x, y, w, h, 7.0f * s, bd);
+        g.DrawString(T(lbl), -1, &btnF, RectF(x, y, w, h), &sfC, &whiteBr);
+        g_hitZones.push_back({id, RectF(x, y, w, h)});
+    };
+    REAL bx = px + pw;
+    bx -= 118.0f * s; miniBtn(HIT_MOD_FOLDER_BTN, bx, py + 4.0f * s, 118.0f * s, 32.0f * s, L"Mod Klas\u00F6r\u00FC");
+    bx -= 86.0f * s + 8.0f * s; miniBtn(HIT_MOD_REFRESH_BTN, bx, py + 4.0f * s, 86.0f * s, 32.0f * s, L"Yenile");
+    bx -= 108.0f * s + 8.0f * s; miniBtn(HIT_MOD_ADD_BTN, bx, py + 4.0f * s, 108.0f * s, 32.0f * s, L"+ Mod Ekle");
+
+    REAL bodyY = py + 58.0f * s;
+    REAL bodyH = std::max(160.0f * s, ph - 58.0f * s);
+    REAL detW = std::min(332.0f * s, pw * 0.35f);
+    REAL gridW = pw - detW - 16.0f * s;
+
+    // Build toggleable mod list
+    struct ModMeta { int slot; const ModItem* m; int cat; Color cTop; Color cBot; int iconKind; const wchar_t* title; const wchar_t* sub; const wchar_t* keys; const wchar_t* desc; };
+    bool polDllOn = Exists(S.p.base + L"\\mods\\Florinida FR.dll") && (ReadModToggleIni(S.p.base, L"police", 1) != 0);
+    std::vector<ModMeta> items;
+    int slotIdx = 0;
+    for (const auto& m : S.mods) {
+        if (m.locked) continue;
+        ModMeta mm{slotIdx++, &m, 3, Color(255, 46, 142, 168), Color(255, 30, 102, 124), 8, L"", L"", L"", L""};
+        if (!_wcsicmp(m.name.c_str(), L"Florinida FR")) {
+            mm.cat = 0; mm.cTop = Color(255, 52, 108, 240); mm.cBot = Color(255, 32, 72, 194); mm.iconKind = 0;
+            mm.title = L"Polis Modu (Kozmos TR)";
+            mm.sub = m.on ? L"Aktif  \u2022  Telsiz [T] / Tablet [Y]" : L"Kapal\u0131";
+            mm.keys = L"[T] Telsiz   [Y] Tablet & Garaj   [9] Radar   [0] Etkile\u015Fim";
+            mm.desc = L"Florinida FR tabanl\u0131 Kozmos T\u00FCrk\u00E7e s\u00FCr\u00FCm\u00FC: T\u00FCrk\u00E7e telsizli devriye, trafik \u00E7evirme, kelep\u00E7e & nakil, otomatik duba barikat\u0131, alkolmetre, \u00E7ekici/ambulans, odak etkile\u015Fimleri ve MDT mahkeme sistemi.";
+        } else if (!_wcsicmp(m.name.c_str(), L"@VehiclesMod")) {
+            mm.cat = 1; mm.cTop = Color(255, 218, 110, 34); mm.cBot = Color(255, 166, 72, 18); mm.iconKind = 3;
+            mm.title = L"Ara\u00E7 Modu (Sivil Ara\u00E7lar)";
+            mm.sub = m.on ? L"Tam Paket (8 ara\u00E7 aktif)" : (polDllOn ? L"Kapal\u0131  \u2022  Polis/Taksi Aktif" : L"Kapal\u0131 (Vanilya)");
+            mm.keys = L"Yeniden ba\u015Flat\u0131nca aktif olur  \u2022  RPF Profili";
+            mm.desc = m.on
+                ? L"Tam paket A\u00C7IK: Ford Focus Polis, Fiat Egea Taksi v5 ve 6 sivil ara\u00E7 (Passat, Megane IV, BMW G20, Leon FR, Golf R, Civic EK9) + T\u00FCrk plakalar\u0131 aktif."
+                : L"Sivil ara\u00E7lar KAPALI (police_only): Yaln\u0131zca Ford Focus Polis ve Fiat Egea Taksi v5 + T\u00FCrk plakalar\u0131 aktif kal\u0131r; 6 sivil ara\u00E7 orijinal vanilya halindedir.";
+        } else if (!_wcsicmp(m.name.c_str(), L"KozmosMenu")) {
+            mm.cat = 1; mm.cTop = Color(255, 56, 118, 242); mm.cBot = Color(255, 34, 78, 198); mm.iconKind = 4;
+            mm.title = L"Kozmos Men\u00FC (F4)";
+            mm.sub = m.on ? L"Aktif  \u2022  [F4] Mod Men\u00FCs\u00FC" : L"Kapal\u0131";
+            mm.keys = L"[F4] Men\u00FC   [V] 1. \u015Eah\u0131s Kamera";
+            mm.desc = L"Kerosene (MIT) tabanl\u0131 T\u00FCrk\u00E7e mod men\u00FCs\u00FC: Ara\u00E7 \u00E7a\u011F\u0131rma (profil duyarl\u0131 etiketler), hava/zaman, \u0131\u015F\u0131nlanma, karakter d\u00FCzenleme ve geli\u015Fmi\u015F 1. \u015Fah\u0131s kamera modu.";
+        } else if (!_wcsicmp(m.name.c_str(), L"KozmosKeys")) {
+            mm.cat = 1; mm.cTop = Color(255, 32, 166, 126); mm.cBot = Color(255, 20, 122, 92); mm.iconKind = 5;
+            mm.title = L"Kozmos Tu\u015Flar & Panel";
+            mm.sub = m.on ? L"Aktif  \u2022  [F3] Canl\u0131 Anahtar" : L"Kapal\u0131";
+            mm.keys = L"[F3] Mod Paneli   [1/2/3] Sinyal / D\u00F6rtl\u00FC";
+            mm.desc = L"Oyun i\u00E7inde modlar\u0131 canl\u0131 a\u00E7\u0131p kapatan F3 y\u00F6netim paneli ile sol/sa\u011F/d\u00F6rtl\u00FC ara\u00E7 sinyalleri.";
+        } else if (!_wcsicmp(m.name.c_str(), L"KozmosSpotify")) {
+            mm.cat = 2; mm.cTop = Color(255, 34, 178, 96); mm.cBot = Color(255, 22, 130, 68); mm.iconKind = 6;
+            mm.title = L"Kozmos M\u00FCzik (Spotify)";
+            mm.sub = m.on ? L"Aktif  \u2022  [Home] M\u00FCzik Paneli" : L"Kapal\u0131";
+            mm.keys = L"[Home] Oynat\u0131c\u0131 & Telefon \u0130konu";
+            mm.desc = L"Oyun i\u00E7i m\u00FCzik kontrol\u00FC, par\u00E7a ge\u00E7i\u015Fi ve minimal oynat\u0131c\u0131 aray\u00FCz\u00FC.";
+        } else if (!_wcsicmp(m.name.c_str(), L"KozmosCoop")) {
+            mm.cat = 2; mm.cTop = Color(255, 76, 98, 238); mm.cBot = Color(255, 48, 66, 192); mm.iconKind = 7;
+            mm.title = L"Kozmos Co-op (Beta)";
+            mm.sub = m.on ? L"Aktif  \u2022  [F2] \u00C7ok Oyunculu" : L"Kapal\u0131";
+            mm.keys = L"[F2] Oturum Paneli";
+            mm.desc = L"A\u00E7\u0131k kaynak \u00E7ok oyunculu eklentisi (Beta): Arkada\u015Flar\u0131nla ayn\u0131 d\u00FCnyada serbest dola\u015F\u0131m i\u00E7in.";
+        } else if (!_wcsicmp(m.name.c_str(), L"VIbrantFR")) {
+            mm.cat = 0; mm.cTop = Color(255, 224, 76, 92); mm.cBot = Color(255, 174, 46, 62); mm.iconKind = 1;
+            mm.title = L"VIbrant FR (\u00C7akar I\u015F\u0131klar\u0131)";
+            mm.sub = m.on ? L"Aktif  \u2022  Yans\u0131mal\u0131 \u00E7akar" : L"Kapal\u0131";
+            mm.keys = L"[F2] Desen de\u011Fi\u015Ftir (Ayd\u0131nlatma)";
+            mm.desc = L"Orijinal VIbrant FR eklentisi: Polis ara\u00E7lar\u0131 i\u00E7in geli\u015Fmi\u015F tavan \u00E7akar\u0131 ve \u00E7evre yans\u0131ma \u0131\u015F\u0131\u011F\u0131.";
+        } else if (!_wcsicmp(m.name.c_str(), L"homestead")) {
+            mm.cat = 0; mm.cTop = Color(255, 224, 118, 40); mm.cBot = Color(255, 174, 78, 20); mm.iconKind = 2;
+            mm.title = L"Homestead (Ev & Mobilya)";
+            mm.sub = m.on ? L"Aktif  \u2022  Telefon uygulamas\u0131" : L"Kapal\u0131";
+            mm.keys = L"Oyun i\u00E7i telefon uygulamas\u0131";
+            mm.desc = L"Resm\u00EE Homestead da\u011F\u0131t\u0131m\u0131 (Seven): Ev sat\u0131n alma, 400+ mobilya yerle\u015Ftirme ve ki\u015Fisel garaj sistemi.";
+        } else {
+            mm.title = m.name.c_str();
+            mm.sub = m.on ? L"Aktif" : L"Kapal\u0131";
+            mm.keys = L"mods klas\u00F6r\u00FC eklentisi";
+            mm.desc = L"Kullan\u0131c\u0131 taraf\u0131ndan eklenen eklenti (.asi / .dll).";
         }
+        items.push_back(mm);
+    }
+
+    if (items.empty()) {
+        ui::GlassCard(g, px, bodyY, gridW, 120.0f * s, 9.0f * s);
+        ui::Text(g, T(L"A\u00E7\u0131l\u0131p kapat\u0131labilen mod bulunamad\u0131."), subF, px + 20.0f * s, bodyY + 46.0f * s, mutedBr);
+        return;
+    }
+    if (S.modSel < 0 || S.modSel >= static_cast<int>(items.size())) S.modSel = 0;
+
+    static const wchar_t* kCats[4] = {
+        L"POL\u0130S & OYNANI\u015E", L"ARA\u00C7LAR & ARAY\u00DCZ", L"\u00C7OK OYUNCULU & M\u00DCZ\u0130K", L"D\u0130\u011EER EKLENT\u0130LER"
+    };
+    REAL colGap = 12.0f * s, cardH = 66.0f * s;
+    REAL cardW = (gridW - colGap - 10.0f * s) * 0.5f;
+    REAL totalH = 0.0f;
+    for (int cat = 0; cat < 4; ++cat) {
+        int cnt = 0;
+        for (auto& it : items) if (it.cat == cat) ++cnt;
+        if (!cnt) continue;
+        totalH += 24.0f * s + ((cnt + 1) / 2) * (cardH + 10.0f * s) + 12.0f * s;
+    }
+    S.modScrollMax = std::max(0, static_cast<int>(ceilf(totalH - bodyH)));
+    S.modScroll = std::max(0, std::min(S.modScroll, S.modScrollMax));
+
+    GraphicsState clip = g.Save();
+    g.SetClip(RectF(px - 2.0f * s, bodyY, gridW + 4.0f * s, bodyH));
+    REAL cy = bodyY - static_cast<REAL>(S.modScroll);
+    for (int cat = 0; cat < 4; ++cat) {
+        std::vector<const ModMeta*> group;
+        for (const auto& it : items) if (it.cat == cat) group.push_back(&it);
+        if (group.empty()) continue;
+        ui::Text(g, T(kCats[cat]), catF, px + 2.0f * s, cy + 4.0f * s, dimBr);
+        cy += 24.0f * s;
+        for (size_t i = 0; i < group.size(); ++i) {
+            const ModMeta* mm = group[i];
+            int col = static_cast<int>(i % 2);
+            REAL x = px + col * (cardW + colGap);
+            REAL y = cy;
+            if (y + cardH >= bodyY - 4.0f && y <= bodyY + bodyH + 4.0f) {
+                bool sel = (mm->slot == S.modSel);
+                int hid = HIT_MOD_CARD_BASE + mm->slot;
+                float hv = g_animUi.GetHover(hid);
+                if (sel) {
+                    SolidBrush cBg(Color(255, 30, 34, 46));
+                    Pen cBd(ui::kGold, 1.2f);
+                    ui::FillRound(g, x, y, cardW, cardH, 9.0f * s, cBg);
+                    ui::StrokeRound(g, x, y, cardW, cardH, 9.0f * s, cBd);
+                } else if (hv > 0.04f) {
+                    SolidBrush cBg(Color(static_cast<BYTE>(210 * hv), 25, 29, 39));
+                    Pen cBd(Color(static_cast<BYTE>(180 * hv), 52, 58, 74), 1.0f);
+                    ui::FillRound(g, x, y, cardW, cardH, 9.0f * s, cBg);
+                    ui::StrokeRound(g, x, y, cardW, cardH, 9.0f * s, cBd);
+                }
+                // Vibrant rounded-squircle vector icon badge
+                ui::DrawModIconBadge(g, x + 10.0f * s, y + 12.0f * s, 42.0f * s, 9.0f * s, mm->cTop, mm->cBot, mm->iconKind);
+                // Text
+                g.DrawString(T(mm->title), -1, &cardF, RectF(x + 62.0f * s, y + 12.0f * s, cardW - 116.0f * s, 22.0f * s), &sfL, &whiteBr);
+                g.DrawString(T(mm->sub), -1, &cardSubF, RectF(x + 62.0f * s, y + 35.0f * s, cardW - 116.0f * s, 18.0f * s), &sfL, mm->m->on ? &greenBr : &mutedBr);
+                // Sleek pill toggle switch (34x18)
+                REAL swW = 34.0f * s, swH = 18.0f * s;
+                REAL swX = x + cardW - swW - 12.0f * s, swY = y + (cardH - swH) * 0.5f;
+                SolidBrush swBg(mm->m->on ? Color(255, 46, 139, 91) : Color(255, 38, 42, 53));
+                ui::FillRound(g, swX, swY, swW, swH, swH * 0.5f, swBg);
+                REAL kn = 12.0f * s;
+                REAL knX = mm->m->on ? (swX + swW - kn - 3.0f * s) : (swX + 3.0f * s);
+                SolidBrush knBr(mm->m->on ? Color(255, 246, 248, 250) : Color(255, 138, 146, 160));
+                g.FillEllipse(&knBr, knX, swY + 3.0f * s, kn, kn);
+
+                REAL top = std::max(y, bodyY), bot = std::min(y + cardH, bodyY + bodyH);
+                if (bot > top + 2.0f) g_hitZones.push_back({hid, RectF(x, top, cardW, bot - top)});
+            }
+            if (col == 1 || i + 1 == group.size()) cy += cardH + 10.0f * s;
+        }
+        cy += 12.0f * s;
+    }
+    g.Restore(clip);
+
+    if (S.modScrollMax > 0) {
+        REAL sbX = px + gridW - 4.0f * s, thumbH = std::max(28.0f * s, bodyH * bodyH / std::max(bodyH, totalH));
+        REAL thumbY = bodyY + (bodyH - thumbH) * static_cast<REAL>(S.modScroll) / static_cast<REAL>(S.modScrollMax);
+        SolidBrush trk(Color(255, 24, 27, 34)), thm(Color(255, 58, 65, 80));
+        ui::FillRound(g, sbX, bodyY, 4.0f * s, bodyH, 2.0f * s, trk);
+        ui::FillRound(g, sbX, thumbY, 4.0f * s, thumbH, 2.0f * s, thm);
+    }
+
+    // Right Detail Inspector Panel
+    const ModMeta& cur = items[S.modSel];
+    REAL dx = px + gridW + 16.0f * s;
+    ui::GlassCard(g, dx, bodyY, detW, bodyH, 10.0f * s);
+    REAL pad = 20.0f * s;
+    ui::DrawModIconBadge(g, dx + pad, bodyY + pad, 48.0f * s, 10.0f * s, cur.cTop, cur.cBot, cur.iconKind);
+    g.DrawString(T(cur.title), -1, &detTitleF, RectF(dx + pad + 60.0f * s, bodyY + pad + 2.0f * s, detW - pad * 2 - 60.0f * s, 26.0f * s), &sfL, &whiteBr);
+    ui::Text(g, T(kCats[cur.cat]), cardSubF, dx + pad + 60.0f * s, bodyY + pad + 29.0f * s, mutedBr);
+
+    // Vibrant ON/OFF toggle button
+    REAL tbY = bodyY + pad + 64.0f * s;
+    std::wstring tLbl = cur.m->on ? T(L"A\u00E7\u0131k  \u2022  Kapat") : T(L"Aktifle\u015Ftir");
+    float hvT = g_animUi.GetHover(HIT_MOD_TOGGLE_SEL);
+    if (cur.m->on) {
+        SolidBrush ob(Color(255, static_cast<BYTE>(30 + 8 * hvT), static_cast<BYTE>(84 + 12 * hvT), static_cast<BYTE>(56 + 10 * hvT)));
+        Pen op(Color(255, 66, 196, 126), 1.0f);
+        ui::FillRound(g, dx + pad, tbY, detW - pad * 2, 38.0f * s, 7.0f * s, ob);
+        ui::StrokeRound(g, dx + pad, tbY, detW - pad * 2, 38.0f * s, 7.0f * s, op);
+        g.DrawString(tLbl.c_str(), -1, &btnF, RectF(dx + pad, tbY, detW - pad * 2, 38.0f * s), &sfC, &greenBr);
+    } else {
+        SolidBrush cb(Color(255, static_cast<BYTE>(std::min(255.0f, 228.0f + 16.0f * hvT)), static_cast<BYTE>(std::min(255.0f, 114.0f + 16.0f * hvT)), static_cast<BYTE>(std::min(255.0f, 32.0f + 12.0f * hvT))));
+        Pen cp(Color(255, 246, 154, 72), 1.0f);
+        ui::FillRound(g, dx + pad, tbY, detW - pad * 2, 38.0f * s, 7.0f * s, cb);
+        ui::StrokeRound(g, dx + pad, tbY, detW - pad * 2, 38.0f * s, 7.0f * s, cp);
+        g.DrawString(tLbl.c_str(), -1, &btnF, RectF(dx + pad, tbY, detW - pad * 2, 38.0f * s), &sfC, &whiteBr);
+    }
+    g_hitZones.push_back({HIT_MOD_TOGGLE_SEL, RectF(dx + pad, tbY, detW - pad * 2, 38.0f * s)});
+
+    REAL sy = tbY + 54.0f * s;
+    SolidBrush divBr(Color(255, 38, 43, 56));
+    g.FillRectangle(&divBr, dx + pad, sy, detW - pad * 2, 1.0f);
+    sy += 14.0f * s;
+    ui::Text(g, T(L"KISAYOLLAR"), catF, dx + pad, sy, goldBr);
+    sy += 20.0f * s;
+    g.DrawString(T(cur.keys), -1, &subF, RectF(dx + pad, sy, detW - pad * 2, 36.0f * s), nullptr, &whiteBr);
+    sy += 44.0f * s;
+    ui::Text(g, T(L"HAKKINDA"), catF, dx + pad, sy, dimBr);
+    sy += 20.0f * s;
+    g.DrawString(T(cur.desc), -1, &subF, RectF(dx + pad, sy, detW - pad * 2, 134.0f * s), nullptr, &aboutBr);
+
+    REAL warnH = 68.0f * s, warnY = bodyY + bodyH - warnH - pad;
+    if (!HomesteadInstalled() && !_wcsicmp(cur.m->name.c_str(), L"homestead")) {
+        miniBtn(HIT_MOD_HS_INSTALL, dx + pad, warnY, (detW - pad * 2 - 8.0f * s) * 0.5f, 34.0f * s, L"Homestead Kur");
+        miniBtn(HIT_MOD_HS_PAGE, dx + pad + (detW - pad * 2 - 8.0f * s) * 0.5f + 8.0f * s, warnY, (detW - pad * 2 - 8.0f * s) * 0.5f, 34.0f * s, L"Resm\u00EE Sayfa");
+    } else if (!_wcsicmp(cur.m->name.c_str(), L"homestead")) {
+        miniBtn(HIT_MOD_HS_INSTALL, dx + pad, warnY, (detW - pad * 2 - 8.0f * s) * 0.5f, 34.0f * s, L"G\u00FCncelle");
+        miniBtn(HIT_MOD_HS_REMOVE, dx + pad + (detW - pad * 2 - 8.0f * s) * 0.5f + 8.0f * s, warnY, (detW - pad * 2 - 8.0f * s) * 0.5f, 34.0f * s, L"Kald\u0131r");
+    } else {
+        SolidBrush wBg(Color(255, 36, 29, 20));
+        Pen wBd(Color(255, 120, 86, 38), 1.0f);
+        ui::FillRound(g, dx + pad, warnY, detW - pad * 2, warnH, 8.0f * s, wBg);
+        ui::StrokeRound(g, dx + pad, warnY, detW - pad * 2, warnH, 8.0f * s, wBd);
+        // Warning triangle icon
+        REAL wx = dx + pad + 18.0f * s, wy = warnY + 22.0f * s;
+        PointF tri[3] = {PointF(wx, wy - 7.0f * s), PointF(wx + 7.5f * s, wy + 6.0f * s), PointF(wx - 7.5f * s, wy + 6.0f * s)};
+        Pen wp(Color(255, 238, 198, 134), 1.4f * s);
+        wp.SetLineJoin(LineJoinRound);
+        g.DrawPolygon(&wp, tri, 3);
+        g.DrawLine(&wp, wx, wy - 2.5f * s, wx, wy + 1.5f * s);
+        SolidBrush wDot(Color(255, 238, 198, 134));
+        g.FillEllipse(&wDot, wx - 1.0f * s, wy + 3.0f * s, 2.0f * s, 2.0f * s);
+        SolidBrush wTxt(Color(255, 238, 198, 134));
+        g.DrawString(T(L"Mod de\u011Fi\u015Fiklikleri oyun kapal\u0131yken g\u00FCvenle uygulan\u0131r. Ara\u00E7 Modu kapand\u0131\u011F\u0131nda Ford Polis & Egea Taksi korunur."),
+                     -1, &cardSubF, RectF(dx + pad + 32.0f * s, warnY + 10.0f * s, detW - pad * 2 - 44.0f * s, warnH - 18.0f * s), nullptr, &wTxt);
     }
 }
 
-static void DrawSettings(Graphics& g, REAL sw, REAL sh, REAL s) {
+static void DrawSettings(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REAL s) {
     using namespace kz;
-    g_hitZones.clear();
-    FontFamily ff(kzl::UiFont()), hf(ui::HeavyFamily()), sf(ui::SemiFamily());
-    Font titleFont(&ff, 16.5f * s, FontStyleBold, UnitPoint);
-    Font tabFont(&ff, 10.2f * s, FontStyleBold, UnitPoint);
-    Font labelFont(&ff, 10.4f * s, FontStyleBold, UnitPoint);
-    Font hintFont(&sf, std::max(8.4f, 8.6f * s), FontStyleRegular, UnitPoint);
-    Font optFont(&ff, 9.2f * s, FontStyleBold, UnitPoint);
-    Font infoFont(&sf, std::max(9.6f, 9.8f * s), FontStyleRegular, UnitPoint);
-    SolidBrush whiteBr(Color(255, 248, 248, 255));
-    SolidBrush mutedBr(Color(255, 206, 202, 232));
-    SolidBrush cyanBr(Color(255, 110, 235, 225));
-    SolidBrush pinkBr(Color(255, 255, 77, 184));
+    FontFamily ff(ui::BodyFamily()), hf(ui::DisplayFamily()), sf(ui::BodyFamily());
+    Font titleFont(&hf, 22.0f * s, FontStyleBold, UnitPoint);
+    Font labelFont(&ff, 11.2f * s, FontStyleBold, UnitPoint);
+    Font hintFont(&sf, std::max(9.2f, 9.6f * s), FontStyleRegular, UnitPoint);
+    Font optFont(&ff, 10.4f * s, FontStyleBold, UnitPoint);
+    Font infoFont(&sf, std::max(10.0f, 10.4f * s), FontStyleRegular, UnitPoint);
+    SolidBrush whiteBr(ui::kText);
+    SolidBrush mutedBr(ui::kSub);
+    SolidBrush cyanBr(ui::kGold);
+    SolidBrush pinkBr(ui::kGold);
     StringFormat sfCenter;
     sfCenter.SetAlignment(StringAlignmentCenter);
     sfCenter.SetLineAlignment(StringAlignmentCenter);
     StringFormat sfLeftMid;
     sfLeftMid.SetLineAlignment(StringAlignmentCenter);
+    sfLeftMid.SetFormatFlags(StringFormatFlagsNoWrap);
 
-    // ust bar altindaki alani hafif karart
-    {
-        SolidBrush bgDim(Color(115, 8, 6, 16));
-        g.FillRectangle(&bgDim, 0.0f, 65.0f * s, sw, sh - 65.0f * s);
-    }
+    ui::GlassCard(g, px, py, pw, ph, 10.0f * s);
 
-    // ust sag pencere dugmeleri
-    {
-        REAL cw = 32.0f * s, ch = 28.0f * s, cyW = 18.0f * s;
-        REAL xClose = sw - 22.0f * s - cw;
-        REAL xMin = xClose - 6.0f * s - cw;
-        ui::WinCtrlBtn(g, HIT_WIN_MIN, xMin, cyW, cw, ch, 0, s, false);
-        ui::WinCtrlBtn(g, HIT_WIN_CLOSE, xClose, cyW, cw, ch, 3, s, true);
-    }
-
-    REAL leftX = 48.0f * s;
-    ui::Eyebrow(g, T(L"AYARLAR"), leftX, 82.0f * s, s);
-    (void)cyanBr;
-
-    REAL px = leftX, py = 112.0f * s, pw = sw - 96.0f * s, ph = sh - py - 44.0f * s;
-    ui::Panel(g, px, py, pw, ph, s);
-
-    REAL tabX = px + 18.0f * s, tabY = py + 20.0f * s, tabW = 210.0f * s, tabH = 42.0f * s;
-    for (int t = 0; t < T__COUNT; ++t) {
-        REAL ty = tabY + t * (tabH + 6.0f * s);
-        bool sel = (S.tab == t);
-        float hv = g_animUi.GetHover(HIT_KZ_TAB_BASE + t);
-        REAL offX = sel ? 4.0f * s : 2.5f * hv * s;
-        SolidBrush tb(sel ? Color(235, 38, 24, 58) : Color(static_cast<BYTE>(135 + 65 * hv), static_cast<BYTE>(18 + 16 * hv), static_cast<BYTE>(14 + 12 * hv), static_cast<BYTE>(32 + 24 * hv)));
-        Pen tp(sel ? Color(85, 255, 255, 255) : Color(static_cast<BYTE>(18 + 65 * hv), 255, 255, 255), 1.0f * s);
-        DrawRoundFilled(g, tabX + offX, ty, tabW - offX, tabH, 10.0f * s, tb, &tp);
-        if (sel) {
-            LinearGradientBrush stripe(PointF(tabX + offX, ty), PointF(tabX + offX, ty + tabH), Color(255, 255, 42, 146), Color(255, 0, 245, 212));
-            DrawRoundFilled(g, tabX + offX, ty + 9.0f * s, 4.0f * s, tabH - 18.0f * s, 2.0f * s, stripe);
-        }
-        std::wstring name = T(kTabNames[t]);
-        if (t == T_GUNCEL && S.updAvailable) name += L"  \x25CF";
-        g.DrawString(name.c_str(), -1, &tabFont, RectF(tabX + offX + 18.0f * s, ty, tabW - offX - 24.0f * s, tabH), &sfLeftMid, (t == T_GUNCEL && S.updAvailable) ? &pinkBr : &whiteBr);
-        g_hitZones.push_back({HIT_KZ_TAB_BASE + t, RectF(tabX, ty, tabW, tabH)});
-    }
-    if (ph > 440.0f * s) {
-        ui::DiscordBtn(g, HIT_BTN_DISCORD, tabX, py + ph - 58.0f * s, tabW, 40.0f * s, L"DISCORD", s);
-    }
-
-    REAL cx = tabX + tabW + 30.0f * s, cy = py + 20.0f * s;
-    REAL optX = cx + 278.0f * s;
+    REAL cx = px + 24.0f * s, cy = py + 20.0f * s;
+    REAL optX = cx + 306.0f * s;
     REAL contentRight = px + pw - 24.0f * s;
-    REAL bh = 48.0f * s, bwSave = 200.0f * s, bwBack = 160.0f * s;
-    REAL by = py + ph - bh - 18.0f * s;
+    REAL bh = 40.0f * s, bwSave = 160.0f * s, bwBack = 128.0f * s;
+    REAL by = py + ph - bh - 16.0f * s;
     REAL bxSave = px + pw - bwSave - 24.0f * s;
-    REAL bxBack = bxSave - bwBack - 12.0f * s;
+    REAL bxBack = bxSave - bwBack - 10.0f * s;
 
-    g.DrawString(T(kTabNames[S.tab]), -1, &titleFont, PointF(cx, cy - 2.0f * s), &whiteBr);
-    cy += 42.0f * s;
+    if (S.tab == T_DESTEK) {
+        g.DrawString(T(kTabNames[S.tab]), -1, &titleFont, PointF(cx, cy - 2.0f * s), &whiteBr);
+        cy += 42.0f * s;
+        DrawSupportTab(g, cx, cy, contentRight, by - 14.0f * s, s);
+    } else {
+        g.DrawString(T(L"Ayarlar"), -1, &titleFont, PointF(cx, cy - 2.0f * s), &whiteBr);
+        cy += 34.0f * s;
+        // Clean horizontal underline tab strip
+        static const Tab kSetTabs[6] = {T_SISTEM, T_GRAFIK, T_EKRAN, T_KONTROL, T_COOP, T_GUNCEL};
+        Font tabF(&ff, std::max(10.4f, 10.8f * s), FontStyleBold, UnitPoint);
+        Font tabInactiveF(&ff, std::max(10.4f, 10.8f * s), FontStyleRegular, UnitPoint);
+        REAL tabH = 34.0f * s;
+        SolidBrush baseLine(Color(255, 32, 36, 46));
+        g.FillRectangle(&baseLine, cx, cy + tabH, contentRight - cx, 1.0f);
+        REAL tx = cx;
+        for (int i = 0; i < 6; ++i) {
+            Tab tb = kSetTabs[i];
+            std::wstring lbl = T(kTabNames[tb]);
+            int hid = HIT_KZ_TAB_BASE + static_cast<int>(tb);
+            bool active = (S.tab == tb);
+            bool hov = (g_hoverId == hid);
+            REAL tw = ui::TextW(g, lbl, tabF) + 14.0f * s;
+            SolidBrush tBr(active ? ui::kText : (hov ? Color(255, 205, 211, 222) : Color(255, 134, 142, 156)));
+            g.DrawString(lbl.c_str(), -1, active ? &tabF : &tabInactiveF, RectF(tx, cy, tw, tabH), &sfLeftMid, &tBr);
+            if (active) {
+                SolidBrush ul(ui::Theme().bright);
+                g.FillRectangle(&ul, tx, cy + tabH - 1.5f * s, tw, 2.0f * s);
+            }
+            g_hitZones.push_back({hid, RectF(tx - 4.0f * s, cy, tw + 8.0f * s, tabH + 2.0f * s)});
+            tx += tw + 18.0f * s;
+        }
+        cy += tabH + 16.0f * s;
+    }
     if (S.tab == T_SISTEM) DrawSystemTab(g, cx, cy, contentRight, by - 14.0f * s, s);
-    if (S.tab == T_DESTEK) DrawSupportTab(g, cx, cy, contentRight, by - 14.0f * s, s);
 
+    kzsc::SimResult liveSim{};
+    bool hasLiveSim = false;
     if (S.tab == T_GRAFIK) {
         kzsf::Safe sfBar = kzsf::Profile(S.hw);
         Row* prB = FindRow(R_PRESET);
         int tB = (prB && prB->sel >= 0 && prB->sel < 4) ? prB->sel : (S.hw.bottleneckClass == 0 ? 0 : 2);
-        int estMB = kzsc::EstimateVramMB(tB, SelVal(R_RES), SelVal(R_TEXDETAIL), SelVal(R_FG), sfBar.rtLow);
+        liveSim = kzsc::SimulateCurrent(S.hw, tB, SelVal(R_RES), SelVal(R_UPMODE), SelVal(R_TEXDETAIL),
+                                        atoi(SelVal(R_FPS).c_str()), SelVal(R_FG), sfBar.rtLow);
+        hasLiveSim = true;
+        int estMB = liveSim.estVramMB;
         unsigned long long totMB = S.hw.vramMB > 0 ? S.hw.vramMB : 8192ull;
         double estGB = estMB / 1024.0, totGB = totMB / 1024.0;
         double ratio = std::min(1.15, (double)estMB / (double)totMB);
-        REAL bwV = contentRight - cx, bhV = 42.0f * s;
-        SolidBrush vBg(Color(150, 14, 10, 28));
-        Pen vBd(Color(38, 255, 255, 255), 1.0f * s);
-        DrawRoundFilled(g, cx, cy, bwV, bhV, 8.0f * s, vBg, &vBd);
-        wchar_t vb[160] = {};
-        swprintf(vb, 160, T(L"Canl\x0131 VRAM B\x00FCt\x00E7" L"esi: ~%.1f / %.1f GB  \x2022  Donan\x0131m S\x0131n\x0131f\x0131: %ls"),
-                 estGB, totGB,
-                 S.hw.bottleneckClass == 0 ? T(L"Giri\x015F/Optimizasyon") : (S.hw.bottleneckClass == 2 ? T(L"Y\x00FCksek") : T(L"Orta")));
-        Color barCol = (ratio > 0.92) ? Color(255, 255, 86, 118) : (ratio > 0.78) ? Color(255, 255, 198, 86) : Color(255, 0, 232, 196);
+        REAL bwV = contentRight - cx, bhV = 48.0f * s;
+        SolidBrush vBg(Color(255, 24, 27, 34));
+        Pen vBd(ui::kBorder, 1.0f);
+        DrawRoundFilled(g, cx, cy, bwV, bhV, 7.0f * s, vBg, &vBd);
+        wchar_t vb[200] = {};
+        swprintf(vb, 200, T(L"Canl\u0131 VRAM: ~%.1f / %.1f GB  \u2022  Sim\u00FClasyon: ~%d temel \u2192 ~%d FPS (Ekran: %d Hz)"),
+                 estGB, totGB, liveSim.estBaseFps, liveSim.estOutFps, S.hw.monHz);
+        Color barCol = (ratio > 0.92) ? ui::kRed : (ratio > 0.78) ? ui::kGold : ui::kGreen;
         SolidBrush vcBr(barCol);
-        ui::Text(g, vb, hintFont, cx + 14.0f * s, cy + 5.0f * s, whiteBr);
-        REAL trX = cx + 14.0f * s, trY = cy + 26.0f * s, trW = bwV - 28.0f * s, trH = 7.0f * s;
-        SolidBrush trBg(Color(36, 255, 255, 255));
-        ui::FillRound(g, trX, trY, trW, trH, 3.5f * s, trBg);
-        ui::FillRound(g, trX, trY, std::max(8.0f * s, (REAL)(trW * std::min(1.0, ratio))), trH, 3.5f * s, vcBr);
+        ui::Text(g, ui::Ellipsize(g, vb, optFont, bwV - 28.0f * s), optFont, cx + 14.0f * s, cy + 7.0f * s, whiteBr);
+        REAL trX = cx + 14.0f * s, trY = cy + 32.0f * s, trW = bwV - 28.0f * s, trH = 6.0f * s;
+        SolidBrush trBg(Color(255, 34, 38, 48));
+        ui::FillRound(g, trX, trY, trW, trH, 2.5f * s, trBg);
+        ui::FillRound(g, trX, trY, std::max(8.0f * s, (REAL)(trW * std::min(1.0, ratio))), trH, 2.5f * s, vcBr);
         cy += bhV + 10.0f * s;
     }
 
@@ -2335,7 +3104,7 @@ static void DrawSettings(Graphics& g, REAL sw, REAL sh, REAL s) {
         int slot = 0;
         for (const auto& m : S.mods) {
             if (m.locked) continue;
-            std::wstring lab = ui::Upper(ModLabel(m)) + (m.on ? L"  \x25CF " + std::wstring(T(L"A\x00C7IK")) : L"  \x25CB " + std::wstring(T(L"KAPALI")));
+            std::wstring lab = ui::Upper(ModLabel(m)) + (m.on ? L"  \u25CF " + std::wstring(T(L"A\u00C7IK")) : L"  \u25CB " + std::wstring(T(L"KAPALI")));
             RectF mm;
             g.MeasureString(lab.c_str(), -1, &optFont, PointF(0, 0), &mm);
             REAL pwM = std::min(maxModW, mm.Width + 28.0f * s);
@@ -2357,7 +3126,7 @@ static void DrawSettings(Graphics& g, REAL sw, REAL sh, REAL s) {
                            + ((r.id == R_UPD_PKG && S.ghInstalling) ? 40.0f * s : 0.0f) + 6.0f * s
                            + (r.actions.empty() ? 0.0f : 44.0f * s) + 14.0f * s;
             } else {
-                totalRowH += 50.0f * s;
+                totalRowH += 64.0f * s;
             }
         }
         S.tabScrollMax = std::max(0, static_cast<int>(ceilf(totalRowH - listH)));
@@ -2405,15 +3174,14 @@ static void DrawSettings(Graphics& g, REAL sw, REAL sh, REAL s) {
                 REAL bwBar = std::max(220.0f * s, rowRight - cx - 16.0f * s);
                 REAL bhBar = 14.0f * s;
                 REAL bxBar = cx + 4.0f * s, byBar = ly + 4.0f * s;
-                SolidBrush trBg(Color(210, 18, 12, 34));
-                Pen trPen(Color(90, 255, 255, 255), 1.0f * s);
-                DrawRoundFilled(g, bxBar, byBar, bwBar, bhBar, 7.0f * s, trBg, &trPen);
+                SolidBrush trBg(Color(255, 30, 34, 44));
+                Pen trPen(ui::kBorder, 1.0f);
+                DrawRoundFilled(g, bxBar, byBar, bwBar, bhBar, 5.0f * s, trBg, &trPen);
                 int pctClamped = std::max(2, std::min(100, S.ghPct));
                 REAL fillW = bwBar * (static_cast<REAL>(pctClamped) / 100.0f);
-                LinearGradientBrush fillBr(PointF(bxBar, byBar), PointF(bxBar + bwBar, byBar + bhBar),
-                                           Color(255, 255, 60, 172), Color(255, 0, 245, 212));
-                DrawRoundFilled(g, bxBar, byBar, fillW, bhBar, 7.0f * s, fillBr);
-                SolidBrush cyBr(Color(245, 0, 245, 212));
+                SolidBrush fillBr(ui::kGold);
+                DrawRoundFilled(g, bxBar, byBar, fillW, bhBar, 5.0f * s, fillBr);
+                SolidBrush cyBr(ui::kGold);
                 g.DrawString(S.ghPhase.c_str(), -1, &infoFont, PointF(bxBar, byBar + bhBar + 4.0f * s), &cyBr);
                 ly += 40.0f * s;
             }
@@ -2422,14 +3190,12 @@ static void DrawSettings(Graphics& g, REAL sw, REAL sh, REAL s) {
                 for (const auto& mp : modPills) {
                     int hidM = HIT_KZ_MOD_BASE + mp.slot;
                     float hv = g_animUi.GetHover(hidM);
-                    REAL pxM = cx + mp.rx, pyM = mpTop + mp.ry - 1.2f * hv * s;
+                    REAL pxM = cx + mp.rx, pyM = mpTop + mp.ry;
                     SolidBrush mb(mp.on
-                        ? Color(static_cast<BYTE>(200 + 40 * hv), 14, static_cast<BYTE>(54 + 14 * hv), static_cast<BYTE>(48 + 14 * hv))
-                        : Color(static_cast<BYTE>(175 + 45 * hv), static_cast<BYTE>(24 + 16 * hv), static_cast<BYTE>(18 + 14 * hv), static_cast<BYTE>(38 + 24 * hv)));
-                    Pen mpPen(mp.on
-                        ? Color(static_cast<BYTE>(160 + 85 * hv), 0, 245, 212)
-                        : Color(static_cast<BYTE>(48 + 110 * hv), 255, 255, 255), 1.0f * s);
-                    DrawRoundFilled(g, pxM, pyM, mp.w, mp.h, 9.0f * s, mb, &mpPen);
+                        ? Color(255, static_cast<BYTE>(22 + 8 * hv), static_cast<BYTE>(48 + 10 * hv), static_cast<BYTE>(36 + 8 * hv))
+                        : Color(255, static_cast<BYTE>(24 + 10 * hv), static_cast<BYTE>(27 + 11 * hv), static_cast<BYTE>(34 + 15 * hv)));
+                    Pen mpPen(mp.on ? Color(255, 58, 152, 102) : ui::kBorder, 1.0f);
+                    DrawRoundFilled(g, pxM, pyM, mp.w, mp.h, 7.0f * s, mb, &mpPen);
                     g.DrawString(mp.label.c_str(), -1, &optFont, RectF(pxM, pyM, mp.w, mp.h), &sfCenter, mp.on ? &whiteBr : &mutedBr);
                     pushRowHit(hidM, RectF(pxM, mpTop + mp.ry, mp.w, mp.h));
                 }
@@ -2441,88 +3207,107 @@ static void DrawSettings(Graphics& g, REAL sw, REAL sh, REAL s) {
                 const auto& act = r.actions[ai];
                 RectF m;
                 g.MeasureString(act.second.c_str(), -1, &optFont, PointF(0, 0), &m);
-                REAL bw = m.Width + 36.0f * s, bhA = 36.0f * s;
+                REAL bw = m.Width + 32.0f * s, bhA = 34.0f * s;
                 int hid = HIT_KZ_ACTION_BASE + (int)ri * 8 + (int)ai;
                 float hv = g_animUi.GetHover(hid);
                 bool disabled = S.updBusy && (act.first == A_UPD_CHECK || act.first == A_UPD_NOW || act.first == A_UPD_ROLLBACK);
                 bool primary = (act.first == A_UPD_NOW || act.first == A_PKG_RESTART);
-                bool isDiscord = (act.first == A_OPEN_DISCORD);
-                REAL ayBtn = ay - (disabled ? 0.0f : 1.5f * hv * s);
+                REAL ayBtn = ay;
                 if (primary) {
-                    LinearGradientBrush pb(PointF(ax, ayBtn), PointF(ax + bw, ayBtn + bhA),
-                                           Color(255, 242, static_cast<BYTE>(56 + 34 * hv), static_cast<BYTE>(158 + 30 * hv)),
-                                           Color(255, 255, 146, 86));
-                    DrawRoundFilled(g, ax, ayBtn, bw, bhA, 10.0f * s, pb);
-                } else if (isDiscord) {
-                    LinearGradientBrush db(PointF(ax, ayBtn), PointF(ax + bw, ayBtn + bhA),
-                                           Color(255, static_cast<BYTE>(88 + 18 * hv), static_cast<BYTE>(101 + 20 * hv), 242),
-                                           Color(255, static_cast<BYTE>(71 + 18 * hv), static_cast<BYTE>(82 + 18 * hv), 214));
-                    Pen dp(Color(static_cast<BYTE>(60 + 135 * hv), 255, 255, 255), 1.0f * s);
-                    DrawRoundFilled(g, ax, ayBtn, bw, bhA, 10.0f * s, db, &dp);
+                    const ui::AccentTheme& th = ui::Theme();
+                    SolidBrush pb(Color(255, static_cast<BYTE>(std::min(255.0f, th.top.GetR() + 14.0f * hv)), static_cast<BYTE>(std::min(255.0f, th.top.GetG() + 14.0f * hv)), static_cast<BYTE>(std::min(255.0f, th.top.GetB() + 12.0f * hv))));
+                    Pen pp(th.rim, 1.0f);
+                    DrawRoundFilled(g, ax, ayBtn, bw, bhA, 7.0f * s, pb, &pp);
+                    SolidBrush dt(Color(255, 255, 255, 255));
+                    g.DrawString(act.second.c_str(), -1, &optFont, RectF(ax, ayBtn, bw, bhA), &sfCenter, &dt);
                 } else {
-                    SolidBrush bb(disabled ? Color(120, 30, 26, 40) : Color(static_cast<BYTE>(180 + 45 * hv), static_cast<BYTE>(24 + 14 * hv), static_cast<BYTE>(28 + 20 * hv), static_cast<BYTE>(48 + 30 * hv)));
-                    Pen bp(disabled ? Color(60, 90, 90, 110) : Color(static_cast<BYTE>(34 + 130 * hv), 255, 255, 255), 1.0f * s);
-                    DrawRoundFilled(g, ax, ayBtn, bw, bhA, 10.0f * s, bb, &bp);
+                    SolidBrush bb(disabled ? Color(255, 22, 24, 30) : Color(255, static_cast<BYTE>(24 + 10 * hv), static_cast<BYTE>(27 + 11 * hv), static_cast<BYTE>(34 + 15 * hv)));
+                    Pen bp(disabled ? Color(255, 34, 38, 48) : Color(255, static_cast<BYTE>(43 + 22 * hv), static_cast<BYTE>(48 + 23 * hv), static_cast<BYTE>(61 + 28 * hv)), 1.0f);
+                    DrawRoundFilled(g, ax, ayBtn, bw, bhA, 7.0f * s, bb, &bp);
+                    g.DrawString(act.second.c_str(), -1, &optFont, RectF(ax, ayBtn, bw, bhA), &sfCenter, disabled ? &mutedBr : &whiteBr);
                 }
-                g.DrawString(act.second.c_str(), -1, &optFont, RectF(ax, ayBtn, bw, bhA), &sfCenter, disabled ? &mutedBr : &whiteBr);
                 if (!disabled) pushRowHit(hid, RectF(ax, ay, bw, bhA));
                 ax += bw + 10.0f * s;
             }
             cy = ay + (r.actions.empty() ? 0.0f : 44.0f * s) + 14.0f * s;
             continue;
         }
-        if (useRowScroll && (cy + 50.0f * s < listTop - 4.0f || cy > listBottom + 4.0f)) {
-            cy += 50.0f * s;
+        if (useRowScroll && (cy + 64.0f * s < listTop - 4.0f || cy > listBottom + 4.0f)) {
+            cy += 64.0f * s;
             continue;
         }
 
         g.DrawString(r.label.c_str(), -1, &labelFont, PointF(cx, cy + 2.0f * s), &whiteBr);
-        if (!r.hint.empty()) g.DrawString(r.hint.c_str(), -1, &hintFont, RectF(cx, cy + 24.0f * s, optX - cx - 12.0f * s, 28.0f * s), nullptr, &mutedBr);
+        std::wstring hintText = r.hint;
+        SolidBrush* hintBr = &mutedBr;
+        if (r.id == R_FPS) {
+            int baseFps = atoi(SelVal(R_FPS).c_str());
+            std::string fgVal = Lower(SelVal(R_FG));
+            int mult = kzsc::FgMult(fgVal.c_str());
+            if (hasLiveSim && baseFps > liveSim.estBaseFps + 4) {
+                wchar_t hb[160] = {};
+                if (mult > 1)
+                    swprintf(hb, 160, T(L"Tavan %d FPS (beklenen temel ~%d \u00D7 %dX = ~%d FPS)"), baseFps, liveSim.estBaseFps, mult, liveSim.estOutFps);
+                else
+                    swprintf(hb, 160, T(L"Tavan %d FPS (beklenen temel ~%d FPS, FG kapal\u0131)"), baseFps, liveSim.estBaseFps);
+                hintText = hb;
+                hintBr = &cyanBr;
+            } else if (baseFps > 0 && mult > 1) {
+                wchar_t hb[128] = {};
+                swprintf(hb, 128, T(L"Temel FPS \u2014 %dX ile \u00E7\u0131k\u0131\u015F: ~%d FPS"), mult, baseFps * mult);
+                hintText = hb;
+                hintBr = &cyanBr;
+            } else {
+                hintText = T(L"Do\u011Frudan hedef kare h\u0131z\u0131 (Kare Olu\u015Fturma kapal\u0131)");
+            }
+        }
+        if (!hintText.empty()) g.DrawString(hintText.c_str(), -1, &hintFont, RectF(cx, cy + 22.0f * s, optX - cx - 12.0f * s, 38.0f * s), nullptr, hintBr);
 
         if (r.kind == K_CHOICE) {
-            REAL ox = optX, oh = 34.0f * s;
+            REAL ox = optX, oh = 36.0f * s;
             for (size_t oi = 0; oi < r.opts.size(); ++oi) {
                 RectF m;
                 g.MeasureString(r.opts[oi].label.c_str(), -1, &optFont, PointF(0, 0), &m);
-                REAL ow = std::max(m.Width + 28.0f * s, 58.0f * s);
+                REAL ow = std::max(m.Width + 24.0f * s, 52.0f * s);
                 if (ox + ow > rowRight) break;
                 int hid = HIT_KZ_OPT_BASE + (int)ri * 20 + (int)oi;
                 bool sel = (r.sel == (int)oi);
                 float hv = g_animUi.GetHover(hid);
-                REAL pyPill = cy - (sel ? 0.0f : 1.2f * hv * s);
+                REAL pyPill = cy;
                 if (sel) {
-                    LinearGradientBrush sb(PointF(ox, pyPill), PointF(ox + ow, pyPill + oh), ui::kPink, ui::kOrange);
-                    DrawRoundFilled(g, ox, pyPill, ow, oh, 17.0f * s, sb);
-                    Pen sr(Color(static_cast<BYTE>(95 + 80 * hv), 255, 255, 255), 1.0f * s);
-                    ui::StrokeRound(g, ox, pyPill, ow, oh, 17.0f * s, sr);
+                    const ui::AccentTheme& th = ui::Theme();
+                    SolidBrush sb(th.top);
+                    Pen sp(th.rim, 1.0f);
+                    DrawRoundFilled(g, ox, pyPill, ow, oh, 6.0f * s, sb, &sp);
+                    SolidBrush dt(Color(255, 255, 255, 255));
+                    g.DrawString(r.opts[oi].label.c_str(), -1, &optFont, RectF(ox, pyPill, ow, oh), &sfCenter, &dt);
                 } else {
-                    SolidBrush ob(Color(static_cast<BYTE>(175 + 48 * hv), static_cast<BYTE>(22 + 18 * hv), static_cast<BYTE>(16 + 16 * hv), static_cast<BYTE>(38 + 28 * hv)));
-                    Pen op(Color(static_cast<BYTE>(34 + 120 * hv), 255, 255, 255), 1.0f * s);
-                    DrawRoundFilled(g, ox, pyPill, ow, oh, 17.0f * s, ob, &op);
+                    SolidBrush ob(Color(255, static_cast<BYTE>(24 + 10 * hv), static_cast<BYTE>(27 + 11 * hv), static_cast<BYTE>(34 + 15 * hv)));
+                    Pen op(Color(255, static_cast<BYTE>(40 + 22 * hv), static_cast<BYTE>(44 + 22 * hv), static_cast<BYTE>(56 + 26 * hv)), 1.0f);
+                    DrawRoundFilled(g, ox, pyPill, ow, oh, 6.0f * s, ob, &op);
+                    g.DrawString(r.opts[oi].label.c_str(), -1, &optFont, RectF(ox, pyPill, ow, oh), &sfCenter, &mutedBr);
                 }
-                g.DrawString(r.opts[oi].label.c_str(), -1, &optFont, RectF(ox, pyPill, ow, oh), &sfCenter, &whiteBr);
                 pushRowHit(hid, RectF(ox, cy, ow, oh));
-                ox += ow + 8.0f * s;
+                ox += ow + 7.0f * s;
             }
             if (r.id == R_KEYS) {
-                std::wstring rst = T(L"VARSAYILANA SIFIRLA");
-                Font gbF(&hf, 10.6f * s, FontStyleRegular, UnitPoint);
-                REAL rw = std::max(196.0f * s, ui::TrackW(g, rst, gbF, 1.5f * s) + 34.0f * s);
+                std::wstring rst = T(L"Varsay\u0131lana S\u0131" L"f\u0131rla");
+                REAL rw = std::max(166.0f * s, ui::TextW(g, rst, optFont) + 30.0f * s);
                 if (ox + rw <= rowRight) {
-                    ui::GhostBtn(g, HIT_KZ_BIND_RESET, rowRight - rw, cy - 1.0f * s, rw, oh + 2.0f * s, rst, s);
+                    ui::GhostBtn(g, HIT_KZ_BIND_RESET, rowRight - rw, cy, rw, oh, rst, s);
                 }
             }
         } else if (r.kind == K_TEXT) {
-            REAL fw = std::min(380.0f * s, rowRight - optX), fh = 36.0f * s;
+            REAL fw = std::min(380.0f * s, rowRight - optX), fh = 34.0f * s;
             bool foc = (S.focusRow == (int)ri);
-            SolidBrush fb(Color(255, 11, 8, 22));
-            Pen fp(foc ? Color(255, 0, 245, 212) : Color(150, 120, 110, 160), (foc ? 1.8f : 1.1f) * s);
+            SolidBrush fb(Color(255, 11, 12, 15));
+            Pen fp(foc ? ui::kGold : ui::kBorder, (foc ? 1.4f : 1.0f));
             DrawRoundFilled(g, optX, cy - 1.0f * s, fw, fh, 6.0f * s, fb, &fp);
             std::wstring disp = r.text + ((foc && (GetTickCount64() / 500) % 2 == 0) ? L"|" : L"");
             g.DrawString(disp.c_str(), -1, &optFont, RectF(optX + 14.0f * s, cy - 1.0f * s, fw - 28.0f * s, fh), &sfLeftMid, &whiteBr);
             pushRowHit(HIT_KZ_FIELD_BASE + (int)ri, RectF(optX, cy - 1.0f * s, fw, fh));
         }
-        cy += 50.0f * s;
+        cy += 64.0f * s;
     }
 
     if (useRowScroll) {
@@ -2531,7 +3316,7 @@ static void DrawSettings(Graphics& g, REAL sw, REAL sh, REAL s) {
             REAL sbX = contentRight - 6.0f * s, sbY = listTop + 4.0f * s, sbH = listH - 8.0f * s;
             REAL thumbH = std::max(28.0f * s, sbH * listH / std::max(listH, totalRowH));
             REAL thumbY = sbY + (sbH - thumbH) * static_cast<REAL>(S.tabScroll) / static_cast<REAL>(S.tabScrollMax);
-            SolidBrush trk(Color(34, 255, 255, 255)), thm(ui::A(ui::kPink, 185));
+            SolidBrush trk(Color(255, 24, 27, 34)), thm(Color(255, 58, 65, 80));
             ui::FillRound(g, sbX, sbY, 4.0f * s, sbH, 2.0f * s, trk);
             ui::FillRound(g, sbX, thumbY, 4.0f * s, thumbH, 2.0f * s, thm);
         }
@@ -2572,20 +3357,18 @@ static void DrawSettings(Graphics& g, REAL sw, REAL sh, REAL s) {
         S.bindVisRows = visRows;
         S.bindScroll = std::max(0, std::min(S.bindScroll, std::max(0, totalRows - visRows)));
 
-        Font capF(&hf, 8.6f * s, FontStyleRegular, UnitPoint);
+        Font capF(&sf, std::max(7.6f, 8.0f * s), FontStyleBold, UnitPoint);
         for (int rIdx = S.bindScroll; rIdx < std::min(totalRows, S.bindScroll + visRows); ++rIdx) {
             const BindVisRow& vr = vrows[rIdx];
             REAL rowY = gridY + pad + (rIdx - S.bindScroll) * (cellH + rowGap);
             if (vr.isHeader) {
-                std::unique_ptr<LinearGradientBrush> accent(ui::Vice(gridX + pad, gridX + pad + 24.0f * s));
-                ui::FillRound(g, gridX + pad, rowY + cellH * 0.5f - 2.0f * s, 18.0f * s, 4.0f * s, 2.0f * s, *accent);
                 std::wstring catTitle = vr.title ? T(vr.title) : L"";
-                ui::Track(g, catTitle, capF, gridX + pad + 26.0f * s, rowY + (cellH - capF.GetHeight(&g)) * 0.5f, cyanBr, 1.8f * s);
-                REAL lineX = gridX + pad + 36.0f * s + ui::TrackW(g, catTitle, capF, 1.8f * s);
+                ui::Text(g, catTitle, capF, gridX + pad, rowY + (cellH - capF.GetHeight(&g)) * 0.5f, cyanBr);
+                REAL lineX = gridX + pad + 12.0f * s + ui::TextW(g, catTitle, capF);
                 REAL lineRight = gridX + gridW - pad - 14.0f * s;
                 if (lineRight > lineX + 12.0f * s) {
-                    SolidBrush divBr(Color(34, 255, 255, 255));
-                    g.FillRectangle(&divBr, lineX, rowY + cellH * 0.5f, lineRight - lineX, 1.0f * s);
+                    SolidBrush divBr(Color(255, 32, 36, 46));
+                    g.FillRectangle(&divBr, lineX, rowY + cellH * 0.5f, lineRight - lineX, 1.0f);
                 }
                 continue;
             }
@@ -2600,25 +3383,25 @@ static void DrawSettings(Graphics& g, REAL sw, REAL sh, REAL s) {
                 bool hov = (g_hoverId == hid);
                 bool mod = (kb.cur != kb.loaded);
 
-                SolidBrush cBg(cap ? Color(220, 20, 56, 68) : (hov ? Color(200, 34, 25, 58) : Color(150, 20, 15, 36)));
-                Pen cBd(cap ? ui::kCyan : (hov ? Color(210, 0, 245, 212) : (mod ? ui::kOrange : Color(42, 255, 255, 255))), (cap ? 1.6f : 1.0f) * s);
+                SolidBrush cBg(cap ? Color(255, 38, 32, 24) : (hov ? ui::kSurfaceHi : Color(255, 22, 25, 32)));
+                Pen cBd(cap ? ui::kGold : (hov ? Color(255, 62, 68, 84) : (mod ? ui::kGoldDim : Color(255, 37, 41, 52))), (cap ? 1.4f : 1.0f));
                 ui::FillRound(g, bx, rowY, colW, cellH, 6.0f * s, cBg);
                 ui::StrokeRound(g, bx, rowY, colW, cellH, 6.0f * s, cBd);
 
                 std::wstring actLab = ui::Ellipsize(g, T(kb.label), optFont, colW * 0.54f);
                 g.DrawString(actLab.c_str(), -1, &optFont, RectF(bx + 12.0f * s, rowY, colW * 0.54f, cellH), &sfLeftMid, &whiteBr);
 
-                std::wstring keyText = cap ? T(L"TU\x015E" L"A BASIN...") : W(kb.cur);
+                std::wstring keyText = cap ? T(L"TU\u015E" L"A BASIN...") : W(kb.cur);
                 REAL pillW = std::max(92.0f * s, std::min(colW * 0.42f, ui::TextW(g, keyText, optFont) + 20.0f * s));
                 REAL pillX = bx + colW - pillW - 7.0f * s, pillY = rowY + 4.0f * s, pillH = cellH - 8.0f * s;
                 if (cap) {
-                    SolidBrush kBg(ui::A(ui::kCyan, 52));
-                    Pen kBd(ui::kCyan, 1.3f * s);
+                    SolidBrush kBg(Color(42, 223, 170, 98));
+                    Pen kBd(ui::kGold, 1.2f);
                     ui::FillRound(g, pillX, pillY, pillW, pillH, 5.0f * s, kBg);
                     ui::StrokeRound(g, pillX, pillY, pillW, pillH, 5.0f * s, kBd);
                 } else {
-                    SolidBrush kBg(Color(195, 14, 10, 26));
-                    Pen kBd(mod ? ui::kOrange : Color(76, 255, 255, 255), 1.0f * s);
+                    SolidBrush kBg(Color(255, 16, 18, 23));
+                    Pen kBd(mod ? ui::kGoldDim : Color(255, 48, 53, 66), 1.0f);
                     ui::FillRound(g, pillX, pillY, pillW, pillH, 5.0f * s, kBg);
                     ui::StrokeRound(g, pillX, pillY, pillW, pillH, 5.0f * s, kBd);
                 }
@@ -2630,20 +3413,20 @@ static void DrawSettings(Graphics& g, REAL sw, REAL sh, REAL s) {
             REAL sbX = gridX + gridW - 8.0f * s, sbY = gridY + pad, sbH = gridH - pad * 2;
             REAL thumbH = std::max(24.0f * s, sbH * visRows / totalRows);
             REAL thumbY = sbY + (sbH - thumbH) * S.bindScroll / std::max(1, totalRows - visRows);
-            SolidBrush trk(Color(34, 255, 255, 255)), thm(ui::A(ui::kPink, 180));
+            SolidBrush trk(Color(255, 24, 27, 34)), thm(Color(255, 58, 65, 80));
             ui::FillRound(g, sbX, sbY, 4.0f * s, sbH, 2.0f * s, trk);
             ui::FillRound(g, sbX, thumbY, 4.0f * s, thumbH, 2.0f * s, thm);
         }
         std::wstring hintBar = (S.bindCapture >= 0)
             ? T(L"Klavye tu\u015Funa veya fare d\u00FC\u011Fmesine bas (Sol T\u0131k i\u00E7in bu kutuya tekrar t\u0131kla)  \u2022  ESC: \u0130ptal")
-            : T(L"Tu\x015Fu de\x011Fi\x015Ftirmek i\x00E7in t\x0131kla, kayd\x0131rmak i\x00E7in fare tekerini kullan  \x2022  1/2/3: Sinyal  \x2022  4: HUD  \x2022  F4: Kozmos Men\x00FC");
+            : T(L"Tu\u015Fu de\u011Fi\u015Ftirmek i\u00E7in t\u0131kla, kayd\u0131rmak i\u00E7in fare tekerini kullan  \u2022  1/2/3: Sinyal  \u2022  4: HUD  \u2022  F4: Kozmos Men\u00FC");
         g.DrawString(hintBar.c_str(), -1, &infoFont, PointF(cx, gridY + gridH + 8.0f * s), S.bindCapture >= 0 ? &cyanBr : &mutedBr);
     }
 
     bool anyChange = AnyChange();
-    ui::GhostBtn(g, HIT_KZ_BACK, bxBack, by, bwBack, bh, anyChange ? T(L"VAZGE\x00C7") : T(L"GER\x0130"), s);
+    ui::GhostBtn(g, HIT_KZ_BACK, bxBack, by, bwBack, bh, anyChange ? T(L"VAZGE\u00C7") : T(L"GER\u0130"), s);
     ui::PrimaryBtn(g, HIT_KZ_SAVE, bxSave, by, bwSave, bh, T(L"KAYDET"), s, false, anyChange);
-    if (anyChange) g.DrawString(T(L"Kaydedilmemi\x015F de\x011Fi\x015Fiklikler var"), -1, &hintFont, PointF(cx, by + 15.0f * s), &pinkBr);
+    if (anyChange) g.DrawString(T(L"Kaydedilmemi\u015F de\u011Fi\u015Fiklikler var"), -1, &hintFont, PointF(cx, by + 15.0f * s), &pinkBr);
 }
 
 // Ayarlar ekranindaki tiklama. true: ayarlardan cikildi
@@ -2665,7 +3448,7 @@ static bool SettingsClick(HWND hwnd, int act) {
         std::string curProf = SelVal(R_KEYS);
         if (curProf.empty()) curProf = "kozmos-ozel";
         ResetBindsToDefault(curProf);
-        ShowToast(T(L"Varsay\x0131lan tu\x015Flar y\x00FCklendi: KAYDET ile uygula"));
+        ShowToast(T(L"Varsay\u0131lan tu\u015Flar y\u00FCklendi: KAYDET ile uygula"));
         return false;
     }
     if (act >= HIT_KZ_SYS_LEVEL && act < HIT_KZ_SYS_LEVEL + 4) { S.sysLevel = act - HIT_KZ_SYS_LEVEL; return false; }
@@ -2694,6 +3477,7 @@ static bool SettingsClick(HWND hwnd, int act) {
             if (r.id == R_SIMPLE_MODE) OnSimpleModePicked(oi);
             if (r.id == R_PRESET) OnTierPicked(oi);
             if (r.id == R_KEYS) LoadBindsFromProfile(r.opts[oi].value, false);
+            if (r.id == R_ACCENT) { ui::SetAccentByName(r.opts[oi].value); BuildBgCaches(hwnd); }
         }
         S.focusRow = -1;
         return false;
@@ -2712,7 +3496,7 @@ static bool SettingsClick(HWND hwnd, int act) {
         std::wstring err;
         int n = Save(err);
         if (n < 0) ShowToast(T(L"Kaydedilemedi: ") + err);
-        else ShowToast(n ? T(L"Ayarlar kaydedildi \x2714") : T(L"De\x011Fi\x015Fiklik yok"));
+        else ShowToast(n ? T(L"Ayarlar kaydedildi \u2714") : T(L"De\u011Fi\u015Fiklik yok"));
         return false;
     }
     if (act == HIT_KZ_BACK) return true;

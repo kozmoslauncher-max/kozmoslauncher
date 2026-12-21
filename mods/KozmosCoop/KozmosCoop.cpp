@@ -17,6 +17,7 @@
 #include <type_traits>
 #include <unordered_map>
 #include <vector>
+#include "../KozmosKeys/KozmosModBus.h"
 
 #pragma pack(push, 1)
 struct Entity {
@@ -52,6 +53,8 @@ typedef void (*FnKeyboardUnregister)(KeyboardHandler handler);
 typedef void (*FnBlockGameInput)(uint32_t what);
 typedef void (*FnDrawRect)(float x, float y, float w, float h, uint32_t rgba);
 typedef void (*FnDrawText)(const char* utf8, float x, float y, float size, uint32_t rgba, int align);
+typedef int (*FnCreateTexture)(const char* utf8Path);
+typedef void (*FnDrawImage)(int texture, float x, float y, float w, float h, float opacity);
 typedef void (*FnShowNotification)(const char* utf8);
 typedef BOOL (*FnSpawnVehicle)(uint64_t modelKey, Vector3 pos, float heading, Entity* out);
 typedef BOOL (*FnSpawnPed)(uint64_t modelKey, Vector3 pos, float heading, Entity* out);
@@ -228,6 +231,43 @@ static FnKeyboardUnregister g_keyboardUnregister = nullptr;
 static FnBlockGameInput g_blockGameInput = nullptr;
 static FnDrawRect g_drawRect = nullptr;
 static FnDrawText g_drawText = nullptr;
+static FnCreateTexture g_createTexture = nullptr;
+static FnDrawImage g_drawImage = nullptr;
+
+struct CoopUiTex {
+    bool tried = false;
+    int panel = -1, banner = -1, rowSel = -1, rowIdle = -1, toast = -1;
+    int swOn = -1, swOff = -1, keycap = -1;
+};
+static CoopUiTex g_coopUiTex;
+
+static int LoadCoopUiPng(const wchar_t* fileName) {
+    if (!g_createTexture || !g_thisModule) return -1;
+    wchar_t modPath[MAX_PATH] = {};
+    if (!GetModuleFileNameW(g_thisModule, modPath, MAX_PATH)) return -1;
+    wchar_t* slash = wcsrchr(modPath, L'\\');
+    if (!slash) return -1;
+    *(slash + 1) = L'\0';
+    wchar_t full[MAX_PATH] = {};
+    swprintf_s(full, L"%sKozmosCoop\\ui\\%s", modPath, fileName);
+    if (GetFileAttributesW(full) == INVALID_FILE_ATTRIBUTES) return -1;
+    char utf8[MAX_PATH * 3] = {};
+    if (!WideCharToMultiByte(CP_UTF8, 0, full, -1, utf8, sizeof(utf8), nullptr, nullptr)) return -1;
+    return g_createTexture(utf8);
+}
+
+static void EnsureCoopUiTextures() {
+    if (g_coopUiTex.tried || !g_createTexture) return;
+    g_coopUiTex.tried = true;
+    g_coopUiTex.panel   = LoadCoopUiPng(L"kz_panel.png");
+    g_coopUiTex.banner  = LoadCoopUiPng(L"kz_banner.png");
+    g_coopUiTex.rowSel  = LoadCoopUiPng(L"kz_row_sel.png");
+    g_coopUiTex.rowIdle = LoadCoopUiPng(L"kz_row_idle.png");
+    g_coopUiTex.toast   = LoadCoopUiPng(L"kz_toast.png");
+    g_coopUiTex.swOn    = LoadCoopUiPng(L"kz_switch_on.png");
+    g_coopUiTex.swOff   = LoadCoopUiPng(L"kz_switch_off.png");
+    g_coopUiTex.keycap  = LoadCoopUiPng(L"kz_keycap.png");
+}
 static FnShowNotification g_showNotification = nullptr;
 static FnSpawnVehicle g_spawnVehicle = nullptr;
 static FnSpawnPed g_spawnPed = nullptr;
@@ -1405,6 +1445,7 @@ static void ExecuteMenuRow(int row) {
 static void OnKeyEvent(DWORD key, WORD /*repeats*/, BYTE /*scanCode*/, BOOL /*isExtended*/,
                        BOOL isWithAlt, BOOL wasDownBefore, BOOL isUpNow) {
     if (isUpNow || isWithAlt) return;
+    if (!kozmos_bus::isEnabled(kozmos_bus::MOD_COOP) || kozmos_bus::isPanelOpen()) return;
 
     if (key == VK_F2 && !wasDownBefore) {
         bool open = !g_menuOpen.load();
@@ -2162,7 +2203,13 @@ static void PurgePedsHelper(const Entity& myPed, Vector3 myPos, float maxDist, b
 static void DrawMenuAndHud(bool peerConn, float remoteDist, int remoteHp, int remoteMaxHp,
                            bool hasTagPos, Vector3 tagWorldPos, bool drawTag,
                            bool showRidePrompt, const char* dropPrompt) {
+    if (!kozmos_bus::isEnabled(kozmos_bus::MOD_COOP)) {
+        if (g_menuOpen.load()) { g_menuOpen.store(false); g_editField.store(EDIT_NONE); }
+        return;
+    }
     if (!g_drawRect || !g_drawText) return;
+    EnsureCoopUiTextures();
+    const bool hasImg = (g_drawImage != nullptr);
 
     // 1. Smoothed floating 3D nametag
     if (peerConn && hasTagPos && drawTag) {
@@ -2179,16 +2226,16 @@ static void DrawMenuAndHud(bool peerConn, float remoteDist, int remoteHp, int re
             float sy = syBuf[0];
             float bgW = 0.068f;
             float bgH = 0.029f;
-            g_drawRect(sx - bgW * 0.5f, sy - 0.032f, bgW, bgH, 0x0E0A1AC0u);
-            g_drawText(nameBuf, sx, sy - 0.030f, 0.017f, 0x00F5D4FFu, 1);
+            g_drawRect(sx - bgW * 0.5f, sy - 0.032f, bgW, bgH, 0x0C0E13D8u);
+            g_drawText(nameBuf, sx, sy - 0.030f, 0.017f, 0xF2F4F8FFu, 1);
 
             float hpFrac = (remoteMaxHp > 0)
                 ? std::max(0.0f, std::min(1.0f, static_cast<float>(remoteHp) / static_cast<float>(remoteMaxHp)))
                 : 1.0f;
             float barW = 0.048f;
             float barH = 0.0045f;
-            g_drawRect(sx - barW * 0.5f, sy - 0.008f, barW, barH, 0x000000CCu);
-            g_drawRect(sx - barW * 0.5f, sy - 0.008f, barW * hpFrac, barH, 0xFF3CACFFu);
+            g_drawRect(sx - barW * 0.5f, sy - 0.008f, barW, barH, 0x1C2029D8u);
+            g_drawRect(sx - barW * 0.5f, sy - 0.008f, barW * hpFrac, barH, 0x4AC986FFu);
         }
     }
 
@@ -2201,20 +2248,20 @@ static void DrawMenuAndHud(bool peerConn, float remoteDist, int remoteHp, int re
                                        reinterpret_cast<uint64_t>(sxBuf), reinterpret_cast<uint64_t>(syBuf));
         if (onScreen && sxBuf[0] >= 0.05f && sxBuf[0] <= 0.95f && syBuf[0] >= 0.05f && syBuf[0] <= 0.95f) {
             const char* lbl = (d.kind == 2) ? "[CAN PAKETI]" : "[SILAH]";
-            g_drawRect(sxBuf[0] - 0.038f, syBuf[0] - 0.014f, 0.076f, 0.022f, 0x100B1ED0u);
-            g_drawText(lbl, sxBuf[0], syBuf[0] - 0.011f, 0.014f, 0xFFD166FFu, 1);
+            g_drawRect(sxBuf[0] - 0.038f, syBuf[0] - 0.014f, 0.076f, 0.022f, 0x0D0F14D8u);
+            g_drawText(lbl, sxBuf[0], syBuf[0] - 0.011f, 0.014f, 0xDFAA62FFu, 1);
         }
     }
 
     // 3. Bottom-center natural action prompts ([F] Carona / [E] Esya Al)
     if (dropPrompt && dropPrompt[0]) {
-        g_drawRect(0.39f, 0.85f, 0.22f, 0.032f, 0x100B1ED8u);
-        g_drawRect(0.39f, 0.85f, 0.003f, 0.032f, 0xFFD166FFu);
-        g_drawText(dropPrompt, 0.50f, 0.856f, 0.0165f, 0xFFFFFFFFu, 1);
+        if (hasImg && g_coopUiTex.toast >= 0) g_drawImage(g_coopUiTex.toast, 0.39f, 0.85f, 0.22f, 0.034f, 0.96f);
+        else { g_drawRect(0.39f, 0.85f, 0.22f, 0.032f, 0x0D0F14E8u); g_drawRect(0.39f, 0.85f, 0.0028f, 0.032f, 0xDFAA62FFu); }
+        g_drawText(dropPrompt, 0.50f, 0.857f, 0.0156f, 0xF2F4F8FFu, 1);
     } else if (showRidePrompt) {
-        g_drawRect(0.38f, 0.85f, 0.24f, 0.032f, 0x100B1ED8u);
-        g_drawRect(0.38f, 0.85f, 0.003f, 0.032f, 0x00F5D4FFu);
-        g_drawText("[F] Arkadasin Arabasina Bin", 0.50f, 0.856f, 0.0165f, 0xFFFFFFFFu, 1);
+        if (hasImg && g_coopUiTex.toast >= 0) g_drawImage(g_coopUiTex.toast, 0.38f, 0.85f, 0.24f, 0.034f, 0.96f);
+        else { g_drawRect(0.38f, 0.85f, 0.24f, 0.032f, 0x0D0F14E8u); g_drawRect(0.38f, 0.85f, 0.0028f, 0.032f, 0xDFAA62FFu); }
+        g_drawText("[F] Arkadasin Arabasina Bin", 0.50f, 0.857f, 0.0156f, 0xF2F4F8FFu, 1);
     }
 
     // 4. Always-on subtle top-right Co-op badge
@@ -2229,9 +2276,14 @@ static void DrawMenuAndHud(bool peerConn, float remoteDist, int remoteHp, int re
         } else {
             snprintf(hud, sizeof(hud), mode == MODE_HOST ? "KOZMOS CO-OP BETA | Sunucu Acik (Bekleniyor)" : "KOZMOS CO-OP BETA | Baglaniliyor...");
         }
-        g_drawRect(0.685f, 0.015f, 0.300f, 0.028f, 0x100B1EC8u);
-        g_drawRect(0.685f, 0.015f, 0.003f, 0.028f, peerConn ? 0x00F5D4FFu : 0xFF3CACFFu);
-        g_drawText(hud, 0.693f, 0.020f, 0.0150f, 0xF8F8FFFFu, 0);
+        if (hasImg && g_coopUiTex.toast >= 0) {
+            g_drawImage(g_coopUiTex.toast, 0.685f, 0.015f, 0.300f, 0.030f, 0.96f);
+            if (peerConn) g_drawRect(0.685f, 0.015f, 0.0026f, 0.030f, 0x4AC986FFu);
+        } else {
+            g_drawRect(0.685f, 0.015f, 0.300f, 0.028f, 0x0D0F14E6u);
+            g_drawRect(0.685f, 0.015f, 0.0028f, 0.028f, peerConn ? 0x4AC986FFu : 0xDFAA62FFu);
+        }
+        g_drawText(hud, 0.695f, 0.021f, 0.0145f, 0xF2F4F8FFu, 0);
     }
 
     // 5. F2 Menu
@@ -2257,18 +2309,38 @@ static void DrawMenuAndHud(bool peerConn, float remoteDist, int remoteHp, int re
 
     int tm = g_trafficModeUi.load();
     static constexpr int kRowCount = 12;
-    const float mx = 0.650f, my = 0.11f, mw = 0.330f, rowH = 0.031f;
-    const float headH = 0.090f;
+    const float mx = 0.642f, my = 0.105f, mw = 0.338f, rowH = 0.0325f;
+    const float headH = 0.094f;
     const float footH = 0.068f;
     const float totalH = headH + kRowCount * rowH + footH;
+    const float bwX = 0.0009f, bwY = 0.0014f;
 
-    g_drawRect(mx, my, mw, totalH, 0x100B1CE0u);
-    g_drawRect(mx, my, mw, 0.004f, 0xFF3CACFFu);
-    g_drawText(reinterpret_cast<const char*>(u8"KOZMOS CO-OP \u2022 BETA  [F2]"), mx + 0.012f, my + 0.010f, 0.0205f, 0xFF56B8FFu, 0);
+    if (hasImg && g_coopUiTex.panel >= 0) {
+        g_drawImage(g_coopUiTex.panel, mx, my, mw, totalH, 0.97f);
+    } else {
+        g_drawRect(mx, my, mw, totalH, 0x0C0E13F2u);
+        g_drawRect(mx, my, mw, 0.0024f, 0xDFAA62CCu);
+    }
+    if (hasImg && g_coopUiTex.banner >= 0) {
+        g_drawImage(g_coopUiTex.banner, mx + 0.003f, my + 0.003f, mw - 0.006f, headH - 0.005f, 0.95f);
+    }
+    g_drawRect(mx + 0.005f, my + headH - 0.002f, mw - 0.010f, bwY, 0xFFFFFF16u);
+    g_drawText(reinterpret_cast<const char*>(u8"KOZMOS CO-OP \u2022 BETA"), mx + 0.015f, my + 0.013f, 0.0195f, 0xF2F4F8FFu, 0);
 
-    g_drawRect(mx + 0.008f, my + 0.037f, mw - 0.016f, 0.022f, 0xFFA25434u);
-    g_drawRect(mx + 0.008f, my + 0.037f, 0.003f, 0.022f, 0xFFA254FFu);
-    g_drawText(reinterpret_cast<const char*>(u8"YAPIM A\u015EAMASINDA (BETA) \u2022 Geli\u015Ftirme s\u00FCr\u00FCyor"), mx + 0.017f, my + 0.041f, 0.0130f, 0xFFD166FFu, 0);
+    // Tactile F2 keycap badge
+    const float f2w = 0.022f, f2h = 0.036f;
+    const float f2x = mx + mw - 0.014f - f2w, f2y = my + 0.010f;
+    if (hasImg && g_coopUiTex.keycap >= 0) g_drawImage(g_coopUiTex.keycap, f2x, f2y, f2w, f2h, 0.98f);
+    else g_drawRect(f2x, f2y, f2w, f2h, 0x1B1F28FFu);
+    g_drawText("F2", f2x + f2w * 0.5f, f2y + f2h * 0.5f - 0.0085f, 0.0132f, 0xDFAA62FFu, 1);
+
+    if (hasImg && g_coopUiTex.toast >= 0) {
+        g_drawImage(g_coopUiTex.toast, mx + 0.012f, my + 0.041f, mw - 0.024f, 0.022f, 0.92f);
+    } else {
+        g_drawRect(mx + 0.012f, my + 0.041f, mw - 0.024f, 0.022f, 0x1F1B14E0u);
+        g_drawRect(mx + 0.012f, my + 0.041f, 0.0024f, 0.022f, 0xDFAA62FFu);
+    }
+    g_drawText(reinterpret_cast<const char*>(u8"YAPIM A\u015EAMASINDA (BETA) \u2022 Geli\u015Ftirme s\u00FCr\u00FCyor"), mx + 0.021f, my + 0.044f, 0.0126f, 0xE8C58EFFu, 0);
 
     char sub[128];
     if (mode == MODE_HOST) {
@@ -2278,7 +2350,7 @@ static void DrawMenuAndHud(bool peerConn, float remoteDist, int remoteHp, int re
     } else {
         snprintf(sub, sizeof(sub), "Radmin/Hamachi IP: %s", ipsSnap.c_str());
     }
-    g_drawText(sub, mx + 0.012f, my + 0.065f, 0.0140f, 0x00F5D4FFu, 0);
+    g_drawText(sub, mx + 0.015f, my + 0.068f, 0.0136f, 0x9BA3B2FFu, 0);
 
     char rows[kRowCount][96];
     snprintf(rows[0], sizeof(rows[0]), "Sunucu Kur (Host)");
@@ -2292,30 +2364,52 @@ static void DrawMenuAndHud(bool peerConn, float remoteDist, int remoteHp, int re
     snprintf(rows[7], sizeof(rows[7]), "Arkadasa Isinlan");
     snprintf(rows[8], sizeof(rows[8]), "Arkadasin Arabasina Bin [F]");
     snprintf(rows[9], sizeof(rows[9]), "Silah / Can Paketi Birak [J]");
-    snprintf(rows[10], sizeof(rows[10]), "PvP Hasar: %s", cfg.pvpDamage ? "Acik" : "Kapali");
+    snprintf(rows[10], sizeof(rows[10]), "PvP Hasar");
     snprintf(rows[11], sizeof(rows[11]), "Baglantiyi Kes");
 
     for (int i = 0; i < kRowCount; ++i) {
-        float ry = my + headH + i * rowH;
+        float ry = my + headH + i * rowH + 0.002f;
+        float rx = mx + 0.010f, rw = mw - 0.020f, rh = rowH - 0.003f;
         bool isSel = (i == sel);
-        if (isSel) {
-            g_drawRect(mx + 0.005f, ry, mw - 0.010f, rowH - 0.003f, (ef == i) ? 0x009988AAu : 0xFF3CAC55u);
-            g_drawRect(mx + 0.005f, ry, 0.003f, rowH - 0.003f, 0x00F5D4FFu);
+        if (isSel && hasImg && g_coopUiTex.rowSel >= 0) {
+            g_drawImage(g_coopUiTex.rowSel, rx, ry, rw, rh, 0.98f);
+            if (ef == i) g_drawRect(rx, ry, 0.0028f, rh, 0x4AC986FFu);
+        } else if (!isSel && hasImg && g_coopUiTex.rowIdle >= 0) {
+            g_drawImage(g_coopUiTex.rowIdle, rx, ry, rw, rh, 0.90f);
+        } else if (isSel) {
+            g_drawRect(rx, ry, rw, rh, (ef == i) ? 0x1A2E25F0u : 0x1A1E28F2u);
+            g_drawRect(rx, ry, 0.0028f, rh, (ef == i) ? 0x4AC986FFu : 0xDFAA62FFu);
         } else {
-            g_drawRect(mx + 0.005f, ry, mw - 0.010f, rowH - 0.003f, 0x1A132D90u);
+            g_drawRect(rx, ry, rw, rh, 0x11131AD8u);
         }
-        g_drawText(rows[i], mx + 0.014f, ry + 0.006f, 0.0155f, isSel ? 0xFFFFFFFFu : 0xD8D4ECFFu, 0);
+        g_drawText(rows[i], rx + 0.012f, ry + 0.0065f, 0.0150f, isSel ? 0xF2F4F8FFu : 0xC8CED9FFu, 0);
+
+        if (i == 10) {
+            const float swH = 0.021f, swW = swH * 2.0f * (9.0f / 16.0f);
+            const float swX = rx + rw - 0.010f - swW, swY = ry + (rh - swH) * 0.5f;
+            const int swTex = cfg.pvpDamage ? g_coopUiTex.swOn : g_coopUiTex.swOff;
+            if (hasImg && swTex >= 0) g_drawImage(swTex, swX, swY, swW, swH, 0.98f);
+            g_drawText(cfg.pvpDamage ? "ACIK" : "KAPALI", swX - 0.006f, ry + 0.0065f, 0.0122f,
+                       cfg.pvpDamage ? 0x6BE0A0FFu : 0x8E96A6FFu, 2);
+        }
     }
 
-    float fy = my + headH + kRowCount * rowH;
+    float fy = my + headH + kRowCount * rowH + 0.004f;
+    g_drawRect(mx + 0.005f, fy, mw - 0.010f, bwY, 0xFFFFFF12u);
     if (!banner.empty() && GetTickCount64() < bannerUntil) {
-        g_drawText(banner.c_str(), mx + 0.012f, fy + 0.006f, 0.0155f, 0xFFD166FFu, 0);
+        g_drawText(banner.c_str(), mx + 0.014f, fy + 0.008f, 0.0146f, 0xE8C58EFFu, 0);
     } else if (ef != EDIT_NONE) {
-        g_drawText("Yaz / Ctrl+V Yapistir | Enter: Kaydet | Esc: Iptal", mx + 0.012f, fy + 0.006f, 0.0135f, 0x00F5D4FFu, 0);
+        g_drawText("Yaz / Ctrl+V Yapistir | Enter: Kaydet | Esc: Iptal", mx + 0.014f, fy + 0.008f, 0.0130f, 0x4AC986FFu, 0);
     } else {
-        g_drawText("Yon Tuslari: Sec | Enter: Uygula | F2/Esc: Kapat", mx + 0.012f, fy + 0.006f, 0.0135f, 0xABA6C8FFu, 0);
+        g_drawText("Yon Tuslari: Sec | Enter: Uygula | F2/Esc: Kapat", mx + 0.014f, fy + 0.008f, 0.0130f, 0x9BA3B2FFu, 0);
     }
-    g_drawText("[F] Yolcu Bin | [J] Silah/Can Birak | [E] Yerden Al", mx + 0.012f, fy + 0.030f, 0.0125f, 0x7A7498FFu, 0);
+    g_drawText("[F] Yolcu Bin | [J] Silah/Can Birak | [E] Yerden Al", mx + 0.014f, fy + 0.032f, 0.0120f, 0x6C7484FFu, 0);
+
+    if (!hasImg || g_coopUiTex.panel < 0) {
+        g_drawRect(mx, my + totalH - bwY, mw, bwY, 0x252934FFu);
+        g_drawRect(mx, my, bwX, totalH, 0x252934FFu);
+        g_drawRect(mx + mw - bwX, my, bwX, totalH, 0x252934FFu);
+    }
 }
 
 // ---- Server World Management ----
@@ -4233,6 +4327,8 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID) {
             g_blockGameInput     = reinterpret_cast<FnBlockGameInput>(GetProcAddress(vh, "blockGameInput"));
             g_drawRect           = reinterpret_cast<FnDrawRect>(GetProcAddress(vh, "drawRect"));
             g_drawText           = reinterpret_cast<FnDrawText>(GetProcAddress(vh, "drawText"));
+            g_createTexture      = reinterpret_cast<FnCreateTexture>(GetProcAddress(vh, "createTexture"));
+            g_drawImage          = reinterpret_cast<FnDrawImage>(GetProcAddress(vh, "drawImage"));
             g_showNotification   = reinterpret_cast<FnShowNotification>(GetProcAddress(vh, "showNotification"));
             g_spawnVehicle       = reinterpret_cast<FnSpawnVehicle>(GetProcAddress(vh, "spawnVehicle"));
             g_spawnPed           = reinterpret_cast<FnSpawnPed>(GetProcAddress(vh, "spawnPed"));

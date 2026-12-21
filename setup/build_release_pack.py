@@ -32,7 +32,7 @@ def is_allowed_update_path(rel_slash: str) -> bool:
         return False
     if low.startswith(("data\\", "cache")):
         return False
-    if low.endswith("kozmoscoop.ini") or "kozmosrpfmods" in low:
+    if low.endswith("kozmoscoop.ini") or low.endswith("kozmosrpfmods.ini") or low.endswith("kozmosrpfmods.log"):
         return False
     if low.endswith("bindings.ini") or low.startswith("kozmos\\bindings\\"):
         return False
@@ -48,6 +48,7 @@ def is_allowed_update_path(rel_slash: str) -> bool:
         "mods\\kozmosmenu.asi",
         "mods\\kozmoscoop.asi",
         "mods\\kozmoskeys.asi",
+        "mods\\kozmosrpfmods.dll",
         "mods\\kozmosdubdemo.asi",
         "mods\\kozmosspotify.asi",
         "kozmos\\kozmosupdater.exe",
@@ -82,6 +83,14 @@ def is_allowed_update_path(rel_slash: str) -> bool:
         rest = low[len("mods\\kozmosmenu\\") :]
         return not ("\\" not in rest and rest.endswith(".ini"))
 
+    if low.startswith("mods\\kozmoskeys\\"):
+        rest = low[len("mods\\kozmoskeys\\") :]
+        return not ("\\" not in rest and rest.endswith(".ini"))
+
+    if low.startswith("mods\\kozmoscoop\\"):
+        rest = low[len("mods\\kozmoscoop\\") :]
+        return not ("\\" not in rest and rest.endswith(".ini"))
+
     if low.startswith("mods\\kozmosspotify\\"):
         rest = low[len("mods\\kozmosspotify\\") :]
         return not ("\\" not in rest and rest.endswith(".ini"))
@@ -102,17 +111,36 @@ def collect_sync_files(setup_dir: Path) -> dict[str, bytes]:
     polis_dir = root / "KozmosPolis"
 
     candidates = [
+        ("UCUNCU-TARAF-LISANSLAR.txt", live / "UCUNCU-TARAF-LISANSLAR.txt"),
+        ("kozmos-gta6.ico", live / "kozmos-gta6.ico"),
+        ("vodka/vodka.exe", live / "vodka" / "vodka.exe"),
+        ("vodka/VERSION.txt", live / "vodka" / "VERSION.txt"),
+        ("vodka/kozmos-cekirdek.txt", live / "vodka" / "kozmos-cekirdek.txt"),
         ("vodka/launch-vodka.ps1", live / "vodka" / "launch-vodka.ps1"),
+        ("mods/KozmosMenu.asi", live / "mods" / "KozmosMenu.asi"),
+        ("mods/KozmosKeys.asi", live / "mods" / "KozmosKeys.asi"),
+        ("mods/KozmosCoop.asi", live / "mods" / "KozmosCoop.asi"),
+        ("mods/KozmosRpfMods.dll", live / "mods" / "KozmosRpfMods.dll"),
         ("mods/Florinida FR.dll", polis_dir / "out" / "Florinida FR.dll"),
+        ("mods/FlorinidaHud.renderer", live / "mods" / "FlorinidaHud.renderer"),
         ("mods/Florinida FR.ini", polis_dir / "Florinida FR.ini"),
         ("mods/Florinida FR-station.ini", polis_dir / "Florinida FR-station.ini"),
+        ("mods/Florinida FR-streets.ini", polis_dir / "Florinida FR-streets.ini"),
     ]
     for rel, path in candidates:
         if path.exists():
             sync[rel] = path.read_bytes()
 
     if live.exists():
-        for folder in ("mods/KozmosSpotify/assets", "mods/KozmosMenu/xmas"):
+        for folder in (
+            "mods/KozmosMenu/ui",
+            "mods/KozmosMenu/xmas",
+            "mods/KozmosKeys/ui",
+            "mods/KozmosCoop/ui",
+            "mods/KozmosSpotify/assets",
+            "mods/KozmosSpotify/ui",
+            "mods/KozmosSpotify/art",
+        ):
             d = live / folder
             if d.is_dir():
                 for p in d.glob("*.png"):
@@ -231,6 +259,11 @@ def build_update_zip(payload_zip: Path, out_zip: Path, version: str, extra_dir: 
         entries["kozmos/tools/polis/Florinida FR.ini"] = (polis_root / "Florinida FR.ini").read_bytes()
     if (polis_root / "Florinida FR-station.ini").exists():
         entries["kozmos/tools/polis/Florinida FR-station.ini"] = (polis_root / "Florinida FR-station.ini").read_bytes()
+    if (polis_root / "Florinida FR-streets.ini").exists():
+        entries["kozmos/tools/polis/Florinida FR-streets.ini"] = (polis_root / "Florinida FR-streets.ini").read_bytes()
+    live_hud = Path(os.environ.get("LOCALAPPDATA", "")) / "CNF-Larp-Community" / "mods" / "FlorinidaHud.renderer"
+    if live_hud.exists():
+        entries["kozmos/tools/polis/FlorinidaHud.renderer"] = live_hud.read_bytes()
 
     if extra_dir and extra_dir.exists():
         for root, _, files in os.walk(extra_dir):

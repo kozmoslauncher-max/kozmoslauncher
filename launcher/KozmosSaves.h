@@ -389,11 +389,11 @@ inline std::wstring DayMonth(ULONGLONG ft) {
 }
 inline std::wstring Title(const Found& f) {
     switch (f.kind) {
-    case K_EXTERNAL: return Fmt1(T(L"%ls hik\x00E2yesi"), f.source);
-    case K_KOZMOS: return L"Kozmos \x2022 " + f.hint;
-    case K_OLD: return (f.source.empty() ? std::wstring(T(L"Eski kay\x0131t")) : Fmt1(T(L"%ls hik\x00E2yesi"), f.source)) + L" \x2022 " + f.hint;
-    case K_TRASH: return std::wstring(T(L"Silinen profil")) + L" \x2022 " + f.hint;
-    default: return f.source.empty() ? std::wstring(T(L"Eski kay\x0131t")) : f.source;
+    case K_EXTERNAL: return Fmt1(T(L"%ls hik\u00E2yesi"), f.source);
+    case K_KOZMOS: return L"Kozmos \u2022 " + f.hint;
+    case K_OLD: return (f.source.empty() ? std::wstring(T(L"Eski kay\u0131t")) : Fmt1(T(L"%ls hik\u00E2yesi"), f.source)) + L" \u2022 " + f.hint;
+    case K_TRASH: return std::wstring(T(L"Silinen profil")) + L" \u2022 " + f.hint;
+    default: return f.source.empty() ? std::wstring(T(L"Eski kay\u0131t")) : f.source;
     }
 }
 inline std::wstring ProfileNameFor(const Found& f) {
@@ -401,8 +401,8 @@ inline std::wstring ProfileNameFor(const Found& f) {
     switch (f.kind) {
     case K_KOZMOS:
     case K_TRASH: return f.hint;
-    case K_EXTERNAL: return Fmt1(T(L"%ls hik\x00E2yesi"), f.source) + (d.empty() ? L"" : L" " + d);
-    default: return (f.source.empty() || f.kind == K_PICKED ? std::wstring(T(L"Eski kay\x0131t")) : f.source) + (d.empty() ? L"" : L" " + d);
+    case K_EXTERNAL: return Fmt1(T(L"%ls hik\u00E2yesi"), f.source) + (d.empty() ? L"" : L" " + d);
+    default: return (f.source.empty() || f.kind == K_PICKED ? std::wstring(T(L"Eski kay\u0131t")) : f.source) + (d.empty() ? L"" : L" " + d);
     }
 }
 

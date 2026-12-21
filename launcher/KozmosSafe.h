@@ -46,29 +46,33 @@ inline Safe Profile(const kzsc::Hw& h) {
     s.lowThreads = (h.threads > 0 && h.threads <= 12);
     s.tierClass = h.bottleneckClass;
 
+    bool tinyVram = (v > 0 && v < 6800);
     if (v > 0 && v < 6500) {
         s.stream = "3000";
     } else if (v > 0 && v <= 8600) {
-        s.stream = "3800";
-    } else if ((v > 0 && v <= 10800) || s.lowRam) {
-        s.stream = "4500";
+        s.stream = s.lowRam ? "3600" : "4200";
+    } else if (v > 0 && v <= 10800) {
+        s.stream = s.lowRam ? "4400" : "5000";
     } else if (v > 0 && v <= 12800) {
-        s.stream = "5500";
+        s.stream = s.lowRam ? "4800" : "5600";
+    } else if (s.lowRam) {
+        s.stream = "5200";
     }
-    if (s.lowVram || s.tierClass == 0) {
-        s.texDown = (v > 0 && v <= 8600);
-        s.rtLow = true;
-        s.console = "series-s";
-    }
-    if (s.tierClass == 0 || s.lowRam) {
+    s.console = (tinyVram || (s.lowVram && s.lowRam)) ? "series-s" : "series-x";
+    s.texDown = s.lowVram || (s.amd && v < 11500);
+    s.rtLow = s.lowVram || s.lowRam || s.amd;
+    if (s.lowRam || tinyVram) {
         s.hostRamFloorMB = 768;
-        s.dstorageZlibCapMB = 4096;
+        s.dstorageZlibCapMB = 3072;
         s.inWorldWorkers = 2;
         s.prepare = "balanced";
+    } else {
+        s.hostRamFloorMB = 512;
+        s.dstorageZlibCapMB = (h.ramMB >= 28000) ? 6144 : 4096;
     }
     if (s.lowThreads) {
         s.deferLists = 0;
-        if (s.inWorldWorkers == 0) s.inWorldWorkers = 2;
+        if (s.inWorldWorkers == 0) s.inWorldWorkers = (h.threads <= 8) ? 2 : 3;
     }
     if (s.amd) {
         s.rtLow = true;
@@ -79,8 +83,8 @@ inline Safe Profile(const kzsc::Hw& h) {
         s.amdRdnaExcl = true;
         s.amdSafeStart = true;
         s.allowNeural = false;
-    } else if (h.vendor == 0x10DE && h.rtxGen >= 20) {
-        s.allowNeural = (!s.lowRam && v > 10800);
+    } else if (h.vendor == 0x10DE && h.rtxGen >= 30) {
+        s.allowNeural = (!s.lowRam && !s.lowThreads && v >= 15500);
     }
     if (s.lowRam) s.prepare = "balanced";
     return s;

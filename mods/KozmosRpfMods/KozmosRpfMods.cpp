@@ -24,6 +24,7 @@ std::wstring g_dllDir;
 std::wstring g_rpfDir;
 std::wstring g_rpfDirLower;
 std::wstring g_gameDirLower;
+std::wstring g_profile;  // "full", "police_only", or "stock"
 FILE* g_log = nullptr;
 std::mutex g_lock;
 std::vector<std::pair<std::wstring, std::wstring>> g_mods;  // (normalized path below game root, full rebuilt file)
@@ -132,6 +133,186 @@ std::wstring collapseRel(const std::wstring& tail) {
     return out;
 }
 
+std::wstring parentDir(std::wstring p) {
+    while (!p.empty() && (p.back() == L'\\' || p.back() == L'/')) p.pop_back();
+    size_t sl = p.find_last_of(L"\\/");
+    return (sl == std::wstring::npos) ? L"" : p.substr(0, sl);
+}
+
+bool fileExistsW(const std::wstring& p) {
+    DWORD a = GetFileAttributesW(p.c_str());
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+bool endsWith(const std::wstring& s, const wchar_t* tail) {
+    size_t n = wcslen(tail);
+    return s.size() >= n && s.compare(s.size() - n, n, tail) == 0;
+}
+
+bool isVehicleArchiveRel(const std::wstring& relLower) {
+    if (relLower == L"\\levels.rpf" || relLower == L"\\data.rpf" || relLower == L"\\packs.rpf") return true;
+    if (relLower.rfind(L"\\data\\ttdb\\vehicles\\", 0) == 0 && endsWith(relLower, L".ttpf")) return true;
+    return false;
+}
+
+std::wstring readSmallText(const std::wstring& path) {
+    FILE* f = _wfsopen(path.c_str(), L"rb", _SH_DENYNO);
+    if (!f) return L"";
+    char buf[256]{};
+    size_t got = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    std::string raw(buf, got);
+    return trimWs(utf8ToWide(raw));
+}
+
+bool writeSmallTextAtomic(const std::wstring& path, const char* text) {
+    std::wstring tmp = path + L".tmp";
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    DWORD wr = 0, len = static_cast<DWORD>(strlen(text));
+    BOOL ok = WriteFile(h, text, len, &wr, nullptr);
+    FlushFileBuffers(h);
+    CloseHandle(h);
+    if (!ok || wr != len) {
+        DeleteFileW(tmp.c_str());
+        return false;
+    }
+    return MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+}
+
+bool applySliceToFile(const std::wstring& srcPath, const std::wstring& dstPath, uint64_t dstOffset) {
+    HANDLE hr = CreateFileW(srcPath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (hr == INVALID_HANDLE_VALUE) {
+        logf(L"[profile] ERROR opening slice %s (%lu)", srcPath.c_str(), GetLastError());
+        return false;
+    }
+    LARGE_INTEGER srcSize{};
+    if (!GetFileSizeEx(hr, &srcSize) || srcSize.QuadPart <= 0) {
+        CloseHandle(hr);
+        logf(L"[profile] ERROR invalid slice size %s", srcPath.c_str());
+        return false;
+    }
+    HANDLE hw = CreateFileW(dstPath.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hw == INVALID_HANDLE_VALUE) {
+        CloseHandle(hr);
+        logf(L"[profile] ERROR opening target %s (%lu)", dstPath.c_str(), GetLastError());
+        return false;
+    }
+    LARGE_INTEGER dstPos{};
+    dstPos.QuadPart = static_cast<LONGLONG>(dstOffset);
+    if (!SetFilePointerEx(hw, dstPos, nullptr, FILE_BEGIN)) {
+        CloseHandle(hw);
+        CloseHandle(hr);
+        logf(L"[profile] ERROR seek %s @ %llu (%lu)", dstPath.c_str(), static_cast<unsigned long long>(dstOffset), GetLastError());
+        return false;
+    }
+    constexpr size_t kChunk = 16u << 20;
+    std::vector<uint8_t> buf(kChunk);
+    uint64_t left = static_cast<uint64_t>(srcSize.QuadPart);
+    bool ok = true;
+    while (left > 0) {
+        DWORD toRead = static_cast<DWORD>((std::min<uint64_t>)(left, kChunk));
+        DWORD rd = 0;
+        if (!ReadFile(hr, buf.data(), toRead, &rd, nullptr) || rd == 0) { ok = false; break; }
+        DWORD wr = 0;
+        if (!WriteFile(hw, buf.data(), rd, &wr, nullptr) || wr != rd) { ok = false; break; }
+        left -= rd;
+    }
+    if (ok) {
+        FlushFileBuffers(hw);
+        FILETIME ft{};
+        GetSystemTimeAsFileTime(&ft);
+        SetFileTime(hw, nullptr, nullptr, &ft);
+    }
+    CloseHandle(hw);
+    CloseHandle(hr);
+    if (!ok) {
+        logf(L"[profile] ERROR writing slice %s -> %s @ %llu", srcPath.c_str(), dstPath.c_str(), static_cast<unsigned long long>(dstOffset));
+    }
+    return ok;
+}
+
+void resolveAndApplyVehicleProfile() {
+    std::wstring rootDir = g_dllDir;
+    std::wstring low = lowerNorm(g_dllDir);
+    if (endsWith(low, L"\\mods")) rootDir = parentDir(g_dllDir);
+    std::wstring stateIni = rootDir + L"\\kozmos\\state\\mod-toggles.ini";
+    bool policeDll = fileExistsW(g_dllDir + L"\\Florinida FR.dll");
+    UINT policeVal = GetPrivateProfileIntW(L"Mods", L"police", 1, stateIni.c_str());
+    UINT vehiclesVal = GetPrivateProfileIntW(L"Mods", L"vehicles", 0, stateIni.c_str());
+    bool policeActive = policeDll && (policeVal != 0);
+    bool vehiclesActive = (vehiclesVal == 1);
+
+    if (vehiclesActive) g_profile = L"full";
+    else if (policeActive) g_profile = L"police_only";
+    else g_profile = L"stock";
+
+    logf(L"[profile] policeDll=%d policeIni=%u vehiclesIni=%u -> target=%s",
+         policeDll ? 1 : 0, policeVal, vehiclesVal, g_profile.c_str());
+
+    if (g_profile == L"stock") {
+        logf(L"[profile] stock active (dubbing kept, 8 vehicles vanilla)");
+        return;
+    }
+
+    std::wstring profilesDir = parentDir(g_rpfDir) + L"\\rpf_profiles";
+    std::wstring activePath = profilesDir + L"\\active_profile.txt";
+    std::wstring current = lowerNorm(readSmallText(activePath));
+    if (current == g_profile) {
+        logf(L"[profile] already %s (0 bytes written)", g_profile.c_str());
+        return;
+    }
+
+    struct SliceJob { const wchar_t* srcRel; const wchar_t* dstRel; uint64_t dstOff; };
+    static const SliceJob kFullJobs[] = {
+        { L"\\full\\tablo_full.bin",        L"\\levels.rpf", 0ULL },
+        { L"\\full\\compact_full.bin",      L"\\levels.rpf", 72294805504ULL },
+        { L"\\full\\coupe_full.bin",        L"\\levels.rpf", 72353730560ULL },
+        { L"\\full\\plaka_full.bin",        L"\\levels.rpf", 75268710400ULL },
+        { L"\\full\\sedan_full.rpf",        L"\\levels.rpf", 76154945536ULL },
+        { L"\\full\\packs_arac_full.bin",   L"\\packs.rpf",  145514496ULL },
+        { L"\\full\\data_full.rpf",         L"\\data.rpf",   0ULL },
+    };
+    static const SliceJob kPolJobs[] = {
+        { L"\\police_only\\tablo_police_only.bin",      L"\\levels.rpf", 0ULL },
+        { L"\\police_only\\compact_stock.bin",          L"\\levels.rpf", 72294805504ULL },
+        { L"\\police_only\\coupe_stock.bin",            L"\\levels.rpf", 72353730560ULL },
+        { L"\\full\\plaka_full.bin",                    L"\\levels.rpf", 75268710400ULL },
+        { L"\\police_only\\sedan_police_only.rpf",      L"\\levels.rpf", 76154945536ULL },
+        { L"\\police_only\\packs_arac_police_only.bin", L"\\packs.rpf",  145514496ULL },
+        { L"\\police_only\\data_police_only.rpf",       L"\\data.rpf",   0ULL },
+    };
+
+    const SliceJob* jobs = (g_profile == L"full") ? kFullJobs : kPolJobs;
+    size_t count = (g_profile == L"full") ? (sizeof(kFullJobs) / sizeof(kFullJobs[0])) : (sizeof(kPolJobs) / sizeof(kPolJobs[0]));
+
+    for (size_t i = 0; i < count; ++i) {
+        if (!fileExistsW(profilesDir + jobs[i].srcRel)) {
+            logf(L"[profile] slice missing %s; skipping switch (keeping current=%s)",
+                 (profilesDir + jobs[i].srcRel).c_str(), current.c_str());
+            return;
+        }
+    }
+
+    ULONGLONG t0 = GetTickCount64();
+    bool allOk = true;
+    for (size_t i = 0; i < count; ++i) {
+        std::wstring sp = profilesDir + jobs[i].srcRel;
+        std::wstring dp = g_rpfDir + jobs[i].dstRel;
+        if (!applySliceToFile(sp, dp, jobs[i].dstOff)) {
+            allOk = false;
+            break;
+        }
+    }
+    if (allOk) {
+        writeSmallTextAtomic(activePath, (g_profile == L"full") ? "full\n" : "police_only\n");
+        logf(L"[profile] switched %s -> %s in %llu ms (timestamps updated)",
+             current.empty() ? L"(none)" : current.c_str(), g_profile.c_str(), GetTickCount64() - t0);
+    } else {
+        logf(L"[profile] switch FAILED -> %s (active_profile.txt unchanged)", g_profile.c_str());
+    }
+}
+
 void findMods(const std::wstring& dir, const std::wstring& rel) {
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW((dir + kSep + L"*").c_str(), &fd);
@@ -142,7 +323,12 @@ void findMods(const std::wstring& dir, const std::wstring& rel) {
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
             findMods(dir + kSep + n, rel + kSep + n);
         } else {
-            g_mods.emplace_back(lowerNorm(rel + kSep + n), dir + kSep + n);
+            std::wstring normRel = lowerNorm(rel + kSep + n);
+            if (g_profile == L"stock" && isVehicleArchiveRel(normRel)) {
+                logf(L"[profile] stock: skip redirect %s", normRel.c_str());
+                continue;
+            }
+            g_mods.emplace_back(normRel, dir + kSep + n);
         }
     } while (FindNextFileW(h, &fd));
     FindClose(h);
@@ -160,11 +346,6 @@ std::wstring belowGame(const wchar_t* path) {
     size_t at = p.find(L':');
     at = (at == std::wstring::npos) ? 0 : at + 1;
     return collapseRel(p.substr(at));
-}
-
-bool endsWith(const std::wstring& s, const wchar_t* tail) {
-    size_t n = wcslen(tail);
-    return s.size() >= n && s.compare(s.size() - n, n, tail) == 0;
 }
 
 const wchar_t* modFor(const wchar_t* path, DWORD access) {
@@ -369,8 +550,9 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, void*) {
 
     g_log = _wfsopen((g_dllDir + L"\\KozmosRpfMods.log").c_str(), L"w, ccs=UTF-8", _SH_DENYNO);
     loadConfig();
+    resolveAndApplyVehicleProfile();
     findMods(g_rpfDir, L"");
-    logf(L"KozmosRpfMods: game_dir=%s | rpf_dir=%s | %zu rebuilt files", g_gameDirLower.c_str(), g_rpfDir.c_str(), g_mods.size());
+    logf(L"KozmosRpfMods: game_dir=%s | rpf_dir=%s | profile=%s | %zu rebuilt files", g_gameDirLower.c_str(), g_rpfDir.c_str(), g_profile.c_str(), g_mods.size());
     for (const auto& m : g_mods) logf(L"  %s -> %s", m.first.c_str(), m.second.c_str());
 
     installFileHooks();

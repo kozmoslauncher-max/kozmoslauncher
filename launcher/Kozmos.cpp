@@ -73,6 +73,26 @@ enum HitId {
     HIT_PRELAUNCH_FIX = 30,
     HIT_PRELAUNCH_SKIP = 31,
     HIT_BTN_PROFILE_MODE = 32,
+    HIT_BTN_GITHUB = 33,
+    HIT_NAV_HOME = 60,
+    HIT_NAV_SAVES = 61,
+    HIT_NAV_MODS = 62,
+    HIT_HOME_OPEN_MODS = 63,
+    HIT_HOME_OPEN_GAME_DIR = 64,
+    HIT_SAVES_BACKUP = 65,
+    HIT_SAVES_RESTORE = 66,
+    HIT_HOME_TOGGLE_POLICE = 67,
+    HIT_HOME_TOGGLE_VEHICLES = 68,
+    HIT_HOME_TOGGLE_PERF = 69,
+    HIT_MOD_CARD_BASE = 8000,
+    HIT_MOD_TOGGLE_SEL = 8200,
+    HIT_MOD_ADD_BTN = 8201,
+    HIT_MOD_REFRESH_BTN = 8202,
+    HIT_MOD_FOLDER_BTN = 8203,
+    HIT_MOD_HS_INSTALL = 8204,
+    HIT_MOD_HS_ZIP = 8205,
+    HIT_MOD_HS_PAGE = 8206,
+    HIT_MOD_HS_REMOVE = 8207,
     HIT_IMP_ROW_BASE = 7000,
     HIT_LANG_BASE = 5000,  // dil listesi satirlari (kartlardan once ele alinir)
     HIT_BTN_MODAL_OK = 20,
@@ -212,7 +232,7 @@ static std::wstring g_playLogErr;
 static std::wstring g_activeProfile;
 static std::wstring g_toastMsg;
 static ULONGLONG g_toastExpireTick = 0;
-static std::wstring g_loadText = L"Y\x00FCkleniyor...";
+static std::wstring g_loadText = L"Y\u00FCkleniyor...";
 static bool g_langOpen = false;  // dil secici acik
 static int g_pendingLaunchIdx = -1;
 static bool g_prelaunchDismissed = false;
@@ -235,7 +255,7 @@ static int g_pressedId = HIT_NONE;
 static kzfx::AnimState g_animUi;
 static bool g_introActive = true;
 static ULONGLONG g_introStartTick = 0;
-static constexpr ULONGLONG kIntroMs = 2400;
+static constexpr ULONGLONG kIntroMs = 2200;
 static void StartUiAnim(HWND hwnd) { if (hwnd) SetTimer(hwnd, 4, 16, nullptr); }
 static std::vector<HitZone> g_hitZones;
 static std::wstring g_newNameBuf;
@@ -592,7 +612,7 @@ static bool SyncLiveToProfile(const std::wstring& profileName) {
 }
 
 static std::wstring FormatFileTimeTr(ULONGLONG ftVal) {
-    if (ftVal == 0) return T(L"Yeni Hik\x00E2ye (1. G\x00F6revden Ba\x015Flar)");
+    if (ftVal == 0) return T(L"Yeni Hik\u00E2ye (1. G\u00F6revden Ba\u015Flar)");
     FILETIME ft{static_cast<DWORD>(ftVal & 0xFFFFFFFFULL), static_cast<DWORD>(ftVal >> 32)};
     FILETIME lft{};
     SYSTEMTIME st{};
@@ -619,7 +639,7 @@ static void LoadProfiles(const std::wstring& selectName = L"") {
             std::wstring dir = g_kozSavesDir + L"\\" + pi.name;
             pi.isEmpty = !DirHasAnyFile(dir);
             pi.lastWrite = pi.isEmpty ? 0 : GetLatestWriteTime(dir);
-            pi.subText = pi.isEmpty ? T(L"Yeni Hik\x00E2ye (1. G\x00F6revden Ba\x015Flar)") : FormatFileTimeTr(pi.lastWrite);
+            pi.subText = pi.isEmpty ? T(L"Yeni Hik\u00E2ye (1. G\u00F6revden Ba\u015Flar)") : FormatFileTimeTr(pi.lastWrite);
             pi.isActive = (!g_activeProfile.empty() && _wcsicmp(pi.name.c_str(), g_activeProfile.c_str()) == 0);
             g_profiles.push_back(pi);
         } while (FindNextFileW(hFind, &fd));
@@ -692,14 +712,14 @@ static void LaunchWithProfile(HWND hwnd, int profileIdx) {
         if (_wcsicmp(targetName.c_str(), g_activeProfile.c_str()) != 0) {
             // once mevcut ilerleme profiline kaydedilir; kaydedilemezse hicbir sey silinmez
             if (!SyncLiveToProfile(g_activeProfile)) {
-                ShowToast(T(L"Kay\x0131t kopyalanamad\x0131; kaybolmas\x0131n diye i\x015Flem durduruldu"));
+                ShowToast(T(L"Kay\u0131t kopyalanamad\u0131; kaybolmas\u0131n diye i\u015Flem durduruldu"));
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return;
             }
             EnsureDirTree(g_savesLiveDir);
             ClearDirContents(g_savesLiveDir);
             if (DirHasAnyFile(srcDir) && !CopyDirRecursive(srcDir, g_savesLiveDir)) {
-                ShowToast(T(L"Kay\x0131t kopyalanamad\x0131; kaybolmas\x0131n diye i\x015Flem durduruldu"));
+                ShowToast(T(L"Kay\u0131t kopyalanamad\u0131; kaybolmas\u0131n diye i\u015Flem durduruldu"));
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return;
             }
@@ -748,7 +768,7 @@ static void LaunchWithProfile(HWND hwnd, int profileIdx) {
     si.wShowWindow = SW_HIDE;
     PROCESS_INFORMATION pi{};
     if (!CreateProcessW(nullptr, cmdLine, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, g_baseDir.c_str(), &si, &pi)) {
-        MessageBoxW(hwnd, L"PowerShell ba\x015Flat\x0131lamad\x0131!", L"KOZMOS \x2022 GTA VI", MB_OK | MB_ICONERROR);
+        MessageBoxW(hwnd, L"PowerShell ba\u015Flat\u0131lamad\u0131!", L"KOZMOS \u2022 GTA VI", MB_OK | MB_ICONERROR);
         DestroyWindow(hwnd);
         return;
     }
@@ -766,22 +786,22 @@ static void CreateAndStartNewProfile(HWND hwnd) {
     while (!cleaned.empty() && cleaned.front() == L' ') cleaned.erase(cleaned.begin());
     while (!cleaned.empty() && cleaned.back() == L' ') cleaned.pop_back();
     bool from100 = g_newFrom100 && Has100();
-    if (cleaned.empty() && from100) cleaned = kzs::UniqueName(g_kozSavesDir, T(L"Y\x00FCzde 100 Hik\x00E2ye"));
+    if (cleaned.empty() && from100) cleaned = kzs::UniqueName(g_kozSavesDir, T(L"Y\u00FCzde 100 Hik\u00E2ye"));
     if (cleaned.empty()) {
-        ShowToast(T(L"L\x00FCtfen bir hik\x00E2ye ad\x0131 yaz!"));
+        ShowToast(T(L"L\u00FCtfen bir hik\u00E2ye ad\u0131 yaz!"));
         InvalidateRect(hwnd, nullptr, FALSE);
         return;
     }
     for (const auto& p : g_profiles) {
         if (_wcsicmp(p.name.c_str(), cleaned.c_str()) == 0) {
-            ShowToast(T(L"Bu isimde bir kay\x0131t zaten var!"));
+            ShowToast(T(L"Bu isimde bir kay\u0131t zaten var!"));
             InvalidateRect(hwnd, nullptr, FALSE);
             return;
         }
     }
 
     if (!SyncLiveToProfile(g_activeProfile)) {
-        ShowToast(T(L"Kay\x0131t kopyalanamad\x0131; kaybolmas\x0131n diye i\x015Flem durduruldu"));
+        ShowToast(T(L"Kay\u0131t kopyalanamad\u0131; kaybolmas\u0131n diye i\u015Flem durduruldu"));
         InvalidateRect(hwnd, nullptr, FALSE);
         return;
     }
@@ -789,7 +809,7 @@ static void CreateAndStartNewProfile(HWND hwnd) {
     EnsureDirTree(newDir);
     if (from100 && !kzs::CopyTree(Bundle100(), newDir)) {
         kzs::DeleteTree(newDir);
-        ShowToast(T(L"Kay\x0131t kopyalanamad\x0131; kaybolmas\x0131n diye i\x015Flem durduruldu"));
+        ShowToast(T(L"Kay\u0131t kopyalanamad\u0131; kaybolmas\u0131n diye i\u015Flem durduruldu"));
         InvalidateRect(hwnd, nullptr, FALSE);
         return;
     }
@@ -807,7 +827,7 @@ static void ConfirmDeleteProfile(HWND hwnd) {
     }
     if (g_profiles.size() <= 1) {
         g_uiState = UI_SELECT;
-        ShowToast(T(L"Son kalan hik\x00E2ye profili silinemez."));
+        ShowToast(T(L"Son kalan hik\u00E2ye profili silinemez."));
         InvalidateRect(hwnd, nullptr, FALSE);
         return;
     }
@@ -816,7 +836,7 @@ static void ConfirmDeleteProfile(HWND hwnd) {
     // silinen profil cop kutusuna tasinir (kozmos-backup\_silinen); KAYIT BUL ile geri getirilebilir
     if ((wasActive && !SyncLiveToProfile(delName)) || !kzs::Trash(g_kozSavesDir + L"\\" + delName, g_backupRoot, delName)) {
         g_uiState = UI_SELECT;
-        ShowToast(T(L"Kay\x0131t kopyalanamad\x0131; kaybolmas\x0131n diye i\x015Flem durduruldu"));
+        ShowToast(T(L"Kay\u0131t kopyalanamad\u0131; kaybolmas\u0131n diye i\u015Flem durduruldu"));
         InvalidateRect(hwnd, nullptr, FALSE);
         return;
     }
@@ -891,7 +911,7 @@ static bool ImportFound(int i, bool quiet = false) {
         LoadProfiles(nm);
         if (!quiet) ShowToast(T(L"Eklendi: ") + nm);
     } else if (!quiet) {
-        ShowToast(T(L"Eklenemedi (dosyalar kopyalanamad\x0131)"));
+        ShowToast(T(L"Eklenemedi (dosyalar kopyalanamad\u0131)"));
     }
     SetCursor(LoadCursorW(nullptr, IDC_ARROW));
     return ok;
@@ -905,8 +925,8 @@ static int Find100ProfileIdx() {
     for (int i = 0; i < static_cast<int>(g_profiles.size()); ++i) {
         const std::wstring& nm = g_profiles[i].name;
         if (_wcsicmp(nm.c_str(), L"Yuzde 100 Hikaye") == 0 ||
-            _wcsicmp(nm.c_str(), L"Y\x00FCzde 100 Hik\x00E2ye") == 0 ||
-            _wcsicmp(nm.c_str(), L"%100 Hik\x00E2ye") == 0) {
+            _wcsicmp(nm.c_str(), L"Y\u00FCzde 100 Hik\u00E2ye") == 0 ||
+            _wcsicmp(nm.c_str(), L"%100 Hik\u00E2ye") == 0) {
             return i;
         }
         if (haveB) {
@@ -920,42 +940,42 @@ static int Find100ProfileIdx() {
 }
 static void Install100Profile() {
     if (!Has100()) {
-        ShowToast(T(L"%100 haz\x0131r kay\x0131t paketi bulunamad\x0131."));
+        ShowToast(T(L"%100 haz\u0131r kay\u0131t paketi bulunamad\u0131."));
         return;
     }
     if (Find100ProfileIdx() >= 0) {
-        ShowToast(T(L"%100 Hik\x00E2ye zaten profillerinde y\x00FCkl\x00FC."));
+        ShowToast(T(L"%100 Hik\u00E2ye zaten profillerinde y\u00FCkl\u00FC."));
         return;
     }
     kzs::Found f100;
     if (!kzs::StoryInfo(Bundle100(), f100.slots, f100.lastWrite, f100.fp)) {
-        ShowToast(T(L"%100 haz\x0131r kay\x0131t paketi okunamad\x0131."));
+        ShowToast(T(L"%100 haz\u0131r kay\u0131t paketi okunamad\u0131."));
         return;
     }
     f100.dir = Bundle100();
     f100.kind = kzs::K_PICKED;
-    std::wstring nm = kzs::UniqueName(g_kozSavesDir, T(L"Y\x00FCzde 100 Hik\x00E2ye"));
+    std::wstring nm = kzs::UniqueName(g_kozSavesDir, T(L"Y\u00FCzde 100 Hik\u00E2ye"));
     SetCursor(LoadCursorW(nullptr, IDC_WAIT));
     bool ok = kzs::Import(f100, g_baseDir + L"\\data\\7952987A", g_kozSavesDir, nm);
     SetCursor(LoadCursorW(nullptr, IDC_ARROW));
     if (ok) {
         LoadProfiles(nm);
-        ShowToast(T(L"%100 Hik\x00E2ye y\x00FCklendi \x2714"));
+        ShowToast(T(L"%100 Hik\u00E2ye y\u00FCklendi \u2714"));
     } else {
-        ShowToast(T(L"Eklenemedi (dosyalar kopyalanamad\x0131)"));
+        ShowToast(T(L"Eklenemedi (dosyalar kopyalanamad\u0131)"));
     }
 }
 static void Remove100Profile() {
     int idx = Find100ProfileIdx();
     if (idx < 0 || idx >= static_cast<int>(g_profiles.size())) return;
     if (g_profiles.size() <= 1) {
-        ShowToast(T(L"Son kalan hik\x00E2ye profili kald\x0131r\x0131lamaz."));
+        ShowToast(T(L"Son kalan hik\u00E2ye profili kald\u0131r\u0131lamaz."));
         return;
     }
     const std::wstring delName = g_profiles[idx].name;
     bool wasActive = (_wcsicmp(delName.c_str(), g_activeProfile.c_str()) == 0);
     if ((wasActive && !SyncLiveToProfile(delName)) || !kzs::Trash(g_kozSavesDir + L"\\" + delName, g_backupRoot, delName)) {
-        ShowToast(T(L"Kay\x0131t kopyalanamad\x0131; kaybolmas\x0131n diye i\x015Flem durduruldu"));
+        ShowToast(T(L"Kay\u0131t kopyalanamad\u0131; kaybolmas\u0131n diye i\u015Flem durduruldu"));
         return;
     }
     if (wasActive) {
@@ -969,7 +989,7 @@ static void Remove100Profile() {
         if (DirHasAnyFile(src)) CopyDirRecursive(src, g_savesLiveDir);
         LoadProfiles(g_profiles[0].name);
     }
-    ShowToast(T(L"%100 Hik\x00E2ye kald\x0131r\x0131ld\x0131"));
+    ShowToast(T(L"%100 Hik\u00E2ye kald\u0131r\u0131ld\u0131"));
 }
 
 #include "KozmosSettings.h"
@@ -982,7 +1002,7 @@ static void ShowCrashCard(DWORD exitCode, bool startedOk) {
                  CompareFileTime(&fa.ftLastWriteTime, &g_launchTime) >= 0;
     kzc::Report r = kzc::Analyze(exitCode, fresh ? log : std::wstring());
     if (!startedOk && r.id == L"unknown") {
-        r.cause = T(L"Oyun ba\x015Flat\x0131lamad\x0131.");
+        r.cause = T(L"Oyun ba\u015Flat\u0131lamad\u0131.");
     }
     kzc::ShowDialog(nullptr, r, log, kz::W(kz::KozmosCoreVersion()));
 }
@@ -996,8 +1016,15 @@ static void InitLanguage(const std::wstring& base) {
     kzl::SetLang(l);
 }
 // Secilen dil: kozmos.ini [genel] dil=, Kozmos Menu settings.ini, otomatik altyazi ve dublaj senkronu
+enum NavPage { NAV_HOME = 0, NAV_SAVES = 1, NAV_MODS = 2 };
+static NavPage g_navPage = NAV_HOME;
+static int g_savesScroll = 0;
+
 static void OpenDiscordUrl(HWND hwnd) {
     ShellExecuteW(hwnd, L"open", kz::W(kz::kDefaultDiscordUrl).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+static void OpenGithubUrl(HWND hwnd) {
+    ShellExecuteW(hwnd, L"open", L"https://github.com/kozmoslauncher-max/kozmoslauncher", nullptr, nullptr, SW_SHOWNORMAL);
 }
 static void SaveLanguage(int l) {
     std::wstring p = g_baseDir + L"\\kozmos\\kozmos.ini";
@@ -1040,7 +1067,7 @@ static void ChangeLanguage(HWND hwnd, int l) {
     BuildBgCaches(hwnd);
     std::wstring sel = (g_selectedIdx >= 0 && g_selectedIdx < (int)g_profiles.size()) ? g_profiles[g_selectedIdx].name : L"";
     LoadProfiles(sel);
-    ShowToast(T(L"Dil de\x011Fi\x015Fti: Kozmos Men\x00FC de bu dili kullanacak (oyunu yeniden ba\x015Flat\x0131nca)"));
+    ShowToast(T(L"Dil de\u011Fi\u015Fti: Kozmos Men\u00FC de bu dili kullanacak (oyunu yeniden ba\u015Flat\u0131nca)"));
     InvalidateRect(hwnd, nullptr, FALSE);
 }
 
@@ -1061,17 +1088,17 @@ static void LaunchOrUpdateGame(HWND hwnd, int idx) {
     bool autoUpd = kz::IniGet(u, "auto_update", "0") == "1";
     if (autoUpd && kz::S.updAvailable && !kz::S.updBusy && kz::Exists(kz::S.p.updExe)) {
         g_pendingLaunchIdx = idx;
-        g_loadText = T(L"Kozmos \x00C7" L"ekirdek v") + kz::S.updTarget + T(L" kuruluyor...");
+        g_loadText = T(L"Kozmos \u00C7" L"ekirdek v") + kz::S.updTarget + T(L" kuruluyor...");
         g_uiState = UI_LOADING;
         g_hoverId = HIT_NONE;
         SetTimer(hwnd, 1, 33, nullptr);
-        if (kz::RunUpdater(hwnd, L"update", 200, T(L"Kozmos \x00C7" L"ekirdek g\x00FCncelleniyor..."))) {
+        if (kz::RunUpdater(hwnd, L"update", 200, T(L"Kozmos \u00C7" L"ekirdek g\u00FCncelleniyor..."))) {
             InvalidateRect(hwnd, nullptr, FALSE);
             return;
         }
         g_pendingLaunchIdx = -1;
     }
-    g_loadText = T(L"Y\x00FCkleniyor...");
+    g_loadText = T(L"Y\u00FCkleniyor...");
     LaunchWithProfile(hwnd, idx);
 }
 static void StartGame(HWND hwnd, int idx) {
@@ -1149,7 +1176,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (r != HTCLIENT || g_uiState == UI_LOADING || g_uiState == UI_WATCHING_GAME) return r;
         POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         ScreenToClient(hwnd, &pt);
-        if (pt.y < static_cast<LONG>(64.0f * g_scale) && HitTestAt(pt.x, pt.y) == HIT_NONE) return HTCAPTION;
+        if (pt.y < static_cast<LONG>(38.0f * g_scale) && HitTestAt(pt.x, pt.y) == HIT_NONE) return HTCAPTION;
         return HTCLIENT;
     }
     case WM_PAINT: {
@@ -1195,6 +1222,22 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             int mx = std::max(0, static_cast<int>(g_found.size()) - g_importVis);
             if (d < 0 && g_importScroll < mx) ++g_importScroll;
             else if (d > 0 && g_importScroll > 0) --g_importScroll;
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        if (g_uiState == UI_SELECT && g_navPage == NAV_MODS && kz::S.modScrollMax > 0) {
+            int d = GET_WHEEL_DELTA_WPARAM(wp);
+            int step = (d < 0) ? 1 : -1;
+            kz::S.modScroll = std::max(0, std::min(kz::S.modScrollMax, kz::S.modScroll + step * 52));
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        if (g_uiState == UI_SELECT && g_navPage == NAV_SAVES) {
+            int d = GET_WHEEL_DELTA_WPARAM(wp);
+            int rows = (static_cast<int>(g_profiles.size()) + 1) / 2;
+            int mx = std::max(0, rows - 4);
+            if (d < 0 && g_savesScroll < mx) ++g_savesScroll;
+            else if (d > 0 && g_savesScroll > 0) --g_savesScroll;
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
@@ -1246,6 +1289,83 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (act == HIT_WIN_MIN) { ShowWindow(hwnd, SW_MINIMIZE); return 0; }
         if (act == HIT_WIN_CLOSE) { DestroyWindow(hwnd); return 0; }
         if (act == HIT_BTN_DISCORD) { OpenDiscordUrl(hwnd); InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+        if (act == HIT_BTN_GITHUB) { OpenGithubUrl(hwnd); InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+        if (act == HIT_BTN_LANG) { g_langOpen = !g_langOpen; InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+        if (act >= HIT_LANG_BASE && act < HIT_LANG_BASE + kzl::L__COUNT) { ChangeLanguage(hwnd, act - HIT_LANG_BASE); return 0; }
+        if (act >= HIT_LANG_BASE && act < HIT_LANG_BASE + 120) return 0;
+        if (g_langOpen && act != HIT_BTN_LANG) { g_langOpen = false; InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+        if (act == HIT_NAV_HOME || act == HIT_NAV_SAVES || act == HIT_NAV_MODS) {
+            KillTimer(hwnd, 3);
+            g_uiState = UI_SELECT;
+            g_navPage = (act == HIT_NAV_HOME) ? NAV_HOME : (act == HIT_NAV_SAVES ? NAV_SAVES : NAV_MODS);
+            if (g_navPage == NAV_MODS) { kz::Load(g_baseDir); kz::RefreshMods(); }
+            g_hoverId = HIT_NONE;
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        if (act >= HIT_KZ_TAB_BASE && act < HIT_KZ_TAB_BASE + kz::T__COUNT && g_uiState == UI_SELECT) {
+            kz::Load(g_baseDir);
+            kz::S.tab = static_cast<kz::Tab>(act - HIT_KZ_TAB_BASE);
+            kz::S.focusRow = -1; kz::S.tabScroll = 0; kz::S.tabScrollMax = 0;
+            g_uiState = UI_SETTINGS;
+            g_hoverId = HIT_NONE;
+            SetTimer(hwnd, 3, 500, nullptr);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        if (act == HIT_BTN_SETTINGS) {
+            kz::Load(g_baseDir);
+            kz::S.tab = (g_uiState == UI_SETTINGS && kz::S.tab != kz::T_DESTEK) ? kz::S.tab : kz::T_GRAFIK;
+            kz::S.focusRow = -1; kz::S.tabScroll = 0; kz::S.tabScrollMax = 0;
+            g_uiState = UI_SETTINGS;
+            g_hoverId = HIT_NONE;
+            SetTimer(hwnd, 3, 500, nullptr);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        if (act == HIT_BTN_SUPPORT) {
+            kz::Load(g_baseDir);
+            kz::S.tab = kz::T_DESTEK;
+            g_uiState = UI_SETTINGS;
+            g_hoverId = HIT_NONE;
+            SetTimer(hwnd, 3, 500, nullptr);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        if (act == HIT_HOME_OPEN_MODS) {
+            kz::Load(g_baseDir); kz::RefreshMods();
+            g_uiState = UI_SELECT; g_navPage = NAV_MODS; g_hoverId = HIT_NONE;
+            InvalidateRect(hwnd, nullptr, FALSE); return 0;
+        }
+        if (act == HIT_HOME_OPEN_GAME_DIR) {
+            kz::DoAction(hwnd, kz::A_OPEN_FOLDER); return 0;
+        }
+        if (act == HIT_HOME_TOGGLE_POLICE) {
+            kz::Load(g_baseDir); kz::RefreshMods(); kz::ToggleModByName(L"Florinida FR");
+            InvalidateRect(hwnd, nullptr, FALSE); return 0;
+        }
+        if (act == HIT_HOME_TOGGLE_VEHICLES) {
+            kz::Load(g_baseDir); kz::RefreshMods(); kz::ToggleModByName(L"@VehiclesMod");
+            InvalidateRect(hwnd, nullptr, FALSE); return 0;
+        }
+        if (act == HIT_HOME_TOGGLE_PERF) {
+            kz::Load(g_baseDir); kz::S.sysMode = (kz::S.sysMode == 1) ? 0 : 1; ApplyRecommended(false);
+            InvalidateRect(hwnd, nullptr, FALSE); return 0;
+        }
+        if (act == HIT_SAVES_BACKUP) { kz::Load(g_baseDir); kz::DoAction(hwnd, kz::A_SAVES_BACKUP); InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+        if (act == HIT_SAVES_RESTORE) { kz::Load(g_baseDir); kz::DoAction(hwnd, kz::A_SAVES_RESTORE); InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+        if (act >= HIT_MOD_CARD_BASE && act < HIT_MOD_CARD_BASE + 128) {
+            kz::S.modSel = act - HIT_MOD_CARD_BASE;
+            InvalidateRect(hwnd, nullptr, FALSE); return 0;
+        }
+        if (act == HIT_MOD_TOGGLE_SEL) { kz::ToggleMod(kz::S.modSel); InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+        if (act == HIT_MOD_ADD_BTN) { kz::DoAction(hwnd, kz::A_MOD_ADD); InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+        if (act == HIT_MOD_REFRESH_BTN) { kz::DoAction(hwnd, kz::A_MOD_REFRESH); InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+        if (act == HIT_MOD_FOLDER_BTN) { kz::DoAction(hwnd, kz::A_MODS_FOLDER); return 0; }
+        if (act == HIT_MOD_HS_INSTALL) { kz::DoAction(hwnd, kz::A_HS_INSTALL); InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+        if (act == HIT_MOD_HS_ZIP) { kz::DoAction(hwnd, kz::A_HS_ZIP); InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+        if (act == HIT_MOD_HS_PAGE) { kz::DoAction(hwnd, kz::A_HS_PAGE); return 0; }
+        if (act == HIT_MOD_HS_REMOVE) { kz::DoAction(hwnd, kz::A_HS_REMOVE); InvalidateRect(hwnd, nullptr, FALSE); return 0; }
         if (act == HIT_NONE) {
             if (g_uiState == UI_SETTINGS && (kz::S.focusRow >= 0 || kz::S.bindCapture >= 0)) {
                 kz::S.focusRow = -1;
@@ -1308,11 +1428,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
 
-        if (act == HIT_BTN_LANG) { g_langOpen = !g_langOpen; InvalidateRect(hwnd, nullptr, FALSE); return 0; }
-        if (act >= HIT_LANG_BASE && act < HIT_LANG_BASE + kzl::L__COUNT) { ChangeLanguage(hwnd, act - HIT_LANG_BASE); return 0; }
-        if (act >= HIT_LANG_BASE) return 0;  // panelin bosluklari
-        if (g_langOpen) { g_langOpen = false; InvalidateRect(hwnd, nullptr, FALSE); return 0; }  // disari tiklama listeyi kapatir
-
         if (act == HIT_BTN_EXIT) {
             DestroyWindow(hwnd);
         } else if (act == HIT_BTN_CONT) {
@@ -1320,19 +1435,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         } else if (act == HIT_BTN_PROFILE_MODE) {
             kz::Load(g_baseDir);
             kz::S.tab = kz::T_GRAFIK;
-            g_uiState = UI_SETTINGS;
-            g_hoverId = HIT_NONE;
-            SetTimer(hwnd, 3, 500, nullptr);
-            InvalidateRect(hwnd, nullptr, FALSE);
-        } else if (act == HIT_BTN_SETTINGS) {
-            kz::Load(g_baseDir);
-            g_uiState = UI_SETTINGS;
-            g_hoverId = HIT_NONE;
-            SetTimer(hwnd, 3, 500, nullptr);
-            InvalidateRect(hwnd, nullptr, FALSE);
-        } else if (act == HIT_BTN_SUPPORT) {
-            kz::Load(g_baseDir);
-            kz::S.tab = kz::T_DESTEK;
             g_uiState = UI_SETTINGS;
             g_hoverId = HIT_NONE;
             SetTimer(hwnd, 3, 500, nullptr);
@@ -1372,7 +1474,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             InvalidateRect(hwnd, nullptr, FALSE);
         } else if (act == HIT_BTN_DEL) {
             if (g_profiles.size() <= 1) {
-                ShowToast(T(L"Son kalan hik\x00E2ye profili silinemez."));
+                ShowToast(T(L"Son kalan hik\u00E2ye profili silinemez."));
                 InvalidateRect(hwnd, nullptr, FALSE);
             } else {
                 g_uiState = UI_CONFIRM_DEL;
@@ -1595,16 +1697,16 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         kz::RefreshUpdateInfo();
         if (action == 200) {
             // otomatik guncelleme bitti -> oyunu baslat (basarisiz olsa da eski surumle devam)
-            if (code != 0) ShowToast(T(L"G\x00FCncelleme ba\x015F" L"ar\x0131s\x0131z, mevcut s\x00FCr\x00FCmle devam ediliyor"));
+            if (code != 0) ShowToast(T(L"G\u00FCncelleme ba\u015F" L"ar\u0131s\u0131z, mevcut s\u00FCr\u00FCmle devam ediliyor"));
             int idx = g_pendingLaunchIdx;
             g_pendingLaunchIdx = -1;
-            g_loadText = T(L"Y\x00FCkleniyor...");
+            g_loadText = T(L"Y\u00FCkleniyor...");
             LaunchWithProfile(hwnd, idx < 0 ? g_selectedIdx : idx);
             return 0;
         }
-        if (action == kz::A_UPD_CHECK) ShowToast(code == 10 ? T(L"Yeni Kozmos \x00C7" L"ekirdek s\x00FCr\x00FCm\x00FC haz\x0131r!") : (code == 0 ? T(L"Kozmos \x00C7" L"ekirdek g\x00FCncel") : T(L"Kontrol edilemedi (log'a bak)")));
-        else if (action == kz::A_UPD_NOW) ShowToast(code == 0 ? T(L"Kozmos \x00C7" L"ekirdek g\x00FCncellendi \x2714") : (code == 3 ? T(L"Oyun a\x00E7\x0131kken g\x00FCncellenemez") : T(L"G\x00FCncelleme ba\x015F" L"ar\x0131s\x0131z (log'a bak)")));
-        else if (action == kz::A_UPD_ROLLBACK) ShowToast(code == 0 ? T(L"\x00D6nceki s\x00FCr\x00FCme d\x00F6n\x00FCld\x00FC") : T(L"Geri al\x0131nacak kay\x0131t yok"));
+        if (action == kz::A_UPD_CHECK) ShowToast(code == 10 ? T(L"Yeni Kozmos \u00C7" L"ekirdek s\u00FCr\u00FCm\u00FC haz\u0131r!") : (code == 0 ? T(L"Kozmos \u00C7" L"ekirdek g\u00FCncel") : T(L"Kontrol edilemedi (log'a bak)")));
+        else if (action == kz::A_UPD_NOW) ShowToast(code == 0 ? T(L"Kozmos \u00C7" L"ekirdek g\u00FCncellendi \u2714") : (code == 3 ? T(L"Oyun a\u00E7\u0131kken g\u00FCncellenemez") : T(L"G\u00FCncelleme ba\u015F" L"ar\u0131s\u0131z (log'a bak)")));
+        else if (action == kz::A_UPD_ROLLBACK) ShowToast(code == 0 ? T(L"\u00D6nceki s\u00FCr\u00FCme d\u00F6n\u00FCld\u00FC") : T(L"Geri al\u0131nacak kay\u0131t yok"));
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     }
@@ -1641,9 +1743,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             delete res;
             kz::RefreshUpdateInfo();
             if (kz::S.ghRel.ok && kz::S.ghRel.updateAvailable && !kz::S.ghRel.zipUrl.empty()) {
-                ShowToast(T(L"Yeni Kozmos v") + kz::W(kz::S.ghRel.version) + T(L" haz\x0131r! G\x00DCNCELLEME sekmesinden tek t\x0131kla kur."));
+                ShowToast(T(L"Yeni Kozmos v") + kz::W(kz::S.ghRel.version) + T(L" haz\u0131r! G\u00DCNCELLEME sekmesinden tek t\u0131kla kur."));
             } else if (userTri) {
-                if (kz::S.ghRel.ok) ShowToast(T(L"Kozmos g\x00FCncel \x2714"));
+                if (kz::S.ghRel.ok) ShowToast(T(L"Kozmos g\u00FCncel \u2714"));
                 else ShowToast(T(L"GitHub kontrol edilemedi: ") + kz::W(kz::S.ghRel.error));
             }
         }
@@ -1669,14 +1771,14 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         kz::S.ghPhase.clear();
         if (res) {
             if (!res->dlOk) {
-                ShowToast(T(L"GitHub indirme hatas\x0131: ") + kz::W(res->dlErr));
+                ShowToast(T(L"GitHub indirme hatas\u0131: ") + kz::W(res->dlErr));
             } else if (res->pkg.code == 0) {
                 wchar_t b[160];
-                swprintf(b, 160, T(L"Kozmos v%ls kuruldu \x2714 (%d dosya)"), res->pkg.version.c_str(), res->pkg.written);
+                swprintf(b, 160, T(L"Kozmos v%ls kuruldu \u2714 (%d dosya)"), res->pkg.version.c_str(), res->pkg.written);
                 std::wstring m = b;
                 if (res->pkg.exeReplaced) {
                     kz::S.pkgRestart = true;
-                    m += T(L"  \x2022  Launcher'\x0131 yeniden ba\x015Flat");
+                    m += T(L"  \u2022  Launcher'\u0131 yeniden ba\u015Flat");
                 }
                 kz::S.ghRel.updateAvailable = false;
                 ShowToast(m);
@@ -1687,6 +1789,18 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         kz::RefreshUpdateInfo();
         kz::RefreshGameInfo();
+        kz::RefreshMods();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+    case WM_KZ_HS_DONE: {
+        kz::HsInstallResult* res = reinterpret_cast<kz::HsInstallResult*>(lp);
+        kz::S.hsBusy = false;
+        if (res) {
+            kz::S.hsStatus = res->ok ? L"" : res->msg;
+            ShowToast(res->msg);
+            delete res;
+        }
         kz::RefreshMods();
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
@@ -1702,7 +1816,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 for (auto& x : g_found) if (x.fp == it->fp) { dup = true; break; }
                 if (!dup) { g_found.insert(g_found.begin(), *it); add++; }
             }
-            if (j->res.empty()) ShowToast(T(L"Bu klas\x00F6rde hik\x00E2ye kayd\x0131 yok"));
+            if (j->res.empty()) ShowToast(T(L"Bu klas\u00F6rde hik\u00E2ye kayd\u0131 yok"));
             g_importScroll = 0;
         } else {
             g_found.swap(j->res);
@@ -1747,7 +1861,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
             ApplyIconsToWindow(w);
             FocusGameWindowDirectly(w, existingPid);
         } else {
-            MessageBoxW(nullptr, T(L"GTA VI (Kozmos) \x015Fu anda zaten a\x00E7\x0131k!"), L"KOZMOS \x2022 GTA VI", MB_OK | MB_ICONINFORMATION);
+            MessageBoxW(nullptr, T(L"GTA VI (Kozmos) \u015Fu anda zaten a\u00E7\u0131k!"), L"KOZMOS \u2022 GTA VI", MB_OK | MB_ICONINFORMATION);
         }
         GdiplusShutdown(gdipToken);
         return 0;
@@ -1838,7 +1952,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     HWND hwnd = CreateWindowExW(
         WS_EX_APPWINDOW,
         L"KozmosAAALauncher",
-        L"Grand Theft Auto VI \x2022 Kozmos Launcher",
+        L"Grand Theft Auto VI \u2022 Kozmos Launcher",
         WS_OVERLAPPED | WS_CAPTION | WS_MINIMIZEBOX | WS_SYSMENU | WS_CLIPCHILDREN,
         wa.left + (waW - g_scrW) / 2, wa.top + (waH - g_scrH) / 2, g_scrW, g_scrH,
         nullptr, nullptr, hInst, nullptr

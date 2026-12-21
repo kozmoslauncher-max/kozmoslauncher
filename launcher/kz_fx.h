@@ -355,12 +355,127 @@ static inline void DrawVectorK(Gdiplus::Graphics& g, Gdiplus::REAL x0, Gdiplus::
     g.FillPolygon(&br, leg, 4);
 }
 
-static inline void DrawIntroSplash(Gdiplus::Graphics& g, Gdiplus::Image* /*emblem*/,
-                                   Gdiplus::REAL sw, Gdiplus::REAL sh, Gdiplus::REAL s,
-                                   float t, const wchar_t* skipHint = L"Atlamak i\x00E7in t\x0131kla") {
+static inline void DrawShimmerHollowKStar(Gdiplus::Graphics& g, Gdiplus::REAL cx, Gdiplus::REAL cy,
+                                          Gdiplus::REAL logoH, Gdiplus::REAL s,
+                                          float shimmerPhase, float alpha01) {
     using namespace Gdiplus;
+    if (alpha01 <= 0.005f) return;
+
+    auto mkCol = [&](float a01, int r, int gr, int b) {
+        BYTE a = static_cast<BYTE>(std::max(0, std::min(255, static_cast<int>(255.0f * Clamp01(a01)))));
+        return Color(a, static_cast<BYTE>(r), static_cast<BYTE>(gr), static_cast<BYTE>(b));
+    };
+
+    const REAL h = logoH;
+    const REAL w = logoH * 1.06f;
+    const REAL x0 = cx - w * 0.5f;
+    const REAL y0 = cy - h * 0.5f;
+
+    // Slight forward italic shear around emblem center
+    auto slantPt = [&](float u, float v) -> PointF {
+        REAL px = x0 + u * w;
+        REAL py = y0 + v * h;
+        REAL dx = (0.5f - v) * h * 0.19f;
+        return PointF(px + dx, py);
+    };
+
+    // 1. Hollow bold italic K silhouette (12 vertices, clean single outer loop)
+    PointF kPts[12] = {
+        slantPt(0.06f, 0.04f),  // top-left stem
+        slantPt(0.31f, 0.04f),  // top-right stem
+        slantPt(0.31f, 0.41f),  // inner notch upper
+        slantPt(0.62f, 0.04f),  // upper arm inner top
+        slantPt(0.92f, 0.04f),  // upper arm outer top
+        slantPt(0.49f, 0.51f),  // crotch vertex right
+        slantPt(0.73f, 0.80f),  // leg outer knee (leaves V-pocket open for star)
+        slantPt(0.55f, 0.96f),  // leg bottom outer
+        slantPt(0.34f, 0.65f),  // leg inner upper
+        slantPt(0.31f, 0.69f),  // inner notch lower
+        slantPt(0.31f, 0.96f),  // stem bottom-right
+        slantPt(0.06f, 0.96f),  // stem bottom-left
+    };
+
+    GraphicsPath kPath;
+    kPath.AddPolygon(kPts, 12);
+
+    // 2. Hollow 5-point star tucked into the lower-right V-pocket
+    const PointF sc = slantPt(0.79f, 0.72f);
+    const REAL outerR = h * 0.235f;
+    const REAL innerR = h * 0.098f;
+    const float rotOffset = -1.5707963f + 0.14f;  // subtle dynamic tilt
+    PointF starPts[10];
+    for (int i = 0; i < 10; ++i) {
+        float ang = rotOffset + i * 0.6283185f;  // 36 deg step
+        REAL r = (i % 2 == 0) ? outerR : innerR;
+        starPts[i] = PointF(sc.X + std::cos(ang) * r, sc.Y + std::sin(ang) * r);
+    }
+    GraphicsPath starPath;
+    starPath.AddPolygon(starPts, 10);
+
+    // Pass 1: Base dark-silver metallic outline
+    Pen basePen(mkCol(alpha01 * 0.92f, 58, 63, 74), std::max(1.6f, 2.2f * s));
+    basePen.SetLineJoin(LineJoinRound);
+    g.DrawPath(&basePen, &kPath);
+    g.DrawPath(&basePen, &starPath);
+
+    // Animated diagonal metallic sheen sweeping smoothly across the outline
+    float ph = std::fmod(shimmerPhase, 1.0f);
+    if (ph < 0.0f) ph += 1.0f;
+    REAL sweepCenter = Lerp(x0 - w * 0.90f, x0 + w * 1.90f, ph);
+    REAL bandHalf = w * 0.48f;
+    REAL bandY = h * 0.34f;
+    PointF gp1(sweepCenter - bandHalf, cy - bandY);
+    PointF gp2(sweepCenter + bandHalf, cy + bandY);
+
+    // Pass 2: Soft liquid-light bloom along outline stroke
+    {
+        LinearGradientBrush glowBrush(gp1, gp2, Color(0, 223, 170, 98), Color(0, 223, 170, 98));
+        Color gCols[5] = {
+            Color(0, 223, 170, 98),
+            mkCol(alpha01 * 0.30f, 223, 170, 98),
+            mkCol(alpha01 * 0.48f, 255, 252, 244),
+            mkCol(alpha01 * 0.30f, 223, 170, 98),
+            Color(0, 223, 170, 98),
+        };
+        REAL gPos[5] = {0.0f, 0.32f, 0.50f, 0.68f, 1.0f};
+        glowBrush.SetInterpolationColors(gCols, gPos, 5);
+        glowBrush.SetWrapMode(WrapModeTileFlipX);
+
+        Pen glowPen(&glowBrush, std::max(3.6f, 5.2f * s));
+        glowPen.SetLineJoin(LineJoinRound);
+        g.DrawPath(&glowPen, &kPath);
+        g.DrawPath(&glowPen, &starPath);
+    }
+
+    // Pass 3: Crisp bright metallic highlight pass
+    {
+        LinearGradientBrush sheenBrush(gp1, gp2, Color(0, 240, 213, 163), Color(0, 240, 213, 163));
+        Color sCols[5] = {
+            Color(0, 240, 213, 163),
+            mkCol(alpha01 * 0.76f, 240, 213, 163),
+            mkCol(alpha01 * 1.00f, 255, 255, 255),
+            mkCol(alpha01 * 0.76f, 240, 213, 163),
+            Color(0, 240, 213, 163),
+        };
+        REAL sPos[5] = {0.0f, 0.36f, 0.50f, 0.64f, 1.0f};
+        sheenBrush.SetInterpolationColors(sCols, sPos, 5);
+        sheenBrush.SetWrapMode(WrapModeTileFlipX);
+
+        Pen sheenPen(&sheenBrush, std::max(1.7f, 2.35f * s));
+        sheenPen.SetLineJoin(LineJoinRound);
+        g.DrawPath(&sheenPen, &kPath);
+        g.DrawPath(&sheenPen, &starPath);
+    }
+}
+
+static inline void DrawIntroSplash(Gdiplus::Graphics& g, Gdiplus::Image* emblem,
+                                   Gdiplus::REAL sw, Gdiplus::REAL sh, Gdiplus::REAL s,
+                                   float t, const wchar_t* skipHint = L"Atlamak i\u00E7in t\u0131kla") {
+    using namespace Gdiplus;
+    (void)emblem;
     g.SetSmoothingMode(SmoothingModeAntiAlias);
-    g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+    g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+    g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
 
     t = Clamp01(t);
     float fadeOut = 1.0f - SmoothStep(0.90f, 1.0f, t);
@@ -371,199 +486,63 @@ static inline void DrawIntroSplash(Gdiplus::Graphics& g, Gdiplus::Image* /*emble
         return Color(a, static_cast<BYTE>(r), static_cast<BYTE>(gr), static_cast<BYTE>(b));
     };
 
-    SolidBrush bg(mkCol(fadeOut, 0, 0, 0));
+    // Pure pitch-black Rockstar-style backdrop
+    SolidBrush bg(mkCol(fadeOut, 5, 6, 8));
     g.FillRectangle(&bg, 0.0f, 0.0f, sw, sh);
 
     const REAL cx = sw * 0.5f;
-    const REAL cy = sh * 0.44f;
-    const REAL baseR = std::min(58.0f * s, sw * 0.055f);
-    constexpr float kTop = -1.5707963f;
-    constexpr float kStep = 1.2566371f;
+    const REAL cy = sh * 0.40f;
 
-    // 1. 5-shard spiral convergence into centered two-tone star (t = 0.00 .. 0.44)
-    if (t < 0.44f) {
-        float p = EaseInOutCubic(Clamp01(t / 0.25f));
-        float orbitDist = Lerp(112.0f * s, 0.0f, p);
-        float spin = Lerp(-2.55f, 0.0f, p);
-        float settle = (t >= 0.25f && t < 0.32f) ? (1.0f + 0.07f * std::sin(3.1415926f * (t - 0.25f) / 0.07f)) : 1.0f;
-        float rayScale = Lerp(0.22f, 1.0f, EaseOutCubic(Clamp01(t / 0.20f))) * settle;
-        float rayAlpha = Clamp01(t / 0.08f) * fadeOut;
-        if (t > 0.40f) rayAlpha *= (1.0f - SmoothStep(0.40f, 0.44f, t));
+    const float markAlpha = SmoothStep(0.0f, 0.16f, t) * fadeOut;
+    const REAL settle = Lerp(0.96f, 1.0f, EaseOutCubic(Clamp01(t / 0.28f)));
+    DrawShimmerHollowKStar(g, cx, cy, 112.0f * s * settle, s, t * 2.15f, markAlpha);
 
-        Color cL = mkCol(rayAlpha, 255, 46, 136);
-        Color cR = mkCol(rayAlpha, 255, 162, 76);
-        REAL oR = baseR * rayScale;
-        REAL iR = oR * 0.39f;
-        for (int k = 0; k < 5; ++k) {
-            float a = spin + kTop + k * kStep;
-            DrawStarRay(g, cx + std::cos(a) * orbitDist, cy + std::sin(a) * orbitDist, oR, iR, a, cL, cR);
-        }
+    const float uiAlpha = SmoothStep(0.05f, 0.22f, t) * fadeOut;
+
+    const wchar_t* bodyFam = L"Segoe UI";
+    {
+        FontFamily test(L"Segoe UI Variable Display");
+        if (test.GetLastStatus() == Ok && test.IsAvailable()) bodyFam = L"Segoe UI Variable Display";
     }
+    FontFamily bf(bodyFam);
+    Font loadF(&bf, std::max(10.5f, 11.5f * s), FontStyleBold, UnitPoint);
+    StringFormat sfC;
+    sfC.SetAlignment(StringAlignmentCenter);
 
-    // 2. Crisp circular trim-path ring draw-on & trim-off around star (t = 0.22 .. 0.52)
-    if (t >= 0.22f && t <= 0.52f) {
-        float ringIn = EaseInOutCubic(Clamp01((t - 0.22f) / 0.16f));
-        float ringOut = EaseInOutCubic(Clamp01((t - 0.42f) / 0.10f));
-        float sweep = (ringIn - ringOut) * 360.0f;
-        if (sweep > 0.5f) {
-            REAL ringR = baseR * 1.26f;
-            Pen ringPen(mkCol(0.88f * fadeOut, 232, 230, 244), std::max(1.4f, 1.8f * s));
-            ringPen.SetStartCap(LineCapRound);
-            ringPen.SetEndCap(LineCapRound);
-            g.DrawArc(&ringPen, cx - ringR, cy - ringR, ringR * 2.0f, ringR * 2.0f, -90.0f + 360.0f * ringOut, sweep);
-        }
-    }
+    int dotCount = (static_cast<int>(t * 10.0f) % 3) + 1;
+    std::wstring loadTxt = L"Kozmos ba\u015Flat\u0131l\u0131yor";
+    for (int i = 0; i < dotCount; ++i) loadTxt += L".";
 
-    // Target geometry for final K + Star lockup + KOZMOS wordmark
-    const REAL kH = baseR * 1.82f;
-    const REAL kW = kH * 0.78f;
-    const REAL finalStarR = kH * 0.26f;
-    const REAL lockW = kW + finalStarR * 0.85f;
-    const REAL kX0 = cx - lockW * 0.5f;
-    const REAL kY0 = cy - kH * 0.5f;
-    const REAL starDstX = kX0 + kW * 1.00f;
-    const REAL starDstY = kY0 + kH * 0.46f;
+    const REAL textY = cy + 84.0f * s;
+    SolidBrush lb(mkCol(uiAlpha, 242, 244, 248));
+    g.DrawString(loadTxt.c_str(), -1, &loadF, RectF(cx - 220.0f * s, textY, 440.0f * s, 26.0f * s), &sfC, &lb);
 
-    auto evalCubic = [](PointF p0, PointF p1, PointF p2, PointF p3, float u) {
-        float v = 1.0f - u;
-        float b0 = v * v * v, b1 = 3.0f * v * v * u, b2 = 3.0f * v * u * u, b3 = u * u * u;
-        return PointF(b0 * p0.X + b1 * p1.X + b2 * p2.X + b3 * p3.X,
-                      b0 * p0.Y + b1 * p1.Y + b2 * p2.Y + b3 * p3.Y);
+    // Sleek Rockstar-style rounded pill progress bar (#1B1F29 track + #E5A024 fill)
+    const REAL barW = 320.0f * s;
+    const REAL barH = std::max(7.0f, 9.5f * s);
+    const REAL barX = cx - barW * 0.5f;
+    const REAL barY = textY + 34.0f * s;
+
+    auto fillPill = [&](REAL x, REAL y, REAL w, REAL h, const Color& col) {
+        if (w <= 0.5f) return;
+        REAL r = h * 0.5f, dd = r * 2.0f;
+        if (w < dd) { SolidBrush sb(col); g.FillEllipse(&sb, x, y, w, h); return; }
+        GraphicsPath gp;
+        gp.AddArc(x, y, dd, dd, 90, 180);
+        gp.AddArc(x + w - dd, y, dd, dd, 270, 180);
+        gp.CloseFigure();
+        SolidBrush sb(col);
+        g.FillPath(&sb, &gp);
     };
 
-    // 3. K vector reveal (t >= 0.48)
-    if (t >= 0.48f) {
-        float kp = Clamp01((t - 0.48f) / 0.16f);
-        float kScale = 0.70f + 0.30f * EaseOutBack(kp, 1.35f);
-        REAL kSlideX = Lerp(-18.0f * s, 0.0f, EaseOutQuint(kp));
-        float kAlpha = SmoothStep(0.48f, 0.56f, t) * fadeOut;
-        REAL kCx = kX0 + kW * 0.5f + kSlideX;
-        REAL kCy = kY0 + kH * 0.5f;
+    fillPill(barX, barY, barW, barH, mkCol(uiAlpha, 27, 31, 41));
+    float prog = EaseInOutCubic(Clamp01((t - 0.05f) / 0.80f));
+    fillPill(barX, barY, barW * prog, barH, mkCol(uiAlpha, 229, 160, 36));
 
-        GraphicsState st = g.Save();
-        g.TranslateTransform(kCx, kCy);
-        g.ScaleTransform(kScale, kScale);
-        DrawVectorK(g, -kW * 0.5f, -kH * 0.5f, kW, kH, mkCol(kAlpha, 255, 255, 255));
-        g.Restore(st);
-    }
-
-    // 4. Sweeping 3-arc trim-path breakaway & Star lock-in (t = 0.43 .. 0.72+)
-    if (t >= 0.43f) {
-        Pen linePen(mkCol(0.84f * fadeOut, 232, 230, 244), std::max(1.4f, 1.8f * s));
-        linePen.SetStartCap(LineCapRound);
-        linePen.SetEndCap(LineCapRound);
-        linePen.SetLineJoin(LineJoinRound);
-
-        // Arc 1 & Arc 2 accent shards along lower-left and lower-right curves
-        if (t <= 0.75f) {
-            float uHeadA = EaseInOutCubic(Clamp01((t - 0.43f) / 0.25f));
-            float uTailA = EaseInOutCubic(Clamp01((t - 0.48f) / 0.23f));
-            auto evalArc1 = [&](float u) {
-                return evalCubic(PointF(cx, cy),
-                                 PointF(cx - 115.0f * s, cy + 55.0f * s),
-                                 PointF(cx - 150.0f * s, cy - 65.0f * s),
-                                 PointF(kX0 + kW * 0.20f, kY0 + kH * 0.88f), u);
-            };
-            auto evalArc2 = [&](float u) {
-                return evalCubic(PointF(cx, cy),
-                                 PointF(cx + 125.0f * s, cy + 75.0f * s),
-                                 PointF(cx + 170.0f * s, cy - 45.0f * s),
-                                 PointF(kX0 + kW * 0.85f, kY0 + kH * 0.90f), u);
-            };
-            DrawTrimCurve(g, evalArc1, uTailA, uHeadA, linePen);
-            DrawTrimCurve(g, evalArc2, uTailA, uHeadA, linePen);
-
-            float shardFade = 1.0f - SmoothStep(0.60f, 0.68f, t);
-            if (shardFade > 0.01f) {
-                REAL sr = Lerp(baseR * 0.56f, finalStarR * 0.55f, uHeadA) * shardFade;
-                Color sL = mkCol(shardFade * fadeOut, 255, 46, 136);
-                Color sR = mkCol(shardFade * fadeOut, 255, 162, 76);
-                PointF p1 = evalArc1(uHeadA), p2 = evalArc2(uHeadA);
-                DrawTwoToneStar(g, p1.X, p1.Y, sr, -uHeadA * 4.5f, sL, sR);
-                DrawTwoToneStar(g, p2.X, p2.Y, sr, uHeadA * 4.5f, sL, sR);
-            }
-        }
-
-        // Arc 0: lead 5-point Star sweeps over top and locks into K's pocket
-        auto evalArc0 = [&](float u) {
-            return evalCubic(PointF(cx, cy),
-                             PointF(cx - 145.0f * s, cy - 115.0f * s),
-                             PointF(cx + 155.0f * s, cy - 120.0f * s),
-                             PointF(starDstX, starDstY), u);
-        };
-        if (t < 0.72f) {
-            float uHead = EaseInOutCubic(Clamp01((t - 0.43f) / 0.29f));
-            float uTail = EaseInOutCubic(Clamp01((t - 0.48f) / 0.26f));
-            DrawTrimCurve(g, evalArc0, uTail, uHead, linePen);
-            PointF sp = evalArc0(uHead);
-            REAL sr = Lerp(baseR * 0.85f, finalStarR, uHead);
-            DrawTwoToneStar(g, sp.X, sp.Y, sr, Lerp(0.0f, 6.283185f, uHead),
-                            mkCol(fadeOut, 255, 46, 136), mkCol(fadeOut, 255, 162, 76));
-        } else {
-            if (t < 0.77f) {
-                float uTail = EaseInOutCubic(Clamp01((t - 0.48f) / 0.26f));
-                DrawTrimCurve(g, evalArc0, uTail, 1.0f, linePen);
-            }
-            float bounce = (t < 0.79f) ? (1.0f + 0.14f * std::sin(3.1415926f * (t - 0.72f) / 0.07f)) : 1.0f;
-            DrawTwoToneStar(g, starDstX, starDstY, finalStarR * bounce, 0.0f,
-                            mkCol(fadeOut, 255, 46, 136), mkCol(fadeOut, 255, 162, 76));
-            if (t < 0.81f) {
-                float rp = Clamp01((t - 0.72f) / 0.09f);
-                REAL pr = Lerp(finalStarR * 0.90f, finalStarR * 1.85f, EaseOutCubic(rp));
-                Pen pulsePen(mkCol(0.62f * (1.0f - rp) * fadeOut, 255, 255, 255), std::max(1.2f, 1.6f * s));
-                g.DrawEllipse(&pulsePen, starDstX - pr, starDstY - pr, pr * 2.0f, pr * 2.0f);
-            }
-        }
-    }
-
-    // 5. Crisp white KOZMOS wordmark popping in letter-by-letter (t >= 0.64)
-    if (t >= 0.64f) {
-        FontFamily hf(L"Segoe UI Black");
-        Font capF(&hf, 13.5f * s, FontStyleRegular, UnitPoint);
-        StringFormat tf(StringFormat::GenericTypographic());
-        tf.SetFormatFlags(tf.GetFormatFlags() | StringFormatFlagsNoWrap);
-        const wchar_t* wm = L"KOZMOS";
-        REAL cw[6]{};
-        REAL ch = capF.GetHeight(&g);
-        REAL tr = 7.5f * s, tw = 0.0f;
-        for (int i = 0; i < 6; ++i) {
-            RectF r;
-            g.MeasureString(&wm[i], 1, &capF, PointF(0, 0), &tf, &r);
-            cw[i] = r.Width;
-            tw += cw[i];
-        }
-        tw += tr * 5.0f;
-        REAL wx = cx - tw * 0.5f;
-        REAL wy = kY0 + kH + 22.0f * s;
-
-        for (int i = 0; i < 6; ++i) {
-            float tStart = 0.64f + i * 0.020f;
-            if (t >= tStart) {
-                float lp = Clamp01((t - tStart) / 0.11f);
-                float lScale = 0.35f + 0.65f * EaseOutBack(lp, 1.7f);
-                REAL lDy = Lerp(10.0f * s, 0.0f, EaseOutCubic(lp));
-                float lAlpha = SmoothStep(0.0f, 0.35f, lp) * fadeOut;
-
-                SolidBrush wb(mkCol(lAlpha, 255, 255, 255));
-                REAL gcx = wx + cw[i] * 0.5f;
-                REAL gcy = wy + ch * 0.5f + lDy;
-                GraphicsState st = g.Save();
-                g.TranslateTransform(gcx, gcy);
-                g.ScaleTransform(lScale, lScale);
-                g.DrawString(&wm[i], 1, &capF, PointF(-cw[i] * 0.5f, -ch * 0.5f), &tf, &wb);
-                g.Restore(st);
-            }
-            wx += cw[i] + tr;
-        }
-    }
-
-    if (skipHint && *skipHint && t > 0.18f) {
-        FontFamily sf(L"Segoe UI Semibold");
-        Font hintF(&sf, std::max(8.8f, 9.0f * s), FontStyleRegular, UnitPoint);
-        SolidBrush hb(mkCol(0.50f * SmoothStep(0.18f, 0.36f, t) * fadeOut, 230, 228, 242));
-        StringFormat sfC;
-        sfC.SetAlignment(StringAlignmentCenter);
-        g.DrawString(skipHint, -1, &hintF, RectF(0.0f, sh - 36.0f * s, sw, 24.0f * s), &sfC, &hb);
+    if (skipHint && *skipHint && t > 0.22f) {
+        Font hintF(&bf, std::max(7.8f, 8.2f * s), FontStyleRegular, UnitPoint);
+        SolidBrush hb(mkCol(SmoothStep(0.22f, 0.40f, t) * fadeOut * 0.85f, 82, 89, 104));
+        g.DrawString(skipHint, -1, &hintF, RectF(0.0f, sh - 34.0f * s, sw, 22.0f * s), &sfC, &hb);
     }
 }
 

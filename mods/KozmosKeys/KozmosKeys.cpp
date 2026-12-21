@@ -1,8 +1,10 @@
 #include <windows.h>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <cwchar>
+#include "KozmosModBus.h"
 
 #pragma pack(push, 1)
 struct Entity {
@@ -28,6 +30,11 @@ typedef void (*FnKeyboardRegister)(KeyboardHandler handler);
 typedef void (*FnKeyboardUnregister)(KeyboardHandler handler);
 typedef void (*FnLogLine)(const char* utf8);
 typedef void (*FnShowNotification)(const char* utf8);
+typedef void (*FnBlockGameInput)(uint32_t what);
+typedef void (*FnDrawRect)(float x, float y, float w, float h, uint32_t rgba);
+typedef void (*FnDrawText)(const char* utf8, float x, float y, float size, uint32_t rgba, int align);
+typedef int (*FnCreateTexture)(const char* utf8Path);
+typedef void (*FnDrawImage)(int texture, float x, float y, float w, float h, float opacity);
 typedef SHORT (WINAPI* FnGetAsyncKeyState)(int vKey);
 typedef BOOL (WINAPI* FnSetWindowTextW)(HWND hWnd, LPCWSTR lpString);
 
@@ -47,6 +54,52 @@ static FnNativeCall g_nativeCall = nullptr;
 static FnNativeExists g_nativeExists = nullptr;
 static FnKeyboardUnregister g_unregister = nullptr;
 static FnLogLine g_logLine = nullptr;
+static FnBlockGameInput g_blockGameInput = nullptr;
+static FnDrawRect g_drawRect = nullptr;
+static FnDrawText g_drawText = nullptr;
+static FnCreateTexture g_createTexture = nullptr;
+static FnDrawImage g_drawImage = nullptr;
+
+struct KeysUiTex {
+    bool tried = false;
+    int panel = -1, banner = -1, rowSel = -1, rowIdle = -1, toast = -1;
+    int swOn = -1, swOff = -1, swGold = -1, keycap = -1;
+};
+static KeysUiTex g_uiTex;
+
+static int LoadModUiPng(const wchar_t* fileName) {
+    if (!g_createTexture || !g_thisModule) return -1;
+    wchar_t modPath[MAX_PATH] = {};
+    if (!GetModuleFileNameW(g_thisModule, modPath, MAX_PATH)) return -1;
+    wchar_t* slash = wcsrchr(modPath, L'\\');
+    if (!slash) return -1;
+    *(slash + 1) = L'\0';
+    wchar_t full[MAX_PATH] = {};
+    swprintf_s(full, L"%sKozmosKeys\\ui\\%s", modPath, fileName);
+    if (GetFileAttributesW(full) == INVALID_FILE_ATTRIBUTES) return -1;
+    char utf8[MAX_PATH * 3] = {};
+    if (!WideCharToMultiByte(CP_UTF8, 0, full, -1, utf8, sizeof(utf8), nullptr, nullptr)) return -1;
+    return g_createTexture(utf8);
+}
+
+static void EnsureUiTextures() {
+    if (g_uiTex.tried || !g_createTexture) return;
+    g_uiTex.tried = true;
+    g_uiTex.panel   = LoadModUiPng(L"kz_panel.png");
+    g_uiTex.banner  = LoadModUiPng(L"kz_banner.png");
+    g_uiTex.rowSel  = LoadModUiPng(L"kz_row_sel.png");
+    g_uiTex.rowIdle = LoadModUiPng(L"kz_row_idle.png");
+    g_uiTex.toast   = LoadModUiPng(L"kz_toast.png");
+    g_uiTex.swOn    = LoadModUiPng(L"kz_switch_on.png");
+    g_uiTex.swOff   = LoadModUiPng(L"kz_switch_off.png");
+    g_uiTex.swGold  = LoadModUiPng(L"kz_switch_gold.png");
+    g_uiTex.keycap  = LoadModUiPng(L"kz_keycap.png");
+}
+
+static std::atomic<bool> g_modPanelOpen{false};
+static std::atomic<int> g_modPanelSel{0};
+static std::atomic<ULONGLONG> g_modToastUntil{0};
+static char g_modToastText[128] = {};
 
 static std::atomic<bool> g_stopping{false};
 static std::atomic<int> g_pendingAction{0}; // 1=Left, 2=Right, 3=Hazards
@@ -133,14 +186,19 @@ static SHORT WINAPI HookedGetAsyncKeyState(int vKey) {
     if ((g_origGetAsyncKeyState(VK_CONTROL) & 0x8000) || (g_origGetAsyncKeyState(VK_MENU) & 0x8000)) {
         return g_origGetAsyncKeyState(vKey);
     }
-    if (vKey == 0x31 || vKey == 0x33 || vKey == 0x34 || vKey == VK_F5 || vKey == VK_F8) {
+    if (vKey == VK_F5 || vKey == VK_F8) {
         return 0;
     }
-    if (vKey == 0x32) {
-        if (GetTickCount64() < g_spoofKey2UntilMs.load(std::memory_order_relaxed)) {
-            return static_cast<SHORT>(0x8001);
+    if (kozmos_bus::isEnabled(kozmos_bus::MOD_KEYS)) {
+        if (vKey == 0x31 || vKey == 0x33 || vKey == 0x34) {
+            return 0;
         }
-        return 0;
+        if (vKey == 0x32) {
+            if (GetTickCount64() < g_spoofKey2UntilMs.load(std::memory_order_relaxed)) {
+                return static_cast<SHORT>(0x8001);
+            }
+            return 0;
+        }
     }
     return g_origGetAsyncKeyState(vKey);
 }
@@ -229,6 +287,229 @@ static DWORD WINAPI SendF7Thread(LPVOID) {
     return 0;
 }
 
+static constexpr int kPanelRowCount = kozmos_bus::MOD_COUNT + 1;
+static const char* kModNames[kPanelRowCount] = {
+    "Kozmos Polis Modu",
+    "Kozmos Menü",
+    "Kozmos Müzik (Spotify)",
+    "Kozmos Co-op (Beta)",
+    "Araç Sinyalleri & Kamera",
+    "Araç Modu (Sivil Araçlar)"
+};
+static const char* kModKeys[kPanelRowCount] = {
+    "[T] Telsiz  |  [Y] Tablet (MDT) & Garaj  |  [9] Radar",
+    "[F4] Mod Menüsü",
+    "[Home] Müzik & Telefon İkonu",
+    "[F2] Çok Oyunculu Panel",
+    "[1/2/3] Sinyal  |  [V] 1. Şahıs (Yaya/Araç)",
+    "Passat, Megane, BMW, Leon, Golf, Civic (Yeniden başlatınca)"
+};
+
+static void ToggleSelectedMod() {
+    int idx = g_modPanelSel.load(std::memory_order_relaxed);
+    if (idx < 0 || idx >= kPanelRowCount) return;
+    if (idx == kozmos_bus::MOD_COUNT) {
+        bool next = !kozmos_bus::isVehiclesEnabled();
+        kozmos_bus::setVehiclesEnabled(next);
+        snprintf(g_modToastText, sizeof(g_modToastText), "%s: %s — Kaydedildi (Oyunu yeniden başlatınca geçerli olur)",
+                 kModNames[idx], next ? "AÇIK" : "KAPALI");
+        g_modToastUntil.store(GetTickCount64() + 3400, std::memory_order_relaxed);
+        return;
+    }
+    auto slot = static_cast<kozmos_bus::ModSlot>(idx);
+    bool next = !kozmos_bus::isEnabled(slot);
+    kozmos_bus::setEnabled(slot, next);
+    snprintf(g_modToastText, sizeof(g_modToastText), "%s: %s",
+             kModNames[idx], next ? "AÇIK" : "KAPALI");
+    g_modToastUntil.store(GetTickCount64() + 2400, std::memory_order_relaxed);
+}
+
+static void DrawModPanel() {
+    if (!g_drawRect || !g_drawText) return;
+    EnsureUiTextures();
+    const bool hasImg = (g_drawImage != nullptr);
+    ULONGLONG now = GetTickCount64();
+    if (!g_modPanelOpen.load(std::memory_order_relaxed)) {
+        if (now < g_modToastUntil.load(std::memory_order_relaxed) && g_modToastText[0]) {
+            const float tx = 0.285f, ty = 0.025f, tw = 0.430f, th = 0.038f;
+            if (hasImg && g_uiTex.toast >= 0) {
+                g_drawImage(g_uiTex.toast, tx, ty, tw, th, 0.98f);
+            } else {
+                g_drawRect(tx, ty, tw, th, 0x12141AF0u);
+                g_drawRect(tx, ty, tw, 0.0012f, 0x232731FFu);
+                g_drawRect(tx, ty + th - 0.0012f, tw, 0.0012f, 0x232731FFu);
+                g_drawRect(tx, ty, 0.0028f, th, 0xDFAA62FFu);
+            }
+            g_drawText(g_modToastText, 0.500f, ty + 0.0095f, 0.0150f, 0xF2F4F8FFu, 1);
+        }
+        return;
+    }
+
+    const float pw = 0.402f;
+    const float px = 0.5f - pw * 0.5f;
+    const float py = 0.190f;
+    const float hdrH = 0.068f;
+    const float rowH = 0.060f;
+    const float ftrH = 0.040f;
+    const float totalH = hdrH + kPanelRowCount * rowH + ftrH + 0.016f;
+    const float bwX = 0.0009f;
+    const float bwY = 0.0014f;
+
+    // Smoked obsidian glass body
+    if (hasImg && g_uiTex.panel >= 0) {
+        g_drawImage(g_uiTex.panel, px, py, pw, totalH, 0.97f);
+    } else {
+        g_drawRect(px - 0.004f, py - 0.005f, pw + 0.008f, totalH + 0.011f, 0x050608B8u);
+        g_drawRect(px, py, pw, totalH, 0x0C0E13F5u);
+    }
+
+    // Header brushed gunmetal strip
+    if (hasImg && g_uiTex.banner >= 0) {
+        g_drawImage(g_uiTex.banner, px + 0.003f, py + 0.003f, pw - 0.006f, hdrH - 0.003f, 0.96f);
+    } else {
+        g_drawRect(px, py, pw, hdrH, 0x111319F8u);
+    }
+    g_drawRect(px + 0.004f, py + hdrH, pw - 0.008f, bwY, 0xFFFFFF16u);
+    g_drawText("KOZMOS MODLAR", px + 0.019f, py + 0.015f, 0.0205f, 0xF2F4F8FFu, 0);
+    g_drawText("Canlı aç/kapat  •  Anında kaydedilir", px + 0.019f, py + 0.043f, 0.0130f, 0x9BA3B2FFu, 0);
+
+    // Tactile anodized aluminum F3 keycap button
+    const float kw = 0.026f, kh = 0.044f;
+    const float kx = px + pw - 0.018f - kw, ky = py + (hdrH - kh) * 0.5f + 0.001f;
+    if (hasImg && g_uiTex.keycap >= 0) {
+        g_drawImage(g_uiTex.keycap, kx, ky, kw, kh, 0.98f);
+    } else {
+        g_drawRect(kx, ky, kw, kh, 0x1B1F28FFu);
+        g_drawRect(kx, ky, kw, bwY, 0x2E3442FFu);
+        g_drawRect(kx, ky + kh - bwY, kw, bwY, 0x2E3442FFu);
+        g_drawRect(kx, ky, bwX, kh, 0x2E3442FFu);
+        g_drawRect(kx + kw - bwX, ky, bwX, kh, 0x2E3442FFu);
+    }
+    g_drawText("F3", kx + kw * 0.5f, ky + kh * 0.5f - 0.0095f, 0.0145f, 0xDFAA62FFu, 1);
+
+    int sel = g_modPanelSel.load(std::memory_order_relaxed);
+    float ry = py + hdrH + 0.009f;
+    for (int i = 0; i < kPanelRowCount; ++i) {
+        bool active = (i == sel);
+        bool isVehRow = (i == kozmos_bus::MOD_COUNT);
+        bool on = isVehRow ? kozmos_bus::isVehiclesEnabled()
+                           : kozmos_bus::isEnabled(static_cast<kozmos_bus::ModSlot>(i));
+        bool polKeep = isVehRow && !on && kozmos_bus::isEffectivePoliceActive();
+        const float rx = px + 0.012f;
+        const float rw = pw - 0.024f;
+        const float rh = rowH - 0.005f;
+        if (active && hasImg && g_uiTex.rowSel >= 0) {
+            g_drawImage(g_uiTex.rowSel, rx, ry, rw, rh, 0.98f);
+        } else if (!active && hasImg && g_uiTex.rowIdle >= 0) {
+            g_drawImage(g_uiTex.rowIdle, rx, ry, rw, rh, 0.90f);
+        } else {
+            g_drawRect(rx, ry, rw, rh, active ? 0x181C24F2u : 0x101218D8u);
+            if (active) g_drawRect(rx, ry, 0.0028f, rh, 0xDFAA62FFu);
+        }
+        g_drawText(kModNames[i], rx + 0.015f, ry + 0.0095f, 0.0170f,
+                   active ? 0xF2F4F8FFu : 0xD2D7E2FFu, 0);
+        g_drawText(kModKeys[i], rx + 0.015f, ry + 0.0325f, 0.0118f,
+                   active ? 0xC5CEDDFFu : 0x7E8696FFu, 0);
+
+        // Sculpted sliding toggle switch (2:1 capsule ratio in 16:9 normalized coords)
+        const float swH = 0.028f;
+        const float swW = swH * 2.0f * (9.0f / 16.0f);
+        const float swX = rx + rw - 0.012f - swW;
+        const float swY = ry + (rh - swH) * 0.5f;
+        const int swTex = on ? g_uiTex.swOn : (polKeep ? g_uiTex.swGold : g_uiTex.swOff);
+        if (hasImg && swTex >= 0) {
+            g_drawImage(swTex, swX, swY, swW, swH, 0.98f);
+        } else {
+            g_drawRect(swX, swY, swW, swH, on ? 0x162E23EEu : (polKeep ? 0x282115EEu : 0x191C24EEu));
+        }
+        const char* stLbl = on ? "AÇIK" : (polKeep ? "POLİS/TAKSİ" : "KAPALI");
+        const uint32_t stCol = on ? 0x6BE0A0FFu : (polKeep ? 0xE8C58EFFu : 0x8E96A6FFu);
+        g_drawText(stLbl, swX - 0.008f, ry + rh * 0.5f - 0.0082f, polKeep ? 0.0116f : 0.0126f, stCol, 2);
+
+        ry += rowH;
+    }
+
+    // Footer bar
+    float fy = py + totalH - ftrH;
+    g_drawRect(px + 0.004f, fy, pw - 0.008f, bwY, 0xFFFFFF12u);
+    g_drawText("↑↓ Gezin   •   Enter / Boşluk Değiştir   •   F3 / Esc Kapat",
+               px + pw * 0.5f, fy + 0.0115f, 0.0128f, 0x9BA3B2FFu, 1);
+
+    if (!hasImg || g_uiTex.panel < 0) {
+        g_drawRect(px, py, pw, bwY, 0x252934FFu);
+        g_drawRect(px, py + totalH - bwY, pw, bwY, 0x252934FFu);
+        g_drawRect(px, py, bwX, totalH, 0x252934FFu);
+        g_drawRect(px + pw - bwX, py, bwX, totalH, 0x252934FFu);
+    }
+}
+
+static bool IsGameWindowFocused() {
+    HWND fg = GetForegroundWindow();
+    if (!fg || IsIconic(fg)) return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(fg, &pid);
+    return pid == GetCurrentProcessId();
+}
+
+static SHORT RawAsyncKeyState(int vk) {
+    using FnNtAsync = SHORT (WINAPI*)(int);
+    static FnNtAsync fn = []() -> FnNtAsync {
+        if (HMODULE w = GetModuleHandleW(L"win32u.dll")) {
+            if (auto f = reinterpret_cast<FnNtAsync>(GetProcAddress(w, "NtUserGetAsyncKeyState"))) {
+                return f;
+            }
+        }
+        return &GetAsyncKeyState;
+    }();
+    return fn(vk);
+}
+
+static void PollModPanelInput() {
+    static bool prevF3 = false, prevUp = false, prevDown = false, prevAct = false, prevEsc = false;
+    if (!IsGameWindowFocused()) {
+        prevF3 = prevUp = prevDown = prevAct = prevEsc = false;
+        return;
+    }
+    auto down = [](int vk) { return (RawAsyncKeyState(vk) & 0x8000) != 0; };
+    bool ctrlOrShiftOrAlt = down(VK_CONTROL) || down(VK_SHIFT) || down(VK_MENU);
+
+    bool curF3 = !ctrlOrShiftOrAlt && down(VK_F3);
+    if (curF3 && !prevF3) {
+        bool next = !g_modPanelOpen.load(std::memory_order_relaxed);
+        g_modPanelOpen.store(next, std::memory_order_relaxed);
+        kozmos_bus::setPanelOpen(next);
+    }
+    prevF3 = curF3;
+
+    if (!g_modPanelOpen.load(std::memory_order_relaxed)) {
+        prevUp = prevDown = prevAct = prevEsc = false;
+        return;
+    }
+
+    bool curUp = down(VK_UP) || down('W');
+    bool curDown = down(VK_DOWN) || down('S');
+    bool curAct = down(VK_RETURN) || down(VK_SPACE) || down(VK_LEFT) || down(VK_RIGHT);
+    bool curEsc = down(VK_ESCAPE) || down(VK_BACK);
+
+    if (curEsc && !prevEsc) {
+        g_modPanelOpen.store(false, std::memory_order_relaxed);
+        kozmos_bus::setPanelOpen(false);
+    } else if (curUp && !prevUp) {
+        int s = g_modPanelSel.load(std::memory_order_relaxed);
+        g_modPanelSel.store((s + kPanelRowCount - 1) % kPanelRowCount, std::memory_order_relaxed);
+    } else if (curDown && !prevDown) {
+        int s = g_modPanelSel.load(std::memory_order_relaxed);
+        g_modPanelSel.store((s + 1) % kPanelRowCount, std::memory_order_relaxed);
+    } else if (curAct && !prevAct) {
+        ToggleSelectedMod();
+    }
+
+    prevUp = curUp;
+    prevDown = curDown;
+    prevAct = curAct;
+    prevEsc = curEsc;
+}
+
 static void OnKeyEvent(DWORD key, WORD /*repeats*/, BYTE /*scanCode*/, BOOL /*isExtended*/,
                        BOOL isWithAlt, BOOL wasDownBefore, BOOL isUpNow) {
     if (isUpNow || wasDownBefore || isWithAlt) {
@@ -237,16 +518,23 @@ static void OnKeyEvent(DWORD key, WORD /*repeats*/, BYTE /*scanCode*/, BOOL /*is
     if ((GetAsyncKeyState(VK_CONTROL) & 0x8000) || (GetAsyncKeyState(VK_SHIFT) & 0x8000)) {
         return;
     }
-
-    ULONGLONG now = GetTickCount64();
-    if (key == 0x56) {
-        if (now - g_lastF7Ms < 250) return;
-        g_lastF7Ms = now;
-        HANDLE hThread = CreateThread(nullptr, 0, SendF7Thread, nullptr, 0, nullptr);
-        if (hThread) CloseHandle(hThread);
+    if (key == VK_F3 || g_modPanelOpen.load(std::memory_order_relaxed)) {
+        return;
+    }
+    if (!kozmos_bus::isEnabled(kozmos_bus::MOD_KEYS)) {
         return;
     }
 
+    ULONGLONG now = GetTickCount64();
+    // V is bridged exclusively to VODKA native F7 first-person camera (works seamlessly on foot AND in vehicles).
+    // KozmosMenu's first_person_key is set to none so two camera owners never fight over +0x98/+0xA8.
+    if (key == 0x56) {
+        if (now - g_lastF7Ms < 260) return;
+        g_lastF7Ms = now;
+        HANDLE h = CreateThread(nullptr, 0, SendF7Thread, nullptr, 0, nullptr);
+        if (h) CloseHandle(h);
+        return;
+    }
     if (key == 0x31 || key == 0x32 || key == 0x33 || key == 0x34) {
         if (now - g_lastKey1234Ms < 180) return;
         g_lastKey1234Ms = now;
@@ -364,6 +652,11 @@ static void ScriptMain() {
                 }
             }
         }
+        PollModPanelInput();
+        if (g_modPanelOpen.load(std::memory_order_relaxed) && g_blockGameInput) {
+            g_blockGameInput(3u); // VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV
+        }
+        DrawModPanel();
         g_scriptWait(0);
     }
 }
@@ -480,6 +773,12 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID) {
             auto reg           = reinterpret_cast<FnKeyboardRegister>(GetProcAddress(vh, "keyboardHandlerRegister"));
             g_unregister       = reinterpret_cast<FnKeyboardUnregister>(GetProcAddress(vh, "keyboardHandlerUnregister"));
             g_logLine          = reinterpret_cast<FnLogLine>(GetProcAddress(vh, "logLine"));
+            g_blockGameInput   = reinterpret_cast<FnBlockGameInput>(GetProcAddress(vh, "blockGameInput"));
+            g_drawRect         = reinterpret_cast<FnDrawRect>(GetProcAddress(vh, "drawRect"));
+            g_drawText         = reinterpret_cast<FnDrawText>(GetProcAddress(vh, "drawText"));
+            g_createTexture    = reinterpret_cast<FnCreateTexture>(GetProcAddress(vh, "createTexture"));
+            g_drawImage        = reinterpret_cast<FnDrawImage>(GetProcAddress(vh, "drawImage"));
+            kozmos_bus::state();
 
             if (reg) {
                 reg(OnKeyEvent);
@@ -489,7 +788,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID) {
             }
             if (g_logLine) {
                 char logBuf[192] = {};
-                wsprintfA(logBuf, "KozmosKeys: IAT hooks key=%d title=%d | V->F7 | 1/2/3/4 ready",
+                wsprintfA(logBuf, "KozmosKeys: IAT hooks key=%d title=%d | F3 panel | V->F7 (yaya+arac FP) | 1/2/3/4 ready",
                           keyHookOk ? 1 : 0, titleHookOk ? 1 : 0);
                 g_logLine(logBuf);
             }
