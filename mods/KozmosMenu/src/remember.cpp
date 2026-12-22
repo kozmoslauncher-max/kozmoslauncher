@@ -243,10 +243,7 @@ void restore() {
         }
     }
     util::log("remember: %d option(s) restored", restored);
-    // Says where to switch it off or forget it, for whoever didn't expect their options back.
-    if (restored)
-        util::notify(restored == 1 ? "Restored %d option from last time (Settings > Remember Options)"
-                                   : "Restored %d options from last time (Settings > Remember Options)", restored);
+    // Keep remembered option restoration silent at startup (logged above only).
 }
 }  // namespace
 

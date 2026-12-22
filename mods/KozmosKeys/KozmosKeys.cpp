@@ -104,6 +104,7 @@ static char g_modToastText[128] = {};
 static std::atomic<bool> g_stopping{false};
 static std::atomic<int> g_pendingAction{0}; // 1=Left, 2=Right, 3=Hazards
 static std::atomic<ULONGLONG> g_spoofKey2UntilMs{0};
+static std::atomic<ULONGLONG> g_allowF7UntilMs{0};
 
 static ULONGLONG g_lastF7Ms = 0;
 static ULONGLONG g_lastKey1234Ms = 0;
@@ -127,7 +128,8 @@ static WNDPROC g_origWndProc = nullptr;
 
 static LRESULT CALLBACK HookedGameWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     if ((msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP) &&
-        (wParam == VK_F5 || wParam == VK_F8)) {
+        (wParam == VK_F5 || wParam == VK_F8 ||
+         (wParam == VK_F7 && GetTickCount64() >= g_allowF7UntilMs.load(std::memory_order_relaxed)))) {
         return 0;
     }
     if (g_origWndProc) {
@@ -186,19 +188,18 @@ static SHORT WINAPI HookedGetAsyncKeyState(int vKey) {
     if ((g_origGetAsyncKeyState(VK_CONTROL) & 0x8000) || (g_origGetAsyncKeyState(VK_MENU) & 0x8000)) {
         return g_origGetAsyncKeyState(vKey);
     }
-    if (vKey == VK_F5 || vKey == VK_F8) {
+    if (vKey == VK_F5 || vKey == VK_F8 ||
+        (vKey == VK_F7 && GetTickCount64() >= g_allowF7UntilMs.load(std::memory_order_relaxed))) {
         return 0;
     }
-    if (kozmos_bus::isEnabled(kozmos_bus::MOD_KEYS)) {
-        if (vKey == 0x31 || vKey == 0x33 || vKey == 0x34) {
-            return 0;
+    if (vKey == 0x31 || vKey == 0x33 || vKey == 0x34) {
+        return 0;
+    }
+    if (vKey == 0x32) {
+        if (GetTickCount64() < g_spoofKey2UntilMs.load(std::memory_order_relaxed)) {
+            return static_cast<SHORT>(0x8001);
         }
-        if (vKey == 0x32) {
-            if (GetTickCount64() < g_spoofKey2UntilMs.load(std::memory_order_relaxed)) {
-                return static_cast<SHORT>(0x8001);
-            }
-            return 0;
-        }
+        return 0;
     }
     return g_origGetAsyncKeyState(vKey);
 }
@@ -287,40 +288,37 @@ static DWORD WINAPI SendF7Thread(LPVOID) {
     return 0;
 }
 
-static constexpr int kPanelRowCount = kozmos_bus::MOD_COUNT + 1;
-static const char* kModNames[kPanelRowCount] = {
-    "Kozmos Polis Modu",
-    "Kozmos Menü",
-    "Kozmos Müzik (Spotify)",
-    "Kozmos Co-op (Beta)",
-    "Araç Sinyalleri & Kamera",
-    "Araç Modu (Sivil Araçlar)"
+struct PanelRow {
+    const char* name;
+    const char* keys;
+    int busSlot; // 0..3 for ModSlot, -1 for Vehicles
 };
-static const char* kModKeys[kPanelRowCount] = {
-    "[T] Telsiz  |  [Y] Tablet (MDT) & Garaj  |  [9] Radar",
-    "[F4] Mod Menüsü",
-    "[Home] Müzik & Telefon İkonu",
-    "[F2] Çok Oyunculu Panel",
-    "[1/2/3] Sinyal  |  [V] 1. Şahıs (Yaya/Araç)",
-    "Passat, Megane, BMW, Leon, Golf, Civic (Yeniden başlatınca)"
+static constexpr int kPanelRowCount = 5;
+static const PanelRow kPanelRows[kPanelRowCount] = {
+    {"Kozmos Polis Modu",         "[T] Telsiz  |  [Y] Tablet (MDT) & Garaj  |  [9] Radar",     kozmos_bus::MOD_POLICE},
+    {"Kozmos Men\xC3\xBC",        "[F4] Mod Men\xC3\xBCs\xC3\xBC",                             kozmos_bus::MOD_MENU},
+    {"Kozmos M\xC3\xBCzik (Spotify)", "[Home] M\xC3\xBCzik & Telefon \xC4\xB0konu",            kozmos_bus::MOD_SPOTIFY},
+    {"Kozmos Co-op (Beta)",       "[F2] \xC3\x87ok Oyunculu Panel",                            kozmos_bus::MOD_COOP},
+    {"Ara\xC3\xA7 Modu (Sivil Ara\xC3\xA7lar)", "Passat, Megane, BMW, Leon, Golf, Civic (Yeniden ba\xC5\x9Flat\xC4\xB1nca)", -1}
 };
 
 static void ToggleSelectedMod() {
     int idx = g_modPanelSel.load(std::memory_order_relaxed);
     if (idx < 0 || idx >= kPanelRowCount) return;
-    if (idx == kozmos_bus::MOD_COUNT) {
+    const PanelRow& row = kPanelRows[idx];
+    if (row.busSlot < 0) {
         bool next = !kozmos_bus::isVehiclesEnabled();
         kozmos_bus::setVehiclesEnabled(next);
         snprintf(g_modToastText, sizeof(g_modToastText), "%s: %s — Kaydedildi (Oyunu yeniden başlatınca geçerli olur)",
-                 kModNames[idx], next ? "AÇIK" : "KAPALI");
+                 row.name, next ? "AÇIK" : "KAPALI");
         g_modToastUntil.store(GetTickCount64() + 3400, std::memory_order_relaxed);
         return;
     }
-    auto slot = static_cast<kozmos_bus::ModSlot>(idx);
+    auto slot = static_cast<kozmos_bus::ModSlot>(row.busSlot);
     bool next = !kozmos_bus::isEnabled(slot);
     kozmos_bus::setEnabled(slot, next);
     snprintf(g_modToastText, sizeof(g_modToastText), "%s: %s",
-             kModNames[idx], next ? "AÇIK" : "KAPALI");
+             row.name, next ? "AÇIK" : "KAPALI");
     g_modToastUntil.store(GetTickCount64() + 2400, std::memory_order_relaxed);
 }
 
@@ -390,10 +388,11 @@ static void DrawModPanel() {
     int sel = g_modPanelSel.load(std::memory_order_relaxed);
     float ry = py + hdrH + 0.009f;
     for (int i = 0; i < kPanelRowCount; ++i) {
+        const PanelRow& row = kPanelRows[i];
         bool active = (i == sel);
-        bool isVehRow = (i == kozmos_bus::MOD_COUNT);
+        bool isVehRow = (row.busSlot < 0);
         bool on = isVehRow ? kozmos_bus::isVehiclesEnabled()
-                           : kozmos_bus::isEnabled(static_cast<kozmos_bus::ModSlot>(i));
+                           : kozmos_bus::isEnabled(static_cast<kozmos_bus::ModSlot>(row.busSlot));
         bool polKeep = isVehRow && !on && kozmos_bus::isEffectivePoliceActive();
         const float rx = px + 0.012f;
         const float rw = pw - 0.024f;
@@ -406,9 +405,9 @@ static void DrawModPanel() {
             g_drawRect(rx, ry, rw, rh, active ? 0x181C24F2u : 0x101218D8u);
             if (active) g_drawRect(rx, ry, 0.0028f, rh, 0xDFAA62FFu);
         }
-        g_drawText(kModNames[i], rx + 0.015f, ry + 0.0095f, 0.0170f,
+        g_drawText(row.name, rx + 0.015f, ry + 0.0095f, 0.0170f,
                    active ? 0xF2F4F8FFu : 0xD2D7E2FFu, 0);
-        g_drawText(kModKeys[i], rx + 0.015f, ry + 0.0325f, 0.0118f,
+        g_drawText(row.keys, rx + 0.015f, ry + 0.0325f, 0.0118f,
                    active ? 0xC5CEDDFFu : 0x7E8696FFu, 0);
 
         // Sculpted sliding toggle switch (2:1 capsule ratio in 16:9 normalized coords)
@@ -521,16 +520,14 @@ static void OnKeyEvent(DWORD key, WORD /*repeats*/, BYTE /*scanCode*/, BOOL /*is
     if (key == VK_F3 || g_modPanelOpen.load(std::memory_order_relaxed)) {
         return;
     }
-    if (!kozmos_bus::isEnabled(kozmos_bus::MOD_KEYS)) {
-        return;
-    }
 
     ULONGLONG now = GetTickCount64();
     // V is bridged exclusively to VODKA native F7 first-person camera (works seamlessly on foot AND in vehicles).
-    // KozmosMenu's first_person_key is set to none so two camera owners never fight over +0x98/+0xA8.
+    // Physical F7 is blocked so only V toggles first-person.
     if (key == 0x56) {
         if (now - g_lastF7Ms < 260) return;
         g_lastF7Ms = now;
+        g_allowF7UntilMs.store(now + 140, std::memory_order_relaxed);
         HANDLE h = CreateThread(nullptr, 0, SendF7Thread, nullptr, 0, nullptr);
         if (h) CloseHandle(h);
         return;
