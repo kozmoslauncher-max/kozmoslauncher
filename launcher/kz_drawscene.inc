@@ -109,7 +109,7 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                 const TopNav tnav[8] = {
                     {HIT_NAV_ANASAYFA, L"ANASAYFA", isAnasayfa, false},
                     {HIT_NAV_HOME, L"OYNA", isHome, false},
-                    {HIT_NAV_ONLINE, L"ONLINE", isOnline, kzon::S.serverRunning},
+                    {HIT_NAV_ONLINE, L"ONLINE", isOnline, false},
                     {HIT_NAV_COMMUNITY, L"TOPLULUK", isTopluluk, false},
                     {HIT_NAV_SAVES, L"KAYITLAR", isSaves, false},
                     {HIT_NAV_MODS, L"MODLAR", isMods, false},
@@ -248,11 +248,10 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
             } else if (g_navPage == NAV_MODS) {
                 DrawModsCatalog(g, px, py, pw, ph, s);
             } else if (g_navPage == NAV_ONLINE) {
-                // ================= ONLINE / TR RP (OYNA-PARITY HERO + 2-COLUMN WORKSPACE) =================
+                // ================= ONLINE SUNUCULARA BAGLAN (OYNA-PARITY CLEAN PLAYER UI) =================
                 const ui::AccentTheme& th = ui::Theme();
                 const REAL gap = 16.0f * s;
                 const REAL heroH = std::max(268.0f * s, std::min(316.0f * s, ph * 0.48f));
-                const bool srvOn = kzon::S.serverRunning;
 
                 // Top Full-Width GTA VI Hero Banner (cached for silky 60+ FPS, matching OYNA!)
                 {
@@ -267,9 +266,8 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                         SolidBrush fbHero(Color(255, 14, 17, 24));
                         g.FillRectangle(&fbHero, px, py, pw, heroH);
                     }
-                    // Subtle dark gradient scrim for razor-sharp white text & buttons
                     LinearGradientBrush scrim(PointF(px, py), PointF(px, py + heroH),
-                        Color(45, 8, 12, 18), Color(172, 8, 12, 18));
+                        Color(42, 8, 12, 18), Color(176, 8, 12, 18));
                     g.FillRectangle(&scrim, px, py, pw, heroH);
                     g.Restore(st);
                     Pen heroRim(Color(255, 50, 58, 76), 1.0f);
@@ -278,36 +276,20 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                     REAL lx = px + 34.0f * s, ly = py + 24.0f * s;
                     Font metaBold(df, std::max(9.4f, 9.8f * s), ds, UnitPoint);
 
-                    // Top-Left Pill 1: Server Status (generous width, never clipped!)
-                    const wchar_t* stTxt = srvOn
-                        ? L"Sunucu \u00C7evrimi\u00E7i  \u2022  UDP 30120"
-                        : (kzon::S.serverReady ? L"Sunucu Haz\u0131r (Kapal\u0131)" : L"Yerel Sunucu Kurulu De\u011Fil");
-                    Color stCol = srvOn ? ui::kGreen : (kzon::S.serverReady ? ui::kGold : Color(255, 232, 92, 92));
-                    REAL stW = ui::TextW(g, stTxt, metaBold) + 42.0f * s;
-                    SolidBrush stBg(Color(215, 13, 18, 25));
-                    Pen stBd(ui::A(stCol, 195), 1.0f);
-                    ui::FillRound(g, lx, ly, stW, 26.0f * s, 13.0f * s, stBg);
-                    ui::StrokeRound(g, lx, ly, stW, 26.0f * s, 13.0f * s, stBd);
-                    SolidBrush stDot(stCol);
-                    g.FillEllipse(&stDot, lx + 11.0f * s, ly + 9.5f * s, 7.0f * s, 7.0f * s);
-                    SolidBrush stTxtBr(stCol);
-                    g.DrawString(stTxt, -1, &metaBold, RectF(lx + 24.0f * s, ly, stW - 30.0f * s, 26.0f * s), &sfLeftMid, &stTxtBr);
-
-                    // Top-Left Pill 2: Client Ready Badge
-                    REAL p2X = lx + stW + 10.0f * s;
-                    const wchar_t* clTxt = kzon::S.clientReady ? L"FasterMP \u0130stemci Haz\u0131r" : L"\u0130stemci Eksik";
+                    // Top-Left Single Clean Pill: FasterMP Client Status
+                    const wchar_t* clTxt = kzon::S.clientReady ? L"FasterMP \u0130stemci Haz\u0131r" : L"\u0130stemci Kurulumu Gerekli";
                     Color clCol = kzon::S.clientReady ? ui::kGreen : Color(255, 232, 92, 92);
-                    REAL clW = ui::TextW(g, clTxt, metaBold) + 40.0f * s;
-                    SolidBrush clBg(Color(215, 14, 18, 26));
-                    Pen clBd(Color(200, 66, 76, 98), 1.0f);
-                    ui::FillRound(g, p2X, ly, clW, 26.0f * s, 13.0f * s, clBg);
-                    ui::StrokeRound(g, p2X, ly, clW, 26.0f * s, 13.0f * s, clBd);
+                    REAL clW = ui::TextW(g, clTxt, metaBold) + 42.0f * s;
+                    SolidBrush clBg(Color(215, 13, 18, 25));
+                    Pen clBd(ui::A(clCol, 195), 1.0f);
+                    ui::FillRound(g, lx, ly, clW, 26.0f * s, 13.0f * s, clBg);
+                    ui::StrokeRound(g, lx, ly, clW, 26.0f * s, 13.0f * s, clBd);
                     SolidBrush clDot(clCol);
-                    g.FillEllipse(&clDot, p2X + 11.0f * s, ly + 9.5f * s, 7.0f * s, 7.0f * s);
-                    g.DrawString(clTxt, -1, &metaBold, RectF(p2X + 24.0f * s, ly, clW - 30.0f * s, 26.0f * s), &sfLeftMid, &textBr);
+                    g.FillEllipse(&clDot, lx + 11.0f * s, ly + 9.5f * s, 7.0f * s, 7.0f * s);
+                    g.DrawString(clTxt, -1, &metaBold, RectF(lx + 24.0f * s, ly, clW - 30.0f * s, 26.0f * s), &sfLeftMid, &textBr);
 
-                    // Top-Right Pill: RP Version
-                    std::wstring verMeta = L"Kozmos TR RP v3.4  \u2022  FasterMP";
+                    // Top-Right Pill
+                    std::wstring verMeta = L"Online  \u2022  FasterMP";
                     REAL vpW = ui::TextW(g, verMeta, metaBold) + 28.0f * s;
                     REAL vpX = px + pw - vpW - 24.0f * s;
                     SolidBrush vpBg(Color(212, 11, 14, 21));
@@ -320,27 +302,15 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                     Font hTitle(df, 36.0f * s, ds, UnitPoint);
                     Font hSub(bf, std::max(11.0f, 11.6f * s), bs, UnitPoint);
                     REAL midY = py + heroH * 0.31f;
-                    ui::Text(g, L"Kozmos TR Roleplay", hTitle, lx, midY, textBr);
-                    ui::Text(g, ui::Ellipsize(g, L"3B cam i\u00E7i telefon, ger\u00E7ek girilebilir evler, Sahibinden.tr ve ba\u011F\u0131ms\u0131z \u00E7ok oyunculu RP", hSub, pw * 0.62f),
+                    ui::Text(g, L"Online Sunuculara Ba\u011Flan", hTitle, lx, midY, textBr);
+                    ui::Text(g, ui::Ellipsize(g, L"FasterMP altyap\u0131s\u0131yla GTA VI \u00E7ok oyunculu sunuculara kat\u0131l, oyun i\u00E7inde F8 ile sunucu se\u00E7", hSub, pw * 0.64f),
                              hSub, lx, midY + 56.0f * s, subBr);
 
-                    // Action Row: Primary Orange CTA + Ghost Server Controls
+                    // Action Row: Clean single-arrow "Oyna" button + Discord community button
                     REAL by = py + heroH - 76.0f * s, bh = 52.0f * s, bx = lx;
-                    ui::PrimaryBtn(g, HIT_ONL_PLAY, bx, by, 224.0f * s, bh, L"\u25B6  RP'ye Ba\u011Flan", s, true, true);
-                    bx += 238.0f * s;
-                    ui::GhostBtn(g, HIT_ONL_SRV_TOGGLE, bx, by + 2.0f * s, 174.0f * s, bh - 4.0f * s,
-                                 srvOn ? T(L"Sunucuyu Durdur") : T(L"Sunucuyu Ba\u015Flat"), s, srvOn);
-                    bx += 186.0f * s;
-                    ui::GhostBtn(g, HIT_ONL_SRV_DIR, bx, by + 2.0f * s, 154.0f * s, bh - 4.0f * s,
-                                 T(L"Sunucu Klas\u00F6r\u00FC"), s);
-
-                    if (!kzon::S.statusMsg.empty()) {
-                        REAL msgMaxW = std::max(160.0f * s, (px + pw - 26.0f * s) - (bx + 168.0f * s));
-                        Font msgF(bf, std::max(9.6f, 10.0f * s), bs, UnitPoint);
-                        SolidBrush msgBr(th.bright);
-                        g.DrawString(ui::Ellipsize(g, kzon::S.statusMsg, msgF, msgMaxW).c_str(), -1, &msgF,
-                                     RectF(bx + 168.0f * s, by + 2.0f * s, msgMaxW, bh - 4.0f * s), &sfRightMid, &msgBr);
-                    }
+                    ui::PrimaryBtn(g, HIT_ONL_PLAY, bx, by, 212.0f * s, bh, T(L"Oyna"), s, true, true);
+                    bx += 226.0f * s;
+                    ui::GhostBtn(g, HIT_BTN_DISCORD, bx, by + 2.0f * s, 168.0f * s, bh - 4.0f * s, T(L"Discord Toplulu\u011Fu"), s);
                 }
 
                 // Bottom 2-Column Workspace (exact OYNA proportions)
@@ -354,70 +324,66 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                 Font linkF(df, std::max(9.8f, 10.2f * s), ds, UnitPoint);
                 Font rowNameF(df, std::max(10.8f, 11.2f * s), ds, UnitPoint);
                 Font rowSubF(bf, std::max(9.8f, 10.2f * s), bs, UnitPoint);
-                SolidBrush whiteBr(Color(255, 255, 255, 255));
 
                 const REAL keysH = std::min(108.0f * s, std::max(92.0f * s, rowH * 0.36f));
-                const REAL accessH = rowH - keysH - gap;
+                const REAL previewH = rowH - keysH - gap;
 
-                // Left Top: Erişim Modu (Ağ)
+                // Left Top: Kozmos TR Roleplay — Yakında / Geliştirme Önizlemesi
                 {
-                    ui::GlassCard(g, px, rowY, leftW, accessH, 11.0f * s);
-                    ui::Text(g, L"Eri\u015Fim Modu (A\u011F)", cHeadF, px + 24.0f * s, rowY + 16.0f * s, textBr);
-                    g.DrawString(L"UDP 30120 (TLS)", -1, &linkF,
-                                 RectF(px + leftW - 180.0f * s, rowY + 15.0f * s, 156.0f * s, 24.0f * s), &sfRightMid, &goldBr);
+                    ui::GlassCard(g, px, rowY, leftW, previewH, 11.0f * s);
+                    ui::Text(g, L"Kozmos TR Roleplay", cHeadF, px + 24.0f * s, rowY + 16.0f * s, textBr);
 
-                    const wchar_t* whoLabels[3] = {L"Sadece Ben (Yerel)", L"Arkada\u015Flar (Davet)", L"Herkese A\u00E7\u0131k"};
-                    const int whoIds[3] = {HIT_ONL_WHO_HOME, HIT_ONL_WHO_FRIENDS, HIT_ONL_WHO_ALL};
-                    REAL wGap = 10.0f * s;
-                    REAL wW = (leftW - 48.0f * s - wGap * 2.0f) / 3.0f;
-                    REAL wH = 42.0f * s;
-                    REAL wy = rowY + 52.0f * s;
-                    for (int i = 0; i < 3; ++i) {
-                        bool act = (kzon::S.whoMode == i);
-                        float whv = g_animUi.GetHover(whoIds[i]);
-                        REAL wx = px + 24.0f * s + i * (wW + wGap);
-                        if (act) {
-                            LinearGradientBrush wb(PointF(wx, wy), PointF(wx + wW, wy + wH), ui::A(th.top, 225), ui::A(th.bot, 225));
-                            ui::FillRound(g, wx, wy, wW, wH, 8.0f * s, wb);
-                            Pen wp(ui::A(th.bright, 225), 1.0f);
-                            ui::StrokeRound(g, wx, wy, wW, wH, 8.0f * s, wp);
-                        } else {
-                            SolidBrush wb(Color(255, static_cast<BYTE>(22 + 12 * whv), static_cast<BYTE>(26 + 12 * whv), static_cast<BYTE>(36 + 16 * whv)));
-                            Pen wp(Color(255, static_cast<BYTE>(48 + 22 * whv), static_cast<BYTE>(56 + 22 * whv), static_cast<BYTE>(72 + 26 * whv)), 1.0f);
-                            ui::FillRound(g, wx, wy, wW, wH, 8.0f * s, wb);
-                            ui::StrokeRound(g, wx, wy, wW, wH, 8.0f * s, wp);
-                        }
-                        Font wf(df, 10.2f * s, ds, UnitPoint);
-                        g.DrawString(whoLabels[i], -1, &wf, RectF(wx + 4.0f * s, wy, wW - 8.0f * s, wH), &sfCenter, act ? &whiteBr : &subBr);
-                        g_hitZones.push_back({whoIds[i], RectF(wx, wy, wW, wH)});
-                    }
+                    const wchar_t* soonTxt = L"YAKINDA  \u2022  GEL\u0130\u015ET\u0130RME S\u00DCR\u00DCYOR";
+                    Font soonF(df, std::max(8.4f, 8.8f * s), ds, UnitPoint);
+                    REAL swBadge = ui::TextW(g, soonTxt, soonF) + 22.0f * s;
+                    REAL sxBadge = px + leftW - 24.0f * s - swBadge;
+                    SolidBrush sbBg(ui::A(ui::kGold, 28));
+                    Pen sbBd(ui::A(ui::kGold, 130), 1.0f);
+                    ui::FillRound(g, sxBadge, rowY + 15.0f * s, swBadge, 23.0f * s, 11.5f * s, sbBg);
+                    ui::StrokeRound(g, sxBadge, rowY + 15.0f * s, swBadge, 23.0f * s, 11.5f * s, sbBd);
+                    g.DrawString(soonTxt, -1, &soonF, RectF(sxBadge, rowY + 15.0f * s, swBadge, 23.0f * s), &sfCenter, &goldBr);
 
-                    const wchar_t* whoDesc = (kzon::S.whoMode == 0)
-                        ? L"Yaln\u0131zca bu bilgisayar ve ev a\u011F\u0131ndakiler ba\u011Flanabilir. Yerel test ve geli\u015Ftirme i\u00E7in g\u00FCvenli mod."
-                        : (kzon::S.whoMode == 1)
-                        ? L"Sunucu konsolunda 'invite' yazarak ald\u0131\u011F\u0131n kodla sadece arkada\u015Flar\u0131n kat\u0131l\u0131r; genel listede g\u00F6r\u00FCnmez."
-                        : L"Sunucu genel FasterMP / F8 listesinde herkese g\u00F6r\u00FCn\u00FCr (7/24 yay\u0131n i\u00E7in ayr\u0131 Linux VPS \u00F6nerilir).";
                     StringFormat sfWrap; sfWrap.SetTrimming(StringTrimmingEllipsisWord);
-                    REAL descY = wy + wH + 14.0f * s;
-                    g.DrawString(whoDesc, -1, &rowSubF,
-                                 RectF(px + 24.0f * s, descY, leftW - 48.0f * s, std::max(28.0f * s, accessH - (descY - rowY) - 12.0f * s)),
-                                 &sfWrap, &subBr);
+                    REAL descY = rowY + 50.0f * s;
+                    g.DrawString(L"Kendi T\u00FCrk Roleplay sunucumuzun geli\u015Ftirilmesi h\u0131z kesmeden devam ediyor. A\u00E7\u0131ld\u0131\u011F\u0131nda oyun i\u00E7i F8 listesinden veya tek t\u0131kla do\u011Frudan kat\u0131labileceksin.",
+                                 -1, &rowSubF, RectF(px + 24.0f * s, descY, leftW - 48.0f * s, 54.0f * s), &sfWrap, &subBr);
+
+                    // 3 Feature Preview Chips
+                    const wchar_t* chips[3] = {
+                        L"3B Cam \u0130\u00E7i Telefon",
+                        L"Sahibinden.tr & Evler",
+                        L"T\u00FCrk Ara\u00E7lar\u0131 & Meslekler"
+                    };
+                    REAL chipY = rowY + previewH - 46.0f * s;
+                    REAL cx = px + 24.0f * s;
+                    REAL chipH = 30.0f * s;
+                    Font chipF(df, std::max(8.8f, 9.2f * s), ds, UnitPoint);
+                    for (int i = 0; i < 3; ++i) {
+                        REAL cwChip = ui::TextW(g, chips[i], chipF) + 22.0f * s;
+                        if (cx + cwChip > px + leftW - 18.0f * s) break;
+                        SolidBrush cb(Color(255, 22, 27, 38));
+                        Pen cp(Color(255, 48, 56, 74), 1.0f);
+                        ui::FillRound(g, cx, chipY, cwChip, chipH, 8.0f * s, cb);
+                        ui::StrokeRound(g, cx, chipY, cwChip, chipH, 8.0f * s, cp);
+                        g.DrawString(chips[i], -1, &chipF, RectF(cx, chipY, cwChip, chipH), &sfCenter, &textBr);
+                        cx += cwChip + 8.0f * s;
+                    }
                 }
 
-                // Left Bottom: RP Kısayolları (identical to OYNA keycap strip)
+                // Left Bottom: Online Kısayolları (identical to OYNA keycap strip)
                 {
-                    REAL ky = rowY + accessH + gap;
+                    REAL ky = rowY + previewH + gap;
                     ui::GlassCard(g, px, ky, leftW, keysH, 11.0f * s);
-                    ui::Text(g, L"RP K\u0131sayollar\u0131", cHeadF, px + 24.0f * s, ky + 14.0f * s, textBr);
+                    ui::Text(g, L"Online K\u0131sayollar\u0131", cHeadF, px + 24.0f * s, ky + 14.0f * s, textBr);
                     struct KC { const wchar_t* key; const wchar_t* lbl; };
-                    const KC kcs[6] = {
-                        {L"\u2191", L"3B Telefon"}, {L"F6", L"H\u0131zl\u0131 Bar"}, {L"E", L"Etkile\u015Fim"},
-                        {L"G", L"\u0130lan"}, {L"T", L"Sohbet"}, {L"F8", L"Sunucular"}
+                    const KC kcs[5] = {
+                        {L"F8", L"Sunucu Listesi"}, {L"T", L"Sohbet"}, {L"N", L"Sesli Sohbet"},
+                        {L"\u2191", L"3B Telefon"}, {L"F10", L"Grafik"}
                     };
                     REAL kx = px + 24.0f * s;
                     REAL kMid = ky + keysH * 0.65f;
                     REAL kGap = 12.0f * s;
-                    for (int i = 0; i < 6; ++i) {
+                    for (int i = 0; i < 5; ++i) {
                         REAL kw = ui::TextW(g, kcs[i].key, linkF) + 18.0f * s;
                         REAL lw = ui::TextW(g, kcs[i].lbl, rowSubF) + 8.0f * s;
                         if (kx + kw + lw > px + leftW - 18.0f * s) break;
@@ -428,20 +394,20 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                     }
                 }
 
-                // Right Column: Sunucu & Sistem Özeti (matching OYNA right card)
+                // Right Column: Nasıl Bağlanılır? (matching OYNA right card)
                 {
                     ui::GlassCard(g, rx, rowY, rightW, rowH, 11.0f * s);
-                    ui::Text(g, L"Sunucu & Sistem \u00D6zeti", cHeadF, rx + 24.0f * s, rowY + 16.0f * s, textBr);
-                    g.DrawString(L"SQLite Kal\u0131c\u0131", -1, &linkF,
-                                 RectF(rx + rightW - 160.0f * s, rowY + 15.0f * s, 136.0f * s, 24.0f * s), &sfRightMid, &goldBr);
+                    ui::Text(g, L"Nas\u0131l Ba\u011Flan\u0131l\u0131r?", cHeadF, rx + 24.0f * s, rowY + 16.0f * s, textBr);
+                    g.DrawString(L"Otomatik \u0130zolasyon", -1, &linkF,
+                                 RectF(rx + rightW - 190.0f * s, rowY + 15.0f * s, 166.0f * s, 24.0f * s), &sfRightMid, &greenBr);
 
-                    struct KV { const wchar_t* k; std::wstring v; Color col; };
+                    struct KV { const wchar_t* k; const wchar_t* v; Color col; };
                     const KV kvs[5] = {
-                        {L"Sunucu Ad\u0131", kzon::S.serverName, ui::kText},
-                        {L"Anti-Cheat", L"Aktif \u2022 Harici Mod Engelli", ui::kGreen},
-                        {L"3B Telefon", L"Sahibinden \u2022 Galeri \u2022 Banka", th.bright},
-                        {L"M\u00FClk & Ekonomi", L"10 Ev \u2022 5 Arsa \u2022 12 Ara\u00E7", ui::kText},
-                        {L"Ses & Sohbet", L"Opus Yak\u0131nl\u0131k (N) \u2022 T", ui::kSub},
+                        {L"1. Ad\u0131m", L"Yukar\u0131dan Oyna butonuna bas", ui::kText},
+                        {L"2. Ad\u0131m", L"Oyun a\u00E7\u0131l\u0131nca F8 ile listeyi a\u00E7", th.bright},
+                        {L"3. Ad\u0131m", L"\u0130stedi\u011Fin sunucuyu se\u00E7ip kat\u0131l", ui::kText},
+                        {L"G\u00FCvenlik", L"Tek oyunculu modlar korunur", ui::kGreen},
+                        {L"Kozmos RP", L"Geli\u015Ftirme s\u00FCr\u00FCyor \u2022 Yak\u0131nda 7/24", ui::kGold},
                     };
                     REAL ky = rowY + 54.0f * s;
                     REAL avail = std::max(160.0f * s, rowH - 96.0f * s);
@@ -451,15 +417,15 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                             SolidBrush ln(Color(255, 32, 37, 49));
                             g.FillRectangle(&ln, rx + 24.0f * s, ky, rightW - 48.0f * s, 1.0f);
                         }
-                        g.DrawString(kvs[i].k, -1, &rowSubF, RectF(rx + 24.0f * s, ky, rightW * 0.42f, krH), &sfLeftMid, &subBr);
+                        g.DrawString(kvs[i].k, -1, &rowSubF, RectF(rx + 24.0f * s, ky, rightW * 0.34f, krH), &sfLeftMid, &subBr);
                         SolidBrush vb(kvs[i].col);
-                        g.DrawString(ui::Ellipsize(g, kvs[i].v, rowNameF, rightW * 0.56f - 24.0f * s).c_str(), -1, &rowNameF,
-                                     RectF(rx + rightW * 0.40f, ky, rightW * 0.60f - 24.0f * s, krH), &sfRightMid, &vb);
+                        g.DrawString(ui::Ellipsize(g, kvs[i].v, rowNameF, rightW * 0.64f - 24.0f * s).c_str(), -1, &rowNameF,
+                                     RectF(rx + rightW * 0.34f, ky, rightW * 0.66f - 24.0f * s, krH), &sfRightMid, &vb);
                         ky += krH;
                     }
 
                     REAL fY = rowY + rowH - 30.0f * s;
-                    g.DrawString(L"/telefon  \u00B7  /sahibinden  \u00B7  /galeri  \u00B7  /meslek  \u00B7  /evfoto",
+                    g.DrawString(L"Online moddan \u00E7\u0131k\u0131nca tek oyunculu modlar otomatik geri y\u00FCklenir.",
                                  -1, &rowSubF, RectF(rx + 18.0f * s, fY - 2.0f * s, rightW - 36.0f * s, 22.0f * s), &sfCenter, &dimBr);
                 }
             } else if (g_navPage == NAV_ANASAYFA) {
@@ -496,7 +462,7 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                      L"T\u00FCm telsiz tepkileri, MDT ve diyaloglar T\u00FCrk\u00E7e; sa\u011F banket \u00E7evirmesi, otomatik duba barikat\u0131, \"Buraya \u00C7ek / Beni Takip Et\" ve bireysel ekip sevki.",
                      ui::kGreen},
                     {L"ONLINE & ARAY\u00DCZ", L"Yeni ONLINE Ekran\u0131, 3B Telefon & FasterMP",
-                     L"OYNA ile ayn\u0131 kalitede yeni ONLINE / TR RP aray\u00FCz\u00FC, FasterMP istemci paketi, Linux --online deste\u011Fi ve 3B telefon Sahibinden.tr iyile\u015Ftirmeleri.",
+                     L"Yeni ONLINE ekran\u0131, FasterMP istemci paketi, Linux --online deste\u011Fi ve yak\u0131nda a\u00E7\u0131lacak Kozmos TR RP \u00F6nizlemesi.",
                      ui::kGold}
                 };
                 for (int i = 0; i < 4; ++i) {
