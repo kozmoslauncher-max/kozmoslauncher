@@ -38,7 +38,7 @@ def is_allowed_update_path(rel_slash: str) -> bool:
         return False
     if low.endswith("tr_yama.ini") or low.startswith(("kozmos\\state\\", "kozmos\\yedek\\")):
         return False
-    if low.endswith("kozmos.ini") or low.endswith("updater.ini"):
+    if low == "kozmos\\kozmos.ini" or low.endswith("updater.ini"):
         return False
     if low.startswith(("mods\\kozmosspotify\\assets\\user\\", "mods\\kozmosspotify\\assets\\custommusic\\")):
         return False
@@ -60,6 +60,8 @@ def is_allowed_update_path(rel_slash: str) -> bool:
         "vodka\\version.txt",
         "vodka\\license",
         "vodka\\launch-vodka.ps1",
+        "vodka\\rtx40mfg-ui.ini",
+        "vodka\\mfg\\mfgunlocker.dll",
     }
     if low in exact:
         return True
@@ -71,6 +73,7 @@ def is_allowed_update_path(rel_slash: str) -> bool:
         "kozmos\\tr\\",
         "kozmos\\tools\\",
         "kozmos\\licenses\\",
+        "kozmos\\online\\client\\",
         "vodka\\tr_yama\\",
         "vodka\\shader-replace\\",
         "vodka\\scripts\\",
@@ -117,7 +120,10 @@ def collect_sync_files(setup_dir: Path) -> dict[str, bytes]:
         ("vodka/VERSION.txt", live / "vodka" / "VERSION.txt"),
         ("vodka/kozmos-cekirdek.txt", live / "vodka" / "kozmos-cekirdek.txt"),
         ("vodka/launch-vodka.ps1", live / "vodka" / "launch-vodka.ps1"),
+        ("vodka/RTX40MFG-UI.ini", live / "vodka" / "RTX40MFG-UI.ini"),
+        ("vodka/mfg/MFGUnlocker.dll", live / "vodka" / "mfg" / "MFGUnlocker.dll"),
         ("mods/KozmosMenu.asi", live / "mods" / "KozmosMenu.asi"),
+        ("mods/KozmosMenu/themes/kozmos.ini", live / "mods" / "KozmosMenu" / "themes" / "kozmos.ini"),
         ("mods/KozmosKeys.asi", live / "mods" / "KozmosKeys.asi"),
         ("mods/KozmosCoop.asi", live / "mods" / "KozmosCoop.asi"),
         ("mods/KozmosRpfMods.dll", live / "mods" / "KozmosRpfMods.dll"),
@@ -126,6 +132,10 @@ def collect_sync_files(setup_dir: Path) -> dict[str, bytes]:
         ("mods/Florinida FR.ini", polis_dir / "Florinida FR.ini"),
         ("mods/Florinida FR-station.ini", polis_dir / "Florinida FR-station.ini"),
         ("mods/Florinida FR-streets.ini", polis_dir / "Florinida FR-streets.ini"),
+        ("kozmos/online/client/sixm.dll", live / "kozmos" / "online" / "client" / "sixm.dll"),
+        ("kozmos/online/client/sixm_host.dll", live / "kozmos" / "online" / "client" / "sixm_host.dll"),
+        ("kozmos/online/client/LICENSE.txt", live / "kozmos" / "online" / "client" / "LICENSE.txt"),
+        ("kozmos/online/client/RNNOISE-LICENSE.txt", live / "kozmos" / "online" / "client" / "RNNOISE-LICENSE.txt"),
     ]
     for rel, path in candidates:
         if path.exists():
@@ -146,6 +156,11 @@ def collect_sync_files(setup_dir: Path) -> dict[str, bytes]:
                 for p in d.glob("*.png"):
                     rel = f"{folder}/{p.name}"
                     sync[rel] = p.read_bytes()
+        kz_theme_dir = live / "mods" / "KozmosMenu" / "themes" / "kozmos"
+        if kz_theme_dir.is_dir():
+            for p in kz_theme_dir.iterdir():
+                if p.is_file() and p.suffix.lower() not in (".bak", ".tmp"):
+                    sync[f"mods/KozmosMenu/themes/kozmos/{p.name}"] = p.read_bytes()
     return sync
 
 
@@ -282,6 +297,15 @@ def build_update_zip(payload_zip: Path, out_zip: Path, version: str, extra_dir: 
     for rel in sorted(entries.keys(), key=lambda s: s.lower()):
         win_rel = rel.replace("/", "\\")
         manifest_lines.append(f"{win_rel}={sha256_bytes(entries[rel])}")
+
+    manifest_lines.extend([
+        "[sil]",
+        "mods\\Kerosene.asi",
+        "vodka\\vodka-launcher.exe",
+        "vodka\\vodka.exe.tr.json",
+        "mods\\KozmosMenu\\themes\\midnight_gold.ini",
+        "mods\\KozmosMenu\\update.bat",
+    ])
 
     manifest_bytes = ("\r\n".join(manifest_lines) + "\r\n").encode("utf-8")
 

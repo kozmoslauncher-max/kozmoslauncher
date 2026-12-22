@@ -46,8 +46,8 @@ PY
 }
 
 echo "============================================================"
-echo "  KOZMOS LINUX KURULUM SIHIRBAZI v1.0.4 (CachyOS / Arch / SteamOS)"
-echo "  Altyapi: VODKA v0.8.1 (GPL-3.0) catali Kozmos Cekirdek"
+echo "  KOZMOS LINUX KURULUM SIHIRBAZI v1.1.1 (CachyOS / Arch / SteamOS)"
+echo "  Altyapi: Kozmos Cekirdek 0.8.1-kozmos4 (VODKA v0.8.1, GPL-3.0)"
 echo "============================================================"
 echo ""
 
@@ -151,7 +151,7 @@ if [[ -f $CONF_FILE ]]; then
 fi
 
 while true; do
-    read -r -p "GTA VI oyun klasoru (game_scarlett_master.exe konumu)${old_game:+ [$old_game]}: " inp_game
+    read -r -p "GTA VI oyun klasoru (Foxhound.exe / game_scarlett_master.exe konumu)${old_game:+ [$old_game]}: " inp_game
     inp_game="${inp_game:-$old_game}"
     inp_game="${inp_game%\"}"
     inp_game="${inp_game#\"}"
@@ -160,18 +160,18 @@ while true; do
         continue
     fi
     if [[ -d $inp_game ]]; then
-        if [[ -f $inp_game/game_scarlett_master.exe ]]; then
+        if [[ -f $inp_game/Foxhound.exe || -f $inp_game/game_scarlett_master.exe ]]; then
             GAME_DIR=$(linux_path "$inp_game")
             break
-        elif [[ -f $inp_game/game/game_scarlett_master.exe ]]; then
+        elif [[ -f $inp_game/game/Foxhound.exe || -f $inp_game/game/game_scarlett_master.exe ]]; then
             GAME_DIR=$(linux_path "$inp_game/game")
             break
         fi
-    elif [[ -f $inp_game && ${inp_game,,} == *game_scarlett_master.exe ]]; then
+    elif [[ -f $inp_game && ( ${inp_game,,} == *foxhound.exe || ${inp_game,,} == *game_scarlett_master.exe ) ]]; then
         GAME_DIR=$(linux_path "$(dirname -- "$inp_game")")
         break
     fi
-    echo "  [HATA] Bu konumda game_scarlett_master.exe bulunamadi: $inp_game"
+    echo "  [HATA] Bu konumda Foxhound.exe veya game_scarlett_master.exe bulunamadi: $inp_game"
 done
 echo "  Oyun klasoru: $GAME_DIR"
 
@@ -194,11 +194,12 @@ fi
 echo ""
 echo "[5/6] Donanim Performans Profili Secimi:"
 def_choice=1
-if (( mem_kb > 24000000 && cpu_threads >= 12 )); then def_choice=3; fi
+if (( mem_kb > 24000000 && cpu_threads >= 12 )); then def_choice=4; elif (( mem_kb > 20000000 && cpu_threads >= 12 )); then def_choice=3; fi
 
 echo "  1) dengeli-8gb  (Onerilen: i5-9400 / RX 6600 8GB / 16GB RAM) -> Series S, 1600x900, FSR, 4 isci, Efektler Kapali"
 echo "  2) akici-720p   (Maksimum FPS / Dusuk CPU-GPU yuk)          -> Series S, 1280x720, FSR, 4 isci, Efektler Kapali"
-echo "  3) yuksek-1080p (12+ GB VRAM / 32+ GB RAM icin)              -> Series X, 1920x1080, FSR, Tam Hazirlik"
+echo "  3) yuksek-1080p (12+ GB VRAM / 24+ GB RAM icin)              -> Series X, 1920x1080, FSR, Tam Hazirlik"
+echo "  4) yuksek-1440p (Ust seviye GPU / 32+ GB RAM icin)           -> Series X, 2560x1440, Tam Hazirlik"
 read -r -p "Seciminiz [varsayilan $def_choice]: " prof_choice
 prof_choice="${prof_choice:-$def_choice}"
 
@@ -223,7 +224,18 @@ case "$prof_choice" in
         EFFECTS="on"
         FSR="on"
         FRAME_GEN="off"
-        HOST_RAM_FLOOR_MB="0"
+        HOST_RAM_FLOOR_MB="512"
+        ;;
+    4)
+        PROFILE="yuksek-1440p"
+        CONSOLE="series-x"
+        RESOLUTION="2560x1440"
+        PREPARE_MODE="full"
+        WORKERS="auto"
+        EFFECTS="on"
+        FSR="on"
+        FRAME_GEN="off"
+        HOST_RAM_FLOOR_MB="512"
         ;;
     *)
         PROFILE="dengeli-8gb"
@@ -256,11 +268,16 @@ HOST_RAM_FLOOR_MB=$HOST_RAM_FLOOR_MB
 SUBTITLES=1
 EOF
 
-# Mod / Yama ayarlarini Wine Z:\ yoluyla senkronla
+# Mod / Yama ayarlarini Wine Z:\ yoluyla senkronla (standart F1/F3/F4/F11 tus duzeni)
 wine_game=$(to_wine_path "$GAME_DIR")
 upsert_ini_key "$KOZMOS_ROOT/mods/KozmosSpotify/config.ini" "game_dir" "$wine_game"
 upsert_ini_key "$KOZMOS_ROOT/mods/KozmosSpotify/config.ini" "language" "tr-TR"
 upsert_ini_key "$KOZMOS_ROOT/mods/KozmosMenu/settings.ini" "language" "tr-TR"
+upsert_ini_key "$KOZMOS_ROOT/mods/KozmosMenu/settings.ini" "theme_file" "kozmos.ini"
+upsert_ini_key "$KOZMOS_ROOT/mods/KozmosMenu/settings.ini" "menu_key" "F4"
+upsert_ini_key "$KOZMOS_ROOT/mods/KozmosMenu/settings.ini" "noclip_key" "F1"
+upsert_ini_key "$KOZMOS_ROOT/mods/KozmosMenu/settings.ini" "ghost_key" "F11"
+upsert_ini_key "$KOZMOS_ROOT/mods/KozmosMenu/settings.ini" "update_check" "0"
 
 if [[ -n $RPF_DIR ]]; then
     wine_rpf=$(to_wine_path "$RPF_DIR")
@@ -291,8 +308,8 @@ mkdir -p -- "$desktop_dir"
 cat > "$desktop_dir/kozmos-gta6.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Kozmos GTA VI (Linux)
-Comment=Kozmos Cekirdek + Turkce Altyazi ve Modlar
+Name=Kozmos Launcher (Linux)
+Comment=Kozmos Cekirdek 0.8.1-kozmos4 + Turkce Altyazi ve Modlar
 Exec="$KOZMOS_ROOT/kozmos-baslat.sh"
 Icon=$KOZMOS_ROOT/kozmos-gta6.png
 Terminal=true

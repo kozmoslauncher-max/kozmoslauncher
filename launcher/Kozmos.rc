@@ -1,4 +1,8 @@
 1 ICON "kozmos-gta6.ico"
 200 RCDATA "art_hero.jpg"
 202 RCDATA "art_emblem.png"
+203 RCDATA "art_yt_dub.jpg"
+210 RCDATA "fonts\\ui_regular.ttf"
+211 RCDATA "fonts\\ui_bold.ttf"
+212 RCDATA "fonts\\cta_italic.ttf"
 1 24 "Kozmos.manifest"

@@ -35,7 +35,7 @@
 #include "KozmosSafe.h"   // 8 GB VRAM / AMD guvenli profil (launcher ile ortak)
 #include "KozmosClean.h"  // kayitlara dokunmadan cakisim / eski shader temizligi
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.1.0"
+#define KOZMOS_VERSION L"1.1.1"
 #endif
 #include "kz_fx.h"
 
@@ -49,7 +49,7 @@ using namespace Gdiplus;
 #pragma comment(lib, "uuid.lib")
 #endif
 
-static const char* kVodkaVersion = "0.8.1-kozmos3";  // Kozmos Cekirdek (pakette gelir; VODKA v0.8.1 tabanli)
+static const char* kVodkaVersion = "0.8.1-kozmos4";  // Kozmos Cekirdek (pakette gelir; VODKA v0.8.1 tabanli)
 // Kozmos Menu (MIT lisansli menu tabani + Kozmos temasi/Turkcesi); pakete dahil, test edilip onaylanan surum
 static const char* kMenuVersion = "0.12.0-alpha";
 static const char* kMenuZipSha = "cae30419f28cccc600ffda81b626aa2141324d5e43047840299684163c37ce50";
@@ -262,11 +262,19 @@ static void ApplyTier(int t) {
     int fm = (Val(R_FLUID) == "high") ? 1 : 0;
     g_fluidMode = fm;
     g_rec = kzsc::Recommend(g_scHw, fm);
-    g_rows[R_FPS].sel = IndexOf(R_FPS, std::to_string(g_rec.fps));
-    (void)t;
+    kzsf::Safe sf = kzsf::Profile(g_scHw);
+    static const char* upMode[4] = {"performance", "balanced", "quality", "quality"};
+    static const char* texBy[4] = {"1 level down", "full", "full", "full"};
+    int simFps = g_rec.fps;
     std::string fgTarget = (Val(R_VENDOR) == "intel") ? "off"
                          : (Val(R_VENDOR) == "amd")   ? "off"
                          : (IsNvidiaRtx() ? g_rec.fg : "off");
+    if (simFps != 30 && simFps != 40 && simFps != 60 && simFps != 120) {
+        simFps = (simFps >= 85) ? 120 : (simFps >= 50) ? 60 : (simFps >= 35) ? 40 : 30;
+    }
+    (void)kzsc::SimulateCurrent(g_scHw, t, res, upMode[t], texBy[t], simFps, fgTarget, sf.rtLow);
+    int fi = IndexOf(R_FPS, std::to_string(simFps));
+    g_rows[R_FPS].sel = fi >= 0 ? fi : IndexOf(R_FPS, "60");
     int fgi = IndexOf(R_FG, fgTarget);
     if (fgi < 0 || !g_rows[R_FG].opts[fgi].enabled) fgi = IndexOf(R_FG, "off");
     g_rows[R_FG].sel = fgi >= 0 ? fgi : 0;
@@ -287,7 +295,7 @@ static void BuildRows() {
     g_rows[R_TIER].sel = g_recTier;
     g_rows[R_TIER].opts[g_recTier].label += L" \u2605";
     g_rows[R_RES] = {L"\u00C7\u00F6z\u00FCn\u00FCrl\u00FCk", {{L"1280x720", "1280x720"}, {L"1920x1080", "1920x1080"}, {L"2560x1440", "2560x1440"}, {L"3440x1440", "3440x1440"}, {L"3840x2160", "3840x2160"}}, 1};
-    g_rows[R_FPS] = {L"FPS S\u0131n\u0131r\u0131", {{L"30", "30"}, {L"40", "40"}, {L"60", "60"}}, 2};
+    g_rows[R_FPS] = {L"FPS S\u0131n\u0131r\u0131", {{L"30", "30"}, {L"40", "40"}, {L"60", "60"}, {L"120", "120"}}, 2};
     g_rows[R_FG] = {L"Kare Olu\u015Fturma", {{L"Kapal\u0131", "off"}, {L"2X", "2x"}, {L"3X", "3x"}, {L"4X", "4x"}}, 1};
     g_rows[R_CONSOLE] = {L"Konsol Profili", {{L"Series S", "series-s"}, {L"Series X", "series-x"}}, 1};
     g_rows[R_VENDOR] = {L"Ekran Kart\u0131", {{L"NVIDIA", "nvidia"}, {L"AMD", "amd"}, {L"Intel", "intel"}}, 0};
@@ -303,7 +311,7 @@ static void BuildRows() {
 }
 
 // ------------------------------------------------------------------ state
-enum Page { P_WELCOME, P_FOLDERS, P_SYSTEM, P_INSTALL, P_DONE, P_FAIL };
+enum Page { P_WELCOME, P_FOLDERS, P_INSTALL, P_DONE, P_FAIL };
 static Page g_page = P_WELCOME;
 static HWND g_hwnd = nullptr;
 static int g_W = 1200, g_H = 740;
@@ -330,7 +338,7 @@ static std::vector<Hit> g_hits;
 static int g_hover = 0, g_pressed = 0;
 enum {
     H_CLOSE = 1, H_MIN, H_MAX, H_NEXT, H_BACK, H_START, H_PICK_GAME, H_AUTO_GAME, H_PICK_INSTALL, H_LAUNCH, H_OPEN_LOG, H_RETRY,
-    H_LANG = 20, H_DISCORD = 21, H_LANG_BASE = 30,  // dil secici ve 8 dil (30..37)
+    H_LANG = 20, H_DISCORD = 21, H_TOG_SHORTCUT = 22, H_TOG_NVPROF = 23, H_LANG_BASE = 30,  // dil secici ve 8 dil (30..37)
     H_OPT_BASE = 100
 };
 static kzfx::AnimState g_animUi;
@@ -484,7 +492,9 @@ static void InitSetupLang() {
 
 static void Toast(const std::wstring& t) { g_toast = t; g_toastUntil = GetTickCount64() + 3500; }
 
-static bool GameDirOk(const std::wstring& d) { return !d.empty() && Exists(d + L"\\game_scarlett_master.exe"); }
+static bool GameDirOk(const std::wstring& d) {
+    return !d.empty() && (Exists(d + L"\\Foxhound.exe") || Exists(d + L"\\game_scarlett_master.exe"));
+}
 
 static void LoadSplash() {
     if (g_splash) { delete g_splash; g_splash = nullptr; }
@@ -495,28 +505,48 @@ static void LoadSplash() {
     }
 }
 
-// Surucu koklerinde ve bir alt seviyede oyun klasoru ara
+// Surucu koklerinde ve en fazla 2 alt seviyede Foxhound.exe / game_scarlett_master.exe ara (klasor adi bagimsiz)
 static std::wstring AutoFindGame() {
     DWORD mask = GetLogicalDrives();
+    auto scanDir = [&](const std::wstring& dir, int depth, auto& self) -> std::wstring {
+        if (!IsDir(dir)) return L"";
+        if (GameDirOk(dir)) return dir;
+        if (depth <= 0) return L"";
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((dir + (dir.back() == L'\\' ? L"*" : L"\\*")).c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE) return L"";
+        std::wstring found;
+        do {
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == L'.') continue;
+            if (!_wcsicmp(fd.cFileName, L"Windows") || !_wcsicmp(fd.cFileName, L"$Recycle.Bin") ||
+                !_wcsicmp(fd.cFileName, L"System Volume Information") || !_wcsicmp(fd.cFileName, L"Recovery")) continue;
+            std::wstring c = (dir.back() == L'\\' ? dir : dir + L"\\") + fd.cFileName;
+            if (GameDirOk(c)) { found = c; break; }
+            if (depth > 1) {
+                found = self(c, depth - 1, self);
+                if (!found.empty()) break;
+            }
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+        return found;
+    };
     for (int d = 2; d < 26; ++d) {
         if (!(mask & (1u << d))) continue;
         wchar_t root[4] = {wchar_t(L'A' + d), L':', L'\\', 0};
         UINT type = GetDriveTypeW(root);
         if (type != DRIVE_FIXED && type != DRIVE_REMOVABLE) continue;
-        std::vector<std::wstring> bases = {root, std::wstring(root) + L"Games", std::wstring(root) + L"Oyunlar",
-                                           std::wstring(root) + L"XboxGames"};
-        for (auto& b : bases) {
-            if (!IsDir(b)) continue;
-            if (GameDirOk(b)) return b;
-            WIN32_FIND_DATAW fd;
-            HANDLE h = FindFirstFileW((b + (b.back() == L'\\' ? L"*" : L"\\*")).c_str(), &fd);
-            if (h == INVALID_HANDLE_VALUE) continue;
-            do {
-                if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == L'.') continue;
-                std::wstring c = (b.back() == L'\\' ? b : b + L"\\") + fd.cFileName;
-                if (GameDirOk(c)) { FindClose(h); return c; }
-            } while (FindNextFileW(h, &fd));
-            FindClose(h);
+        std::vector<std::wstring> bases = {
+            root,
+            std::wstring(root) + L"Games",
+            std::wstring(root) + L"Oyunlar",
+            std::wstring(root) + L"XboxGames",
+            std::wstring(root) + L"Program Files",
+            std::wstring(root) + L"Program Files (x86)",
+            std::wstring(root) + L"SteamLibrary\\steamapps\\common",
+        };
+        for (const auto& b : bases) {
+            std::wstring res = scanDir(b, 2, scanDir);
+            if (!res.empty()) return res;
         }
     }
     return L"";
@@ -804,11 +834,13 @@ static void WriteConfigs() {
     std::string ps1 =
         "# Kozmos Setup tarafindan donanima gore olusturuldu (" + U8(g_hw.gpuName) + ", " + std::to_string(v) + " MB VRAM).\r\n"
         "# Grafik ayarlarini Kozmos -> AYARLAR ekranindan degistirmen onerilir.\r\n"
-        "Remove-Item Env:LARP_FRAME_RATE -ErrorAction SilentlyContinue\r\n"
+        "$env:LARP_MOUSE_CAMERA = 'direct'\r\n"
+        "$env:LARP_VEHICLE_AUTO_CENTER = '0'\r\n"
+        "$env:LARP_KEYBOARD_DRIVING = '1'\r\n"
         "$env:LARP_CONTROLS = 'mnk'\r\n"
-        "$env:LARP_PROMPTS = 'keys'\r\n";
+        "$env:LARP_PROMPTS = 'keys'\r\n"
+        "$env:LARP_MAP_MOUSE = '1'\r\n";
     if (nv) ps1 += "$env:LARP_DLSS_PRESET = 'K'\r\n";
-    if (hiFg) ps1 += "$env:LARP_VSYNC = '1'\r\n$env:LARP_QUAD_PREWARM = '1'\r\n$env:LARP_PIPELINE_WAIT_MS = '8'\r\n";
     WriteIfMissing(d + L"\\user.ps1", ps1);
 
     static const char* tierName[4] = {"dusuk", "orta", "yuksek", "ultra"};
@@ -871,13 +903,18 @@ static void WriteConfigs() {
         std::string ms = ReadTextFile(d + L"\\mods\\KozmosMenu\\settings.ini");
         if (g_langChosen || IniValueAny(ms, "language").empty()) ms = IniSetKey(ms, "", "language", langCode);
         ms = IniSetKey(ms, "", "theme_file", "kozmos.ini");
+        ms = IniSetKey(ms, "", "menu_key", "F4");
+        ms = IniSetKey(ms, "", "noclip_key", "F1");
+        ms = IniSetKey(ms, "", "ghost_key", "F11");
+        ms = IniSetKey(ms, "", "clean_key", "none");
+        ms = IniSetKey(ms, "", "first_person_key", "none");
         ms = IniSetKey(ms, "", "show_logo", "1");
         ms = IniSetKey(ms, "", "update_check", "0");
         WriteText(d + L"\\mods\\KozmosMenu\\settings.ini", ms);
     } else {
         WriteText(d + L"\\mods\\KozmosMenu\\settings.ini",
             "# Kozmos Menu ayarlari: menu kendisi yazar; oyun kapaliyken duzenlenebilir\r\n"
-            "language=" + langCode + "\r\ntheme_file=kozmos.ini\r\nholiday_2026=1\r\nsnow2=1\r\nshow_logo=1\r\nupdate_check=0\r\nfirst_person_key=none\r\n");
+            "language=" + langCode + "\r\ntheme_file=kozmos.ini\r\nmenu_key=F4\r\nnoclip_key=F1\r\nghost_key=F11\r\nclean_key=none\r\nholiday_2026=1\r\nsnow2=1\r\nshow_logo=1\r\nupdate_check=0\r\nfirst_person_key=none\r\n");
     }
 
     // Kozmos Spotify: game_dir ve dil senkronu (kullanici hotkey / phone konumu korunur)
@@ -906,28 +943,40 @@ static void WriteConfigs() {
         }
     }
 
-    // VODKA grafik ayarlari (F10 menusu ayni dosyayi kullanir)
-    static const char* qk[21] = {"directional_shadow_quality", "global_illumination_quality", "lighting_quality",
-                                 "local_shadow_quality", "mirror_quality", "particle_quality", "reflection_quality",
-                                 "tessellation", "tree_quality", "shadow_soft_shadows", "volumetrics_quality", "water_quality", "decal_quality",
-                                 "bvh_quality", "rt_directional_shadows", "rt_local_shadows", "rt_dynamic_shadows",
-                                 "directional_screen_space_shadow_quality", "world_height_shadow_quality",
-                                 "grass_lod", "lod_scale"};
-    static const char* q2[4][21] = {
-        {"low", "low", "low", "low", "low", "low", "low", "low", "low", "medium", "low", "low", "low", "low", "low", "low", "off", "0", "0", "0.5", "0.5"},
-        {"medium", "medium", "medium", "medium", "medium", "medium", "medium", "medium", "medium", "medium", "medium", "medium", "low", "medium", "medium", "medium", "off", "0", "0", "0.75", "0.75"},
-        {"high", "high", "high", "high", "high", "high", "high", "high", "high", "high", "high", "high", "medium", "high", "high", "high", "default", "0", "0", "1", "1"},
-        {"ultra", "ultra", "ultra", "ultra", "ultra", "high", "ultra", "ultra", "high", "high", "ultra", "ultra", "ultra", "high", "high", "high", "on", "0", "0", "1.5", "1.5"}};
+    // VODKA grafik ayarlari (F10 menusu ve KozmosSettings.h kTier[] ile birebir ayni 29 anahtarli Series X dengeli tablo)
+    static const char* qk[29] = {
+        "directional_shadow_quality", "local_shadow_quality", "global_illumination_quality",
+        "lighting_quality", "mirror_quality", "particle_quality", "reflection_quality",
+        "subsurface_scatter_quality", "pom_quality", "shadow_alpha_shadow_quality",
+        "shadow_soft_shadows", "tessellation", "tree_quality", "imposter_quality",
+        "volumetrics_quality", "volumetrics_lighting_quality", "water_quality",
+        "water_lighting_quality", "decal_quality", "timecycle_quality", "bvh_quality",
+        "rt_directional_shadows", "rt_local_shadows", "rt_dynamic_shadows",
+        "directional_screen_space_shadow_quality", "world_height_shadow_quality",
+        "grass_lod", "lod_scale", "vehicle_hd_count"};
+    static const char* q2[4][29] = {
+        {"low", "low", "low", "low", "low", "low", "low", "low", "low", "low",
+         "medium", "low", "low", "low", "low", "low", "low", "medium", "low", "low",
+         "low", "low", "low", "off", "0", "0", "0.5", "0.65", "2"},
+        {"medium", "medium", "medium", "medium", "medium", "medium", "low", "medium", "medium", "medium",
+         "medium", "medium", "medium", "medium", "medium", "medium", "medium", "medium", "medium", "medium",
+         "low", "low", "low", "off", "0", "0", "0.85", "0.85", "3"},
+        {"high", "high", "medium", "medium", "high", "medium", "low", "medium", "medium", "medium",
+         "high", "high", "medium", "medium", "medium", "medium", "high", "high", "high", "medium",
+         "medium", "low", "low", "off", "0", "0", "1", "1", "4"},
+        {"high", "high", "high", "high", "high", "medium", "medium", "high", "medium", "high",
+         "high", "high", "medium", "high", "high", "medium", "high", "high", "high", "high",
+         "medium", "medium", "medium", "off", "0", "0", "1", "1", "4"}};
     std::string s =
         "; Kozmos Setup tarafindan donanima gore olusturuldu. Oyunda F10 ile ya da Kozmos -> AYARLAR ile degistirebilirsin.\r\n"
         "[picture]\r\ndisplay_mode = borderless\r\nframe_rate = " + Val(R_FPS) + "\r\n"
-        "upscaler = " + up + "\r\nupscaler_mode = " + upMode[t] + "\r\nupscaler_sharpening = 0.1\r\nupscaler_sharpener = rcas\r\n"
+        "upscaler = " + up + "\r\nupscaler_mode = " + upMode[t] + "\r\nupscaler_sharpening = off\r\nupscaler_sharpener = rcas\r\n"
         "frame_generation = " + fg + "\r\nframe_generator = " + fgen + "\r\n"
         + std::string(nv ? "reflex = boost\r\n" : "")
         + std::string((safe.amd || !safe.allowNeural) ? "neural_rendering = off\r\n" : "")
         + "frame_warp = off\r\nrain_fix = on\r\ntexture_detail = " + tex + "\r\nmotion_blur = off\r\n"
         "\r\n[untested]\r\n";
-    for (int i = 0; i < 21; ++i) {
+    for (int i = 0; i < 29; ++i) {
         const char* qv = q2[t][i];
         if (safe.rtLow && !strcmp(qk[i], "rt_dynamic_shadows")) qv = "off";
         else if (safe.rtLow && kzsf::IsRtKey(qk[i])) qv = "low";
@@ -955,6 +1004,58 @@ static void WriteConfigs() {
     }
     MkDirs(d + L"\\mods");
     MkDirs(d + L"\\data\\7952987A\\saves");
+
+    // MFG-Unlocker Backspace overlay kalici olarak devre disi (ToggleKey=254)
+    if (IsDir(d + L"\\vodka\\mfg")) {
+        std::wstring mfgIni = d + L"\\vodka\\mfg\\RTX40MFG-UI.ini";
+        if (Exists(mfgIni)) {
+            std::string mi = IniSetKey(ReadTextFile(mfgIni), "", "ToggleKey", "254");
+            WriteText(mfgIni, mi);
+        } else {
+            WriteText(mfgIni, "ToggleKey=254\r\n");
+        }
+    }
+}
+
+static void PatchMfgUnlockerNoBackspace(const std::wstring& mfgPath) {
+    HANDLE h = CreateFileW(mfgPath.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return;
+    DWORD sz = GetFileSize(h, nullptr);
+    if (sz == INVALID_FILE_SIZE || sz < 0x62C000u || sz > 32u * 1024u * 1024u) {
+        CloseHandle(h);
+        return;
+    }
+    std::vector<unsigned char> buf(sz);
+    DWORD rd = 0;
+    if (!ReadFile(h, buf.data(), sz, &rd, nullptr) || rd != sz) {
+        CloseHandle(h);
+        return;
+    }
+    bool dirty = false;
+    // Site 1: file_off 0x62bf60 (g_ToggleKey): 08 00 00 00 -> FE 00 00 00
+    const unsigned char s1Old[4] = {0x08, 0x00, 0x00, 0x00};
+    const unsigned char s1New[4] = {0xFE, 0x00, 0x00, 0x00};
+    // Site 2: file_off 0x115cc4 (mov r8d, 8): 41 B8 08 00 00 00 -> 41 B8 FE 00 00 00
+    const unsigned char s2Old[6] = {0x41, 0xB8, 0x08, 0x00, 0x00, 0x00};
+    const unsigned char s2New[6] = {0x41, 0xB8, 0xFE, 0x00, 0x00, 0x00};
+    // Site 3: file_off 0x115d0c (mov [rip+...], edx): 89 15 4E 6C 51 00 -> 90 x6
+    const unsigned char s3Old[6] = {0x89, 0x15, 0x4E, 0x6C, 0x51, 0x00};
+    const unsigned char s3New[6] = {0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
+    if (memcmp(buf.data() + 0x62BF60, s1Old, 4) == 0 &&
+        memcmp(buf.data() + 0x115CC4, s2Old, 6) == 0 &&
+        memcmp(buf.data() + 0x115D0C, s3Old, 6) == 0) {
+        memcpy(buf.data() + 0x62BF60, s1New, 4);
+        memcpy(buf.data() + 0x115CC4, s2New, 6);
+        memcpy(buf.data() + 0x115D0C, s3New, 6);
+        dirty = true;
+    }
+    if (dirty) {
+        SetFilePointer(h, 0, nullptr, FILE_BEGIN);
+        DWORD wr = 0;
+        WriteFile(h, buf.data(), sz, &wr, nullptr);
+        Log("MFGUnlocker.dll Backspace overlay disabled (0xFE patch)");
+    }
+    CloseHandle(h);
 }
 
 static bool MakeShortcut(const std::wstring& lnk, const std::wstring& target, const std::wstring& icon, const std::wstring& cwd) {
@@ -1031,7 +1132,11 @@ static DWORD WINAPI InstallThread(LPVOID) {
         std::wstring ps = L"\"" + KnownFolder(FOLDERID_System) + L"\\WindowsPowerShell\\v1.0\\powershell.exe\"";
         DWORD c = RunHidden(ps + L" -NoProfile -ExecutionPolicy Bypass -File \"" + d + L"\\vodka\\scripts\\get-runtimes.ps1\" -Destination \"" +
                             d + L"\\vodka\" -Components " + comps, d, 30 * 60 * 1000);
-        if (c == 0) SetStep(2, 2, comps);
+        if (c == 0) {
+            std::wstring mfgDll = d + L"\\vodka\\mfg\\MFGUnlocker.dll";
+            if (Exists(mfgDll)) PatchMfgUnlockerNoBackspace(mfgDll);
+            SetStep(2, 2, comps);
+        }
         else { ok = false; err = T(L"DLSS / FSR dosyalar\x0131 indirilemedi (log'a bak)"); SetStep(2, 4, err); }
     }
     if (ok) {
@@ -1167,9 +1272,16 @@ static DWORD WINAPI InstallThread(LPVOID) {
     if (ok) {
         SetStep(7, 1);
         std::wstring exe = d + L"\\Kozmos.exe", ico = d + L"\\kozmos-gta6.ico";
+        CopyFileW(ico.c_str(), (d + L"\\kozmos-logo.ico").c_str(), FALSE);
         if (Val(R_SHORTCUT) == "1") {
-            MakeShortcut(KnownFolder(FOLDERID_Programs) + L"\\Kozmos GTA VI.lnk", exe, ico, d);
-            MakeShortcut(KnownFolder(FOLDERID_Desktop) + L"\\Kozmos GTA VI.lnk", exe, ico, d);
+            // Kisayol simgesi dogrudan Kozmos.exe (0) kaynagindan okunur; eski isimli kisayollar temizlenir
+            DeleteFileW((KnownFolder(FOLDERID_Programs) + L"\\Kozmos GTA VI.lnk").c_str());
+            DeleteFileW((KnownFolder(FOLDERID_Programs) + L"\\Kozmos.lnk").c_str());
+            DeleteFileW((KnownFolder(FOLDERID_Desktop) + L"\\Kozmos GTA VI.lnk").c_str());
+            DeleteFileW((KnownFolder(FOLDERID_Desktop) + L"\\Kozmos.lnk").c_str());
+            MakeShortcut(KnownFolder(FOLDERID_Programs) + L"\\Kozmos Launcher.lnk", exe, exe, d);
+            MakeShortcut(KnownFolder(FOLDERID_Desktop) + L"\\Kozmos Launcher.lnk", exe, exe, d);
+            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
             SetStep(7, 2);
         } else SetStep(7, 2, T(L"Atland\x0131"));
     }
@@ -1232,15 +1344,15 @@ static void DrawWinCtrl(Graphics& g, int id, REAL x, REAL y, REAL w, REAL h, int
     float hv = enabled ? g_animUi.GetHover(id) : 0.0f;
     bool hov = enabled && (g_hover == id || hv > 0.1f);
     bool prs = enabled && g_pressed == id;
-    REAL yy = y + (prs ? 1.0f * s : (-0.8f * hv * s));
-    SolidBrush bg(!enabled ? Color(80, 24, 18, 38)
-                           : (danger ? Color(static_cast<BYTE>(22 + 210 * hv), static_cast<BYTE>(24 + 181 * hv), static_cast<BYTE>(24 + 18 * hv), static_cast<BYTE>(34 + 38 * hv))
-                                     : Color(static_cast<BYTE>(22 + 34 * hv), 255, 255, 255)));
-    Pen bd(!enabled ? Color(36, 120, 110, 150)
-                    : (danger ? Color(static_cast<BYTE>(26 + 190 * hv), 255, 130, 145)
-                              : Color(static_cast<BYTE>(28 + 92 * hv), 255, 255, 255)), 1.0f * s);
-    Round(g, x, yy, w, h, 8.0f * s, bg, &bd);
-    Pen ip(enabled ? (hov ? Color(255, 255, 255, 255) : Color(215, 240, 240, 250)) : Color(90, 180, 180, 200), 1.55f * s);
+    REAL yy = y + (prs ? 1.0f * s : (-0.5f * hv * s));
+    SolidBrush bg(!enabled ? Color(120, 20, 23, 31)
+                           : (danger ? Color(255, static_cast<BYTE>(28 + 188 * hv), static_cast<BYTE>(31 + 26 * hv), static_cast<BYTE>(42 + 24 * hv))
+                                     : Color(255, static_cast<BYTE>(24 + 14 * hv), static_cast<BYTE>(27 + 16 * hv), static_cast<BYTE>(36 + 18 * hv))));
+    Pen bd(!enabled ? Color(255, 36, 40, 52)
+                    : (danger ? Color(255, static_cast<BYTE>(44 + 186 * hv), static_cast<BYTE>(50 + 62 * hv), static_cast<BYTE>(64 + 62 * hv))
+                              : Color(255, static_cast<BYTE>(44 + 26 * hv), static_cast<BYTE>(50 + 28 * hv), static_cast<BYTE>(64 + 32 * hv))), 1.0f * s);
+    Round(g, x, yy, w, h, 7.0f * s, bg, &bd);
+    Pen ip(enabled ? (hov ? Color(255, 255, 255, 255) : Color(220, 224, 230, 242)) : Color(100, 140, 148, 166), 1.55f * s);
     ip.SetLineCap(LineCapRound, LineCapRound, DashCapFlat);
     REAL cx = x + w * 0.5f, cy = yy + h * 0.5f, r = 5.0f * s;
     if (kind == 0) {
@@ -1250,7 +1362,7 @@ static void DrawWinCtrl(Graphics& g, int id, REAL x, REAL y, REAL w, REAL h, int
     } else if (kind == 2) {
         REAL off = r * 0.25f;
         g.DrawRectangle(&ip, cx - r * 0.76f + off, cy - r * 0.76f - off, r * 1.3f, r * 1.3f);
-        SolidBrush fill(Color(235, 16, 11, 28));
+        SolidBrush fill(Color(255, 20, 23, 31));
         g.FillRectangle(&fill, cx - r * 0.76f - off, cy - r * 0.76f + off, r * 1.3f, r * 1.3f);
         g.DrawRectangle(&ip, cx - r * 0.76f - off, cy - r * 0.76f + off, r * 1.3f, r * 1.3f);
     } else {
@@ -1264,18 +1376,16 @@ static void DrawDiscordRailBtn(Graphics& g, int id, REAL x, REAL y, REAL w, REAL
     REAL s = g_s;
     float hv = g_animUi.GetHover(id);
     bool prs = (g_pressed == id);
-    REAL yy = y + (prs ? 1.5f * s : (-2.0f * hv * s));
-    REAL rad = h * 0.5f;
-    SolidBrush sh(Color(static_cast<BYTE>(70 + 45 * hv), 20, 24, 64));
-    Round(g, x, yy + 3.0f * s, w, h, rad, sh);
+    REAL yy = y + (prs ? 1.0f * s : (-1.0f * hv * s));
+    REAL rad = 8.0f * s;
     LinearGradientBrush bg(PointF(x, yy), PointF(x + w, yy + h),
-                           Color(255, static_cast<BYTE>(88 + 20 * hv), static_cast<BYTE>(101 + 22 * hv), 242),
-                           Color(255, static_cast<BYTE>(71 + 20 * hv), static_cast<BYTE>(82 + 20 * hv), 214));
-    Pen rim(Color(static_cast<BYTE>(55 + 145 * hv), 255, 255, 255), (1.0f + 0.5f * hv) * s);
+                           Color(255, static_cast<BYTE>(88 + 18 * hv), static_cast<BYTE>(101 + 20 * hv), 242),
+                           Color(255, static_cast<BYTE>(71 + 18 * hv), static_cast<BYTE>(82 + 18 * hv), 214));
+    Pen rim(Color(static_cast<BYTE>(90 + 95 * hv), 160, 172, 255), 1.0f * s);
     Round(g, x, yy, w, h, rad, bg, &rim);
 
-    FontFamily ff(L"Segoe UI Black");
-    Font f(&ff, 9.2f * s, FontStyleRegular, UnitPoint);
+    FontFamily ff(L"Segoe UI");
+    Font f(&ff, 9.4f * s, FontStyleBold, UnitPoint);
     StringFormat sf;
     sf.SetLineAlignment(StringAlignmentCenter);
     RectF m;
@@ -1293,60 +1403,32 @@ static void DrawDiscordRailBtn(Graphics& g, int id, REAL x, REAL y, REAL w, REAL
 static void Button(Graphics& g, int id, REAL x, REAL y, REAL w, REAL h, const wchar_t* text, bool primary, bool enabled = true) {
     REAL s = g_s;
     FontFamily ff(kzl::UiFont());
-    Font f(&ff, 10.2f * s, FontStyleBold, UnitPoint);
+    Font f(&ff, 10.0f * s, FontStyleBold, UnitPoint);
     StringFormat sf;
     sf.SetAlignment(StringAlignmentCenter);
     sf.SetLineAlignment(StringAlignmentCenter);
     float hv = enabled ? g_animUi.GetHover(id) : 0.0f;
     bool prs = enabled && g_pressed == id;
-    REAL yy = y + (prs ? 1.5f * s : (-2.0f * hv * s));
-    REAL rad = 11.0f * s;
+    REAL yy = y + (prs ? 1.0f * s : (-1.0f * hv * s));
+    REAL rad = 8.0f * s;
     if (primary && enabled) {
-        const REAL gl[3] = {12.0f + 3.0f * hv, 7.0f + 2.0f * hv, 3.0f + 1.0f * hv};
-        const int ga[3] = {static_cast<int>(14 + 14 * hv), static_cast<int>(22 + 18 * hv), static_cast<int>(34 + 24 * hv)};
-        for (int i = 0; i < 3; ++i) {
-            LinearGradientBrush gb(PointF(x, yy), PointF(x + w + 1.0f, yy),
-                                   Color(ga[i], 255, 42, 146), Color(ga[i], 255, 162, 84));
-            Round(g, x - gl[i] * s, yy - gl[i] * s + 3.0f * s, w + 2 * gl[i] * s, h + 2 * gl[i] * s, rad + gl[i] * s, gb);
+        if (hv > 0.05f) {
+            SolidBrush aura(Color(static_cast<BYTE>(34 * hv), 232, 118, 34));
+            Round(g, x - 3.0f * s, yy - 2.0f * s, w + 6.0f * s, h + 6.0f * s, rad + 3.0f * s, aura);
         }
-        Color c0(255, 255, static_cast<BYTE>(42 + 40 * hv), static_cast<BYTE>(146 + 30 * hv));
-        Color c1(255, 255, static_cast<BYTE>(104 + 30 * hv), static_cast<BYTE>(88 + 22 * hv));
-        Color c2(255, 255, static_cast<BYTE>(162 + 24 * hv), static_cast<BYTE>(84 + 26 * hv));
-        LinearGradientBrush b(PointF(x, yy), PointF(x + w + 1.0f, yy + h), c0, c2);
-        Color cols[3] = {c0, c1, c2};
-        REAL pos[3] = {0.0f, 0.52f, 1.0f};
-        b.SetInterpolationColors(cols, pos, 3);
-        Round(g, x, yy, w, h, rad, b);
-        GraphicsPath clip;
-        RoundPath(clip, x, yy, w, h, rad);
-        g.SetClip(&clip);
-        LinearGradientBrush sheen(PointF(0, yy - 1.0f), PointF(0, yy + h * 0.52f),
-                                    Color(static_cast<BYTE>(60 + 26 * hv), 255, 255, 255), Color(0, 255, 255, 255));
-        g.FillRectangle(&sheen, x, yy, w, h * 0.52f);
-        g.ResetClip();
-        Pen rim(Color(static_cast<BYTE>(82 + 105 * hv), 255, 255, 255), (1.0f + 0.5f * hv) * s);
-        GraphicsPath gpRim;
-        RoundPath(gpRim, x + 0.5f * s, yy + 0.5f * s, w - 1.0f * s, h - 1.0f * s, rad);
-        g.DrawPath(&rim, &gpRim);
+        Color c0(255, static_cast<BYTE>(std::min(255.0f, 232.0f + 16.0f * hv)), static_cast<BYTE>(std::min(255.0f, 118.0f + 18.0f * hv)), static_cast<BYTE>(std::min(255.0f, 34.0f + 12.0f * hv)));
+        Color c1(255, static_cast<BYTE>(std::min(255.0f, 216.0f + 14.0f * hv)), static_cast<BYTE>(std::min(255.0f, 94.0f + 16.0f * hv)), static_cast<BYTE>(std::min(255.0f, 24.0f + 10.0f * hv)));
+        LinearGradientBrush b(PointF(x, yy), PointF(x, yy + h), c0, c1);
+        Pen rim(Color(255, 255, 168, 92), 1.0f * s);
+        Round(g, x, yy, w, h, rad, b, &rim);
     } else {
-        SolidBrush sh(Color(static_cast<BYTE>(62 + 32 * hv), 0, 0, 0));
-        Round(g, x + 2.0f * s, yy + 3.5f * s, w, h, rad, sh);
-        SolidBrush b(!enabled ? Color(95, 34, 28, 48)
-                              : Color(static_cast<BYTE>(178 + 46 * hv), static_cast<BYTE>(20 + 20 * hv), static_cast<BYTE>(16 + 18 * hv), static_cast<BYTE>(34 + 32 * hv)));
-        Pen p(!enabled ? Color(38, 100, 90, 120)
-                       : Color(static_cast<BYTE>(30 + 115 * hv), 255, 255, 255), (1.0f + 0.4f * hv) * s);
+        SolidBrush b(!enabled ? Color(255, 20, 23, 30)
+                              : Color(255, static_cast<BYTE>(26 + 12 * hv), static_cast<BYTE>(30 + 13 * hv), static_cast<BYTE>(40 + 16 * hv)));
+        Pen p(!enabled ? Color(255, 36, 41, 52)
+                       : Color(255, static_cast<BYTE>(48 + 26 * hv), static_cast<BYTE>(55 + 28 * hv), static_cast<BYTE>(72 + 34 * hv)), 1.0f * s);
         Round(g, x, yy, w, h, rad, b, &p);
-        if (enabled) {
-            GraphicsPath clip;
-            RoundPath(clip, x, yy, w, h, rad);
-            g.SetClip(&clip);
-            LinearGradientBrush sheen(PointF(0, yy), PointF(0, yy + h * 0.48f),
-                                        Color(static_cast<BYTE>(16 + 22 * hv), 255, 255, 255), Color(0, 255, 255, 255));
-            g.FillRectangle(&sheen, x, yy, w, h * 0.48f);
-            g.ResetClip();
-        }
     }
-    SolidBrush tb(enabled ? Color(255, 252, 250, 255) : Color(135, 175, 168, 195));
+    SolidBrush tb(enabled ? Color(255, 255, 255, 255) : Color(128, 150, 158, 178));
     g.DrawString(text, -1, &f, RectF(x, yy, w, h), &sf, &tb);
     if (enabled) g_hits.push_back({id, RectF(x, y, w, h)});
 }
@@ -1364,92 +1446,101 @@ static void Draw(HDC hdc) {
         REAL s = g_s, W_ = (REAL)g_W, H_ = (REAL)g_H;
         REAL railW = std::min(300.0f * s, W_ * 0.27f);
 
-        // arka plan tuvali (sag taraf)
-        LinearGradientBrush bg(PointF(0, 0), PointF(W_, H_), Color(255, 14, 10, 26), Color(255, 7, 5, 14));
+        // arka plan tuvali (yeni Kozmos Launcher obsidyen temasi)
+        LinearGradientBrush bg(PointF(0, 0), PointF(W_, H_), Color(255, 13, 15, 21), Color(255, 9, 10, 14));
         g.FillRectangle(&bg, 0.0f, 0.0f, W_, H_);
         Image* mainBg = (g_splash && g_splash->GetLastStatus() == Ok) ? g_splash : g_heroBg;
         if (mainBg) {
             DrawCoverImage(g, mainBg, railW, 0.0f, W_ - railW, H_);
-            SolidBrush dim(Color(216, 11, 8, 22));
+            SolidBrush dim(Color(232, 11, 13, 18));
             g.FillRectangle(&dim, railW, 0.0f, W_ - railW, H_);
         }
 
-        // sol vitrin seridi (sinematik dikey poster + adim zamani)
-        DrawCoverImage(g, g_railArt ? g_railArt : mainBg, 0.0f, 0.0f, railW, H_);
+        // sol vitrin seridi (koyu obsidyen + yumusak derinlik gecisi)
         {
-            const Color vc[4] = {Color(236, 10, 7, 20), Color(135, 12, 8, 24), Color(155, 12, 8, 24), Color(242, 10, 7, 20)};
-            const REAL vp[4] = {0.0f, 0.28f, 0.68f, 1.0f};
-            FillGrad(g, 0.0f, 0.0f, railW, H_, true, vc, vp, 4);
-            SolidBrush divR(Color(42, 255, 255, 255));
+            LinearGradientBrush railBg(PointF(0, 0), PointF(0, H_), Color(255, 18, 20, 28), Color(255, 13, 14, 20));
+            g.FillRectangle(&railBg, 0.0f, 0.0f, railW, H_);
+            SolidBrush divR(Color(255, 36, 41, 54));
             g.FillRectangle(&divR, railW - 1.0f, 0.0f, 1.0f, H_);
         }
 
-        // ust parlak Vice seridi (tum pencere boyunca)
-        LinearGradientBrush glow(PointF(0, 0), PointF(W_, 0), Color(255, 255, 42, 146), Color(255, 0, 245, 212));
-        g.FillRectangle(&glow, 0.0f, 0.0f, W_, 3.0f * s);
+        // ust ince Kozmos turuncu/altin vurgu cizgisi
+        LinearGradientBrush glow(PointF(0, 0), PointF(W_, 0), Color(255, 235, 107, 36), Color(255, 223, 170, 98));
+        g.FillRectangle(&glow, 0.0f, 0.0f, W_, 2.0f * s);
 
-        FontFamily ff(kzl::UiFont()), ffb(L"Segoe UI Black"), sfb(kzl::g_lang == kzl::L_ZH ? L"Microsoft YaHei UI" : L"Segoe UI Semibold");
-        Font logo(&ffb, 20.0f * s, FontStyleBold, UnitPoint);
+        FontFamily ff(kzl::UiFont()), ffb(L"Segoe UI"), sfb(kzl::g_lang == kzl::L_ZH ? L"Microsoft YaHei UI" : L"Segoe UI Semibold");
+        Font logo(&ffb, 18.0f * s, FontStyleBold, UnitPoint);
         Font h1(&ff, 16.5f * s, FontStyleBold, UnitPoint);
         Font body(&sfb, std::max(9.6f, 10.0f * s), FontStyleRegular, UnitPoint);
         Font bodyB(&ff, 10.0f * s, FontStyleBold, UnitPoint);
         Font fSmall(&sfb, std::max(9.0f, 9.2f * s), FontStyleRegular, UnitPoint);
         Font opt(&ff, 9.1f * s, FontStyleBold, UnitPoint);
-        SolidBrush white(Color(255, 250, 248, 255)), muted(Color(255, 208, 204, 232)), cyan(Color(255, 110, 235, 225)),
-            pink(Color(255, 255, 77, 184)), green(Color(255, 120, 230, 150)), yellow(Color(255, 255, 210, 110));
+        SolidBrush white(Color(255, 244, 246, 250)), muted(Color(255, 176, 184, 200)), cyan(Color(255, 235, 168, 92)),
+            pink(Color(255, 235, 107, 36)), green(Color(255, 74, 201, 134)), yellow(Color(255, 223, 170, 98));
         StringFormat sfc;
         sfc.SetAlignment(StringAlignmentCenter);
         sfc.SetLineAlignment(StringAlignmentCenter);
 
-        // sol serit marka & dikey 5 adim cizelgesi
+        // sol serit marka (K* amblem) & dikey 5 adim cizelgesi
         {
-            LinearGradientBrush lg(PointF(26 * s, 20 * s), PointF(210 * s, 54 * s), Color(255, 255, 42, 146), Color(255, 255, 162, 84));
-            g.DrawString(L"KOZMOS", -1, &logo, PointF(26 * s, 22 * s), &lg);
+            REAL ex = 24 * s, ey = 22 * s, esz = 42 * s;
+            if (g_introArt && g_introArt->GetLastStatus() == Ok) {
+                UINT iwA = g_introArt->GetWidth(), ihA = g_introArt->GetHeight();
+                UINT cropW = std::min(iwA, static_cast<UINT>(294));
+                g.DrawImage(g_introArt, RectF(ex, ey, esz, esz), 0, 0, static_cast<REAL>(cropW), static_cast<REAL>(ihA), UnitPixel);
+            } else {
+                SolidBrush eb(Color(255, 232, 118, 34));
+                Round(g, ex, ey, esz, esz, 9 * s, eb);
+                g.DrawString(L"K", -1, &logo, RectF(ex, ey, esz, esz), &sfc, &white);
+            }
+            SolidBrush brandBr(Color(255, 244, 246, 250));
+            g.DrawString(L"Kozmos", -1, &logo, PointF(ex + esz + 12 * s, ey + 1 * s), &brandBr);
             const wchar_t* sub = T(L"GTA VI \x2022 PC KURULUMU");
-            g.DrawString(sub, -1, &fSmall, PointF(28 * s, 56 * s), &cyan);
+            g.DrawString(sub, -1, &fSmall, PointF(ex + esz + 13 * s, ey + 28 * s), &muted);
 
-            static const wchar_t* stepNames[] = {L"Ba\x015Fla", L"Klas\x00F6rler", L"Sistem", L"Kurulum", L"Bitti"};
-            int cur = g_page == P_FAIL ? 3 : (int)g_page;
-            REAL sx = 34 * s, sy0 = 132 * s, sGap = 54 * s;
-            for (int i = 0; i < 5; ++i) {
+            static const wchar_t* stepNames[] = {L"Ba\x015Fla", L"Klas\x00F6rler", L"Kurulum", L"Bitti"};
+            int cur = g_page == P_FAIL ? 2 : (int)g_page;
+            REAL sx = 32 * s, sy0 = 122 * s, sGap = 58 * s;
+            for (int i = 0; i < 4; ++i) {
                 REAL sy = sy0 + i * sGap;
                 bool done = i < cur, now = i == cur;
-                if (i < 4) {
-                    SolidBrush trk(done ? Color(210, 0, 245, 212) : Color(60, 255, 255, 255));
-                    g.FillRectangle(&trk, sx + 9 * s, sy + 20 * s, 2.0f * s, sGap - 20 * s);
+                if (i < 3) {
+                    SolidBrush trk(done ? Color(220, 74, 201, 134) : Color(42, 255, 255, 255));
+                    g.FillRectangle(&trk, sx + 10 * s, sy + 22 * s, 2.0f * s, sGap - 22 * s);
                 }
                 if (now) {
-                    SolidBrush halo(Color(55, 255, 42, 146));
-                    g.FillEllipse(&halo, sx - 4 * s, sy - 4 * s, 28 * s, 28 * s);
-                    LinearGradientBrush dot(PointF(sx, sy), PointF(sx + 20 * s, sy + 20 * s), Color(255, 255, 42, 146), Color(255, 255, 162, 84));
-                    g.FillEllipse(&dot, sx, sy, 20 * s, 20 * s);
-                    g.DrawString(std::to_wstring(i + 1).c_str(), -1, &fSmall, RectF(sx, sy, 20 * s, 20 * s), &sfc, &white);
+                    SolidBrush rowBg(Color(28, 232, 118, 34));
+                    Pen rowBd(Color(95, 232, 118, 34), 1.0f * s);
+                    Round(g, sx - 12 * s, sy - 8 * s, railW - 40 * s, 38 * s, 9 * s, rowBg, &rowBd);
+                    LinearGradientBrush dot(PointF(sx, sy), PointF(sx, sy + 22 * s), Color(255, 232, 118, 34), Color(255, 216, 94, 24));
+                    g.FillEllipse(&dot, sx, sy, 22 * s, 22 * s);
+                    g.DrawString(std::to_wstring(i + 1).c_str(), -1, &fSmall, RectF(sx, sy, 22 * s, 22 * s), &sfc, &white);
                 } else if (done) {
-                    SolidBrush dot(Color(235, 0, 215, 185));
-                    g.FillEllipse(&dot, sx, sy, 20 * s, 20 * s);
-                    g.DrawString(L"\x2714", -1, &fSmall, RectF(sx, sy, 20 * s, 20 * s), &sfc, &white);
+                    SolidBrush dot(Color(235, 42, 174, 114));
+                    g.FillEllipse(&dot, sx, sy, 22 * s, 22 * s);
+                    g.DrawString(L"\x2714", -1, &fSmall, RectF(sx, sy, 22 * s, 22 * s), &sfc, &white);
                 } else {
-                    SolidBrush dot(Color(150, 24, 18, 40));
-                    Pen dp(Color(95, 255, 255, 255), 1.2f * s);
-                    g.FillEllipse(&dot, sx, sy, 20 * s, 20 * s);
-                    g.DrawEllipse(&dp, sx, sy, 20 * s, 20 * s);
-                    g.DrawString(std::to_wstring(i + 1).c_str(), -1, &fSmall, RectF(sx, sy, 20 * s, 20 * s), &sfc, &muted);
+                    SolidBrush dot(Color(255, 22, 26, 36));
+                    Pen dp(Color(255, 54, 62, 80), 1.2f * s);
+                    g.FillEllipse(&dot, sx, sy, 22 * s, 22 * s);
+                    g.DrawEllipse(&dp, sx, sy, 22 * s, 22 * s);
+                    g.DrawString(std::to_wstring(i + 1).c_str(), -1, &fSmall, RectF(sx, sy, 22 * s, 22 * s), &sfc, &muted);
                 }
-                g.DrawString(T(stepNames[i]), -1, now ? &bodyB : &body, PointF(sx + 32 * s, sy + 1 * s), now ? &white : (done ? &cyan : &muted));
+                g.DrawString(T(stepNames[i]), -1, now ? &bodyB : &body, PointF(sx + 34 * s, sy + 2 * s), now ? &white : (done ? &green : &muted));
             }
 
             // sol alt Discord + surum etiketi
             DrawDiscordRailBtn(g, H_DISCORD, 24 * s, H_ - 110 * s, railW - 48 * s, 38 * s, L"DISCORD");
-            SolidBrush vBg(Color(165, 16, 12, 30));
-            Pen vBd(Color(28, 255, 255, 255), 1.0f * s);
-            Round(g, 24 * s, H_ - 62 * s, railW - 48 * s, 36 * s, 10 * s, vBg, &vBd);
+            SolidBrush vBg(Color(255, 20, 24, 33));
+            Pen vBd(Color(255, 38, 44, 58), 1.0f * s);
+            Round(g, 24 * s, H_ - 62 * s, railW - 48 * s, 36 * s, 9 * s, vBg, &vBd);
             std::wstring vStr = L"KOZMOS v" + std::wstring(KOZMOS_VERSION) + L"  \x2022  " + T(L"\x00C7" L"ekirdek") + L" v" + W(kVodkaVersion);
             g.DrawString(vStr.c_str(), -1, &fSmall, RectF(24 * s, H_ - 62 * s, railW - 48 * s, 36 * s), &sfc, &muted);
         }
 
         // sag ust cubuk (dil + pencere dugmeleri)
         REAL rx0 = railW + 28 * s, rw = W_ - railW - 56 * s;
-        bool langOk = g_page == P_WELCOME || g_page == P_FOLDERS || g_page == P_SYSTEM;
+        bool langOk = g_page == P_WELCOME || g_page == P_FOLDERS;
         RectF langPill;
         if (langOk) {
             std::wstring lab = std::wstring(L"\x25CE  ") + kzl::kNames[kzl::g_lang] + L"  \x25BE";
@@ -1457,9 +1548,9 @@ static void Draw(HDC hdc) {
             g.MeasureString(lab.c_str(), -1, &opt, PointF(0, 0), &lm);
             langPill = RectF(rx0, 16 * s, lm.Width + 24 * s, 28 * s);
             bool hv = g_hover == H_LANG || g_langOpen;
-            SolidBrush lb(hv ? Color(235, 40, 30, 66) : Color(195, 24, 18, 40));
-            Pen lp(hv ? Color(255, 0, 245, 212) : Color(130, 130, 120, 165), 1.1f * s);
-            Round(g, langPill.X, langPill.Y, langPill.Width, langPill.Height, 14 * s, lb, &lp);
+            SolidBrush lb(hv ? Color(255, 32, 37, 50) : Color(255, 22, 26, 35));
+            Pen lp(hv ? Color(255, 235, 107, 36) : Color(255, 48, 55, 72), 1.0f * s);
+            Round(g, langPill.X, langPill.Y, langPill.Width, langPill.Height, 8 * s, lb, &lp);
             g.DrawString(lab.c_str(), -1, &opt, langPill, &sfc, &white);
             g_hits.push_back({H_LANG, langPill});
         }
@@ -1471,235 +1562,164 @@ static void Draw(HDC hdc) {
             DrawWinCtrl(g, H_CLOSE, xClose, cyW, cw, ch, 3, true, g_page != P_INSTALL);
         }
 
-        // sag icerik cercevesiz PS5 cam paneli
+        // sag icerik koyu obsidyen kart paneli
         REAL px = rx0, py = 58 * s, pw = rw, ph = H_ - py - 32 * s;
-        SolidBrush shP1(Color(75, 0, 0, 0));
-        Round(g, px - 3 * s, py + 6 * s, pw + 6 * s, ph + 12 * s, 20 * s, shP1);
-        SolidBrush shP2(Color(108, 0, 0, 0));
-        Round(g, px + 2 * s, py + 8 * s, pw, ph, 16 * s, shP2);
-        SolidBrush panel(Color(236, 13, 10, 24));
-        Pen bp(Color(24, 255, 255, 255), 1.0f * s);
-        Round(g, px, py, pw, ph, 16 * s, panel, &bp);
+        SolidBrush panel(Color(255, 18, 21, 29));
+        Pen bp(Color(255, 36, 42, 56), 1.0f * s);
+        Round(g, px, py, pw, ph, 12 * s, panel, &bp);
         REAL cx = px + 28 * s, cy = py + 24 * s, iw = pw - 56 * s;
         REAL btnY = py + ph - 60 * s;
 
         if (g_page == P_WELCOME) {
-            g.DrawString(T(L"Ho\x015F geldin!"), -1, &h1, PointF(cx, cy), &white);
-            const wchar_t* lines[] = {
-                L"Bu sihirbaz GTA VI'y\x0131 (Xbox Series 1.0.2.1) bilgisayar\x0131nda Kozmos ile oynaman i\x00E7in her \x015F" L"eyi kurar:",
-                L"\x2022  Kozmos \x00C7" L"ekirdek (oyun motoru) \x2014 kurulumla birlikte gelir, internetten ayr\x0131" L"ca indirilmez",
-                L"\x2022  DLSS / FSR / Streamline / kare olu\x015Fturma \x2014 NVIDIA, AMD ve Microsoft'un resmi adreslerinden",
-                L"\x2022  Kozmos launcher (kay\x0131t profilleri, AYARLAR, 8 dil) ve Kozmos Men\x00FC (oyunda F4: ara\x00E7 modlar\x0131, boyalar ve daha fazlas\x0131)",
-                L"\x2022  Donan\x0131m\x0131na g\x00F6re kasmayan grafik ayarlar\x0131 ve T\x00FCrk\x00E7" L"e altyaz\x0131 yamas\x0131",
-                L"\x2022  Bilgisayar\x0131ndaki eski GTA VI hik\x00E2ye kay\x0131tlar\x0131n\x0131 bulur; kald\x0131\x011F\x0131n yerden devam edersin",
-                L"\x2022  G\x00FCncellemeler \x00F6nce test edilir; yaln\x0131zca onaylanan s\x00FCr\x00FCm gelir (Discord kanal\x0131m\x0131z\x0131 takip etmeyi unutma)",
-                L"",
-                L"Bilmen gerekenler:",
-                L"\x2022  Oyun dosyalar\x0131 bu kurulumda YOK; kendi GTA VI oyun klas\x00F6r\x00FCn gerekir. Oyun klas\x00F6r\x00FCne hi\x00E7" L"bir \x015F" L"ey yaz\x0131lmaz.",
-                L"\x2022  \x0130nternet ba\x011Flant\x0131s\x0131 gerekir (NVIDIA RTX: yakla\x015F\x0131k 400 MB, AMD/Intel: 50 MB indirilir). Y\x00F6netici izni gerekmez."};
-            REAL y = cy + 40 * s;
-            for (auto l : lines) {
-                bool head = wcscmp(l, L"Bilmen gerekenler:") == 0;
-                const wchar_t* tl = *l ? T(l) : l;
-                Font* lf = head ? &bodyB : &body;
-                RectF lay(cx, y, iw, 100 * s), bd;
-                g.MeasureString(tl, -1, lf, lay, &bd);
-                g.DrawString(tl, -1, lf, lay, nullptr, head ? &cyan : &muted);
-                y += *l ? std::max(24 * s, bd.Height + 5 * s) : 8 * s;
+            // Hero Banner (GTA VI art_hero.jpg with dark left scrim)
+            REAL heroH = 196.0f * s;
+            {
+                GraphicsPath hp;
+                RoundPath(hp, cx, cy, iw, heroH, 12.0f * s);
+                GraphicsState hst = g.Save();
+                g.SetClip(&hp);
+                if (g_heroBg && g_heroBg->GetLastStatus() == Ok) {
+                    DrawCoverImage(g, g_heroBg, cx, cy, iw, heroH);
+                } else {
+                    LinearGradientBrush hfb(PointF(cx, cy), PointF(cx + iw, cy + heroH), Color(255, 26, 30, 42), Color(255, 16, 18, 26));
+                    g.FillRectangle(&hfb, cx, cy, iw, heroH);
+                }
+                LinearGradientBrush scrim(PointF(cx, cy), PointF(cx + iw * 0.78f, cy), Color(248, 12, 14, 20), Color(40, 12, 14, 20));
+                g.FillRectangle(&scrim, cx, cy, iw, heroH);
+                LinearGradientBrush bscrim(PointF(cx, cy + heroH * 0.5f), PointF(cx, cy + heroH), Color(0, 12, 14, 20), Color(210, 12, 14, 20));
+                g.FillRectangle(&bscrim, cx, cy, iw, heroH);
+                g.Restore(hst);
+                Pen hbd(Color(255, 48, 55, 72), 1.0f * s);
+                g.DrawPath(&hbd, &hp);
+
+                // Badge + headline inside hero
+                SolidBrush pillB(Color(220, 232, 118, 34));
+                Round(g, cx + 24 * s, cy + 28 * s, 148 * s, 24 * s, 12 * s, pillB);
+                g.DrawString(T(L"KOZMOS KURULUM"), -1, &opt, RectF(cx + 24 * s, cy + 28 * s, 148 * s, 24 * s), &sfc, &white);
+                Font heroTitle(&ff, 22.0f * s, FontStyleBold, UnitPoint);
+                g.DrawString(T(L"GTA VI PC'ye Haz\u0131r"), -1, &heroTitle, PointF(cx + 24 * s, cy + 66 * s), &white);
+                g.DrawString(T(L"Tek ad\u0131mda Kozmos \u00C7ekirdek, DLSS/FSR, T\u00FCrk\u00E7e dublaj ve donan\u0131m optimizasyonu."),
+                             -1, &body, RectF(cx + 24 * s, cy + 108 * s, iw * 0.62f, 64 * s), nullptr, &muted);
+            }
+
+            // 2x2 Modern Feature Cards
+            struct Feat { const wchar_t* title; const wchar_t* desc; Color dot; };
+            const Feat feats[4] = {
+                {T(L"Kozmos \u00C7ekirdek"), T(L"Pakete dahildir, internetten ayr\u0131ca indirilmez; T\u00FCrk\u00E7e aray\u00FCz yerle\u015Fiktir."), Color(255, 232, 118, 34)},
+                {T(L"Grafik & FPS Motoru"), T(L"DLSS, XeSS, FSR ve kare olu\u015Fturma resmi kaynaklardan kurulup ayarlan\u0131r."), Color(255, 64, 168, 255)},
+                {T(L"T\u00FCrk\u00E7e Deneyim"), T(L"Altyaz\u0131, Prolog dublaj, Polis Modu telsizi ve F3/F4 men\u00FCleri haz\u0131r gelir."), Color(255, 74, 201, 134)},
+                {T(L"G\u00FCvenli Kurulum"), T(L"Oyun klas\u00F6r\u00FCne dokunulmaz, eski hik\u00E2ye kay\u0131tlar\u0131n otomatik korunur."), Color(255, 224, 168, 52)},
+            };
+            REAL fy0 = cy + heroH + 18 * s, fGap = 14 * s;
+            REAL fw = (iw - fGap) * 0.5f, fh = 104 * s;
+            for (int fi = 0; fi < 4; ++fi) {
+                REAL fx = cx + (fi % 2) * (fw + fGap);
+                REAL fy = fy0 + (fi / 2) * (fh + fGap);
+                SolidBrush fbg(Color(255, 22, 26, 36));
+                Pen fbd(Color(255, 40, 46, 62), 1.0f * s);
+                Round(g, fx, fy, fw, fh, 10 * s, fbg, &fbd);
+                SolidBrush fdot(feats[fi].dot);
+                g.FillEllipse(&fdot, fx + 18 * s, fy + 22 * s, 9 * s, 9 * s);
+                g.DrawString(feats[fi].title, -1, &bodyB, PointF(fx + 35 * s, fy + 15 * s), &white);
+                g.DrawString(feats[fi].desc, -1, &fSmall, RectF(fx + 18 * s, fy + 44 * s, fw - 36 * s, 50 * s), nullptr, &muted);
+            }
+
+            // Bottom info strip
+            REAL noteY = fy0 + (fh + fGap) * 2.0f + 4 * s;
+            if (noteY + 42 * s < btnY) {
+                SolidBrush nb(Color(255, 16, 20, 28));
+                Pen np(Color(255, 36, 42, 56), 1.0f * s);
+                Round(g, cx, noteY, iw, 44 * s, 9 * s, nb, &np);
+                StringFormat sfNote; sfNote.SetLineAlignment(StringAlignmentCenter); sfNote.SetTrimming(StringTrimmingEllipsisCharacter);
+                g.DrawString(T(L"Oyun dosyalar\u0131 pakette yoktur; kendi GTA VI klas\u00F6r\u00FCn gerekir. Y\u00F6netici izni gerekmez (NVIDIA ~400 MB, AMD/Intel ~50 MB indirir)."),
+                             -1, &fSmall, RectF(cx + 16 * s, noteY, iw - 32 * s, 44 * s), &sfNote, &muted);
             }
             Button(g, H_NEXT, px + pw - 208 * s, btnY, 180 * s, 42 * s, T(L"BA\x015ELA"), true);
         } else if (g_page == P_FOLDERS) {
             g.DrawString(T(L"Klas\x00F6rler"), -1, &h1, PointF(cx, cy), &white);
-            REAL y = cy + 50 * s;
+            REAL y = cy + 44 * s;
             REAL fieldW = std::max(280 * s, iw - 304 * s);
             g.DrawString(T(L"GTA VI oyun klas\x00F6r\x00FC"), -1, &bodyB, PointF(cx, y), &white);
-            g.DrawString(T(L"game_scarlett_master.exe dosyas\x0131n\x0131n oldu\x011Fu klas\x00F6r (hangi s\x00FCr\x00FC" L"c\x00FC" L"de olursa olsun)"), -1, &fSmall, PointF(cx, y + 23 * s), &muted);
-            SolidBrush fb(Color(255, 10, 7, 20));
-            Pen fp(GameDirOk(g_gameDir) ? Color(255, 0, 245, 212) : Color(150, 120, 110, 160), 1.2f * s);
-            Round(g, cx, y + 48 * s, fieldW, 40 * s, 8 * s, fb, &fp);
+            g.DrawString(T(L"Foxhound.exe / game_scarlett_master.exe dosyas\x0131n\x0131n oldu\x011Fu klas\x00F6r (klas\x00F6r ad\x0131 \x00F6nemli de\x011Fil)"), -1, &fSmall, PointF(cx, y + 22 * s), &muted);
+            SolidBrush fb(Color(255, 11, 14, 20));
+            Pen fp(GameDirOk(g_gameDir) ? Color(255, 74, 201, 134) : Color(255, 58, 66, 84), 1.2f * s);
+            Round(g, cx, y + 46 * s, fieldW, 40 * s, 8 * s, fb, &fp);
             { StringFormat sfl; sfl.SetLineAlignment(StringAlignmentCenter); sfl.SetTrimming(StringTrimmingEllipsisPath); sfl.SetFormatFlags(StringFormatFlagsNoWrap);
-              g.DrawString(g_gameDir.empty() ? T(L"(se\x00E7ilmedi)") : g_gameDir.c_str(), -1, &body, RectF(cx + 12 * s, y + 48 * s, fieldW - 24 * s, 40 * s), &sfl, &white); }
-            Button(g, H_PICK_GAME, cx + fieldW + 10 * s, y + 48 * s, 142 * s, 40 * s, T(L"KLAS\x00D6R SE\x00C7"), false);
-            Button(g, H_AUTO_GAME, cx + fieldW + 162 * s, y + 48 * s, 142 * s, 40 * s, T(L"OTOMAT\x0130K BUL"), false);
+              g.DrawString(g_gameDir.empty() ? T(L"(se\x00E7ilmedi)") : g_gameDir.c_str(), -1, &body, RectF(cx + 12 * s, y + 46 * s, fieldW - 24 * s, 40 * s), &sfl, &white); }
+            Button(g, H_PICK_GAME, cx + fieldW + 10 * s, y + 46 * s, 142 * s, 40 * s, T(L"KLAS\x00D6R SE\x00C7"), false);
+            Button(g, H_AUTO_GAME, cx + fieldW + 162 * s, y + 46 * s, 142 * s, 40 * s, T(L"OTOMAT\x0130K BUL"), false);
             if (!g_gameDir.empty())
-                g.DrawString(GameDirOk(g_gameDir) ? T(L"\x2714 Oyun bulundu") : T(L"\x2716 Bu klas\x00F6rde game_scarlett_master.exe yok"), -1, &fSmall,
-                             PointF(cx, y + 95 * s), GameDirOk(g_gameDir) ? &green : &pink);
+                g.DrawString(GameDirOk(g_gameDir) ? T(L"\x2714 Oyun bulundu") : T(L"\x2716 Bu klas\x00F6rde Foxhound.exe veya game_scarlett_master.exe yok"), -1, &fSmall,
+                             PointF(cx, y + 92 * s), GameDirOk(g_gameDir) ? &green : &pink);
 
-            y += 146 * s;
+            y += 126 * s;
             g.DrawString(T(L"Kurulum klas\x00F6r\x00FC"), -1, &bodyB, PointF(cx, y), &white);
-            g.DrawString(T(L"Kozmos, \x00E7" L"ekirdek, ayarlar, kay\x0131tlar ve shader \x00F6nbelle\x011Fi buraya kurulur (en az 6 GB bo\x015F alan)"), -1, &fSmall, PointF(cx, y + 23 * s), &muted);
+            g.DrawString(T(L"Kozmos, \x00E7" L"ekirdek, ayarlar, kay\x0131tlar ve shader \x00F6nbelle\x011Fi buraya kurulur (en az 6 GB bo\x015F alan)"), -1, &fSmall, PointF(cx, y + 22 * s), &muted);
             std::wstring prob = InstallProblem();
-            Pen ip(prob.empty() ? Color(255, 0, 245, 212) : Color(150, 120, 110, 160), 1.2f * s);
-            Round(g, cx, y + 48 * s, fieldW, 40 * s, 8 * s, fb, &ip);
+            Pen ip(prob.empty() ? Color(255, 74, 201, 134) : Color(255, 58, 66, 84), 1.2f * s);
+            Round(g, cx, y + 46 * s, fieldW, 40 * s, 8 * s, fb, &ip);
             { StringFormat sfl; sfl.SetLineAlignment(StringAlignmentCenter); sfl.SetTrimming(StringTrimmingEllipsisPath); sfl.SetFormatFlags(StringFormatFlagsNoWrap);
-              g.DrawString(g_installDir.c_str(), -1, &body, RectF(cx + 12 * s, y + 48 * s, fieldW - 24 * s, 40 * s), &sfl, &white); }
-            Button(g, H_PICK_INSTALL, cx + fieldW + 10 * s, y + 48 * s, 142 * s, 40 * s, T(L"DE\x011E\x0130\x015ET\x0130R"), false);
+              g.DrawString(g_installDir.c_str(), -1, &body, RectF(cx + 12 * s, y + 46 * s, fieldW - 24 * s, 40 * s), &sfl, &white); }
+            Button(g, H_PICK_INSTALL, cx + fieldW + 10 * s, y + 46 * s, 142 * s, 40 * s, T(L"DE\x011E\x0130\x015ET\x0130R"), false);
             g_existingInstall = Exists(g_installDir + L"\\Kozmos.exe");
-            if (!prob.empty()) g.DrawString((L"\x2716 " + prob).c_str(), -1, &fSmall, PointF(cx, y + 95 * s), &pink);
+            if (!prob.empty()) g.DrawString((L"\x2716 " + prob).c_str(), -1, &fSmall, PointF(cx, y + 92 * s), &pink);
             else if (g_existingInstall)
-                g.DrawString(T(L"\x2714 Mevcut Kozmos kurulumu bulundu: g\x00FCncellenecek, kay\x0131tlar\x0131n ve ayarlar\x0131n korunacak"), -1, &fSmall, PointF(cx, y + 95 * s), &yellow);
-            else g.DrawString(T(L"\x2714 Uygun"), -1, &fSmall, PointF(cx, y + 95 * s), &green);
+                g.DrawString(T(L"\x2714 Mevcut Kozmos kurulumu bulundu: g\x00FCncellenecek, kay\x0131tlar\x0131n ve ayarlar\x0131n korunacak"), -1, &fSmall, PointF(cx, y + 92 * s), &yellow);
+            else g.DrawString(T(L"\x2714 Uygun"), -1, &fSmall, PointF(cx, y + 92 * s), &green);
 
-            Button(g, H_BACK, px + pw - 392 * s, btnY, 172 * s, 42 * s, T(L"GER\x0130"), false);
-            Button(g, H_NEXT, px + pw - 208 * s, btnY, 180 * s, 42 * s, T(L"\x0130LER\x0130"), true, GameDirOk(g_gameDir) && prob.empty());
-        } else if (g_page == P_SYSTEM) {
-            g.DrawString(T(L"Sistem ve Grafik"), -1, &h1, PointF(cx, cy), &white);
-            // Birlesik Sistem Puani + Canli Ayar Ozeti karti
-            REAL cardX = cx, cardY = cy + 34 * s, cardW = iw, cardH = 148 * s;
-            SolidBrush hwBg(Color(168, 10, 8, 22));
-            Pen hwBd(Color(44, 255, 255, 255), 1.0f * s);
-            Round(g, cardX, cardY, cardW, cardH, 10 * s, hwBg, &hwBd);
+            // Auto-config hardware summary card (graphics settings moved to Launcher -> Ayarlar)
+            y += 128 * s;
             {
-                LinearGradientBrush topLine(PointF(cardX, cardY), PointF(cardX + cardW, cardY),
-                                            Color(255, 255, 42, 146), Color(255, 0, 245, 212));
-                Round(g, cardX, cardY, cardW, 3.0f * s, 2.0f * s, topLine);
-            }
-
-            // Sol kolon: Sistem Puani + Kademe + CPU/GPU/RAM mini cubuklar
-            REAL leftW = cardW * 0.44f, lx = cardX + 16 * s, ly = cardY + 12 * s;
-            Font scoreF(&ffb, 26.0f * s, FontStyleRegular, UnitPoint);
-            Font eyeF(&ffb, 8.2f * s, FontStyleRegular, UnitPoint);
-            static const wchar_t* tn[4] = {L"D\u00FC\u015F\u00FCk", L"Orta", L"Y\u00FCksek", L"Ultra"};
-            g.DrawString(T(L"S\u0130STEM PUANI"), -1, &eyeF, PointF(lx, ly), &cyan);
-            std::wstring scStr = std::to_wstring(g_rec.total);
-            RectF smR;
-            g.MeasureString(scStr.c_str(), -1, &scoreF, PointF(0, 0), &smR);
-            g.DrawString(scStr.c_str(), -1, &scoreF, PointF(lx - 2 * s, ly + 15 * s), &white);
-            g.DrawString(L"/100", -1, &body, PointF(lx + smR.Width + 2 * s, ly + 31 * s), &muted);
-            {
-                int rTier = std::max(0, std::min(3, g_rec.tier));
-                std::wstring badgeTxt = std::wstring(T(tn[rTier])) + L" \u2605";
-                RectF bm;
-                g.MeasureString(badgeTxt.c_str(), -1, &opt, PointF(0, 0), &bm);
-                REAL bx = lx + leftW - 32 * s - (bm.Width + 18 * s), bw = bm.Width + 18 * s;
-                SolidBrush bBg(Color(52, 255, 42, 146));
-                Pen bBd(Color(150, 255, 77, 184), 1.0f * s);
-                Round(g, bx, ly + 22 * s, bw, 22 * s, 11 * s, bBg, &bBd);
-                g.DrawString(badgeTxt.c_str(), -1, &opt, RectF(bx, ly + 22 * s, bw, 22 * s), &sfc, &white);
-            }
-            // 4 kademe cubugu
-            REAL segGap = 6 * s, segW = (leftW - 32 * s - 3 * segGap) / 4, segY = ly + 60 * s;
-            for (int i = 0; i < 4; ++i) {
-                REAL sx = lx + i * (segW + segGap);
-                if (i <= g_rec.tier) {
-                    LinearGradientBrush sb(PointF(lx, segY), PointF(lx + leftW - 32 * s, segY),
-                                           Color(255, 255, 42, 146), Color(255, 0, 245, 212));
-                    Round(g, sx, segY, segW, 6 * s, 3 * s, sb);
-                } else {
-                    SolidBrush tb(Color(34, 255, 255, 255));
-                    Round(g, sx, segY, segW, 6 * s, 3 * s, tb);
-                }
-            }
-            // 3 mini parca barlari (CPU, GPU, RAM)
-            {
-                struct MiniBar { const wchar_t* lbl; int pts, maxP; };
-                const MiniBar bars[3] = {{L"CPU", g_rec.cpu, 45}, {L"GPU", g_rec.gpu, 40}, {L"RAM", g_rec.ram, 15}};
-                REAL mbGap = 10 * s, mbW = (leftW - 32 * s - 2 * mbGap) / 3, mbY = ly + 76 * s;
-                for (int i = 0; i < 3; ++i) {
-                    REAL mx = lx + i * (mbW + mbGap);
-                    std::wstring mt = std::wstring(bars[i].lbl) + L" " + std::to_wstring(bars[i].pts) + L"/" + std::to_wstring(bars[i].maxP);
-                    g.DrawString(mt.c_str(), -1, &fSmall, PointF(mx, mbY), &muted);
-                    SolidBrush tr(Color(32, 255, 255, 255));
-                    Round(g, mx, mbY + 18 * s, mbW, 4 * s, 2 * s, tr);
-                    LinearGradientBrush fl(PointF(mx, mbY + 18 * s), PointF(mx + mbW, mbY + 18 * s),
-                                           Color(255, 255, 42, 146), Color(255, 0, 245, 212));
-                    Round(g, mx, mbY + 18 * s, std::max(4 * s, mbW * bars[i].pts / bars[i].maxP), 4 * s, 2 * s, fl);
-                }
-                wchar_t hwLine[384] = {};
-                swprintf(hwLine, 384, T(L"%ls  \u2022  %llu GB VRAM  \u2022  %llu GB RAM  \u2022  %d i\u015F par\u00E7ac\u0131\u011F\u0131"),
-                         T(g_hw.gpuName.c_str()), (g_hw.vramMB + 512) / 1024, (g_hw.ramMB + 512) / 1024, g_hw.threads);
-                StringFormat sfClip; sfClip.SetTrimming(StringTrimmingEllipsisCharacter); sfClip.SetFormatFlags(StringFormatFlagsNoWrap);
-                g.DrawString(hwLine, -1, &fSmall, RectF(lx, ly + 106 * s, leftW - 32 * s, 20 * s), &sfClip, &cyan);
+                REAL cH = 74 * s;
+                SolidBrush cBg(Color(255, 16, 19, 27));
+                Pen cBd(Color(255, 40, 46, 62), 1.0f * s);
+                Round(g, cx, y, iw, cH, 10 * s, cBg, &cBd);
+                SolidBrush cDot(Color(255, 232, 118, 34));
+                g.FillEllipse(&cDot, cx + 16 * s, y + 20 * s, 8 * s, 8 * s);
+                wchar_t hwSum[320] = {};
+                swprintf(hwSum, 320, L"%ls  \u2022  %llu GB VRAM  \u2022  %llu GB RAM  \u2022  %d/100",
+                         g_hw.gpuName.c_str(), (g_hw.vramMB + 512) / 1024, (g_hw.ramMB + 512) / 1024, g_rec.total);
+                StringFormat sfHW; sfHW.SetTrimming(StringTrimmingEllipsisCharacter); sfHW.SetFormatFlags(StringFormatFlagsNoWrap);
+                g.DrawString(hwSum, -1, &bodyB, RectF(cx + 32 * s, y + 13 * s, iw - 48 * s, 22 * s), &sfHW, &white);
+                g.DrawString(T(L"Optimum grafik ayarlar\u0131 donan\u0131m\u0131na g\u00F6re otomatik uygulan\u0131r; kurulum sonras\u0131 Launcher \u2192 Ayarlar'dan d\u00FCzenleyebilirsin."),
+                             -1, &fSmall, RectF(cx + 32 * s, y + 39 * s, iw - 48 * s, 26 * s), nullptr, &muted);
+                y += cH + 12 * s;
             }
 
-            // Dikey ayirici
-            {
-                SolidBrush divB(Color(36, 255, 255, 255));
-                g.FillRectangle(&divB, cardX + leftW + 4 * s, cardY + 16 * s, 1.0f * s, cardH - 32 * s);
-            }
-
-            // Sag kolon: Canli Secili Ayar Ozeti (2x2 kutu)
-            REAL rx = cardX + leftW + 20 * s, rw = cardW - leftW - 36 * s, ry = cardY + 12 * s;
-            g.DrawString(T(L"CANLI AYAR \u00D6ZET\u0130"), -1, &eyeF, PointF(rx, ry), &cyan);
-            int curFps = std::max(30, atoi(Val(R_FPS).c_str()));
-            int curFgm = kzsc::FgMult(Val(R_FG).c_str());
-            int curTier = std::max(0, std::min(3, g_rows[R_TIER].sel));
-            bool isHighFluid = (Val(R_FLUID) == "high");
-            std::wstring tierTxt = std::wstring(T(tn[curTier])) + (curTier == g_rec.tier ? L" \u2605" : L"");
-            std::wstring fluidTxt = std::to_wstring(curFps) + L" FPS";
-            if (curFgm > 1) {
-                fluidTxt += L" \u2022 " + std::to_wstring(curFgm) + L"X (~" + std::to_wstring(curFps * curFgm) + L" FPS)";
-            } else {
-                fluidTxt += std::wstring(L" \u2022 ") + T(L"Kare Olu\u015Fturma Kapal\u0131");
-            }
-            std::wstring upscTxt = std::wstring(IsNvidiaRtx() ? L"DLSS" : (Val(R_VENDOR) == "intel" ? L"XeSS" : L"FSR")) +
-                                   L" \u2022 " + T(curTier >= 2 ? L"Kalite" : curTier == 1 ? L"Dengeli" : L"Performans");
-            struct Tile { const wchar_t* k; std::wstring v; };
-            const Tile tiles[4] = {
-                {L"KAL\u0130TE PAKET\u0130", tierTxt},
-                {L"HEDEF AKICILIK", fluidTxt},
-                {L"\u00C7\u00D6Z\u00DCN\u00DCRL\u00DCK", W(Val(R_RES))},
-                {L"\u00D6L\u00C7EKLEY\u0130C\u0130", upscTxt}
+            // Clean toggle switch helper
+            auto drawToggleRow = [&](int hitId, const wchar_t* title, const wchar_t* sub, bool isOn) {
+                REAL rH = 52 * s;
+                SolidBrush rBg(Color(255, 20, 24, 33));
+                Pen rBd(Color(255, 37, 43, 56), 1.0f * s);
+                Round(g, cx, y, iw, rH, 9 * s, rBg, &rBd);
+                g.DrawString(title, -1, &bodyB, PointF(cx + 16 * s, y + 8 * s), &white);
+                g.DrawString(sub, -1, &fSmall, PointF(cx + 16 * s, y + 29 * s), &muted);
+                REAL swW = 48 * s, swH = 26 * s;
+                REAL swX = cx + iw - 16 * s - swW, swY = y + (rH - swH) * 0.5f;
+                SolidBrush swBg(isOn ? Color(255, 232, 118, 34) : Color(255, 40, 46, 60));
+                Pen swBd(isOn ? Color(255, 255, 168, 92) : Color(255, 62, 70, 88), 1.0f * s);
+                Round(g, swX, swY, swW, swH, swH * 0.5f, swBg, &swBd);
+                REAL kn = 18 * s;
+                REAL knX = isOn ? (swX + swW - kn - 4 * s) : (swX + 4 * s);
+                SolidBrush knBr(Color(255, 250, 252, 255));
+                g.FillEllipse(&knBr, knX, swY + 4 * s, kn, kn);
+                g_hits.push_back({hitId, RectF(cx, y, iw, rH)});
+                y += rH + 9 * s;
             };
-            REAL tw = (rw - 10 * s) / 2, th = 38 * s;
-            for (int ti = 0; ti < 4; ++ti) {
-                REAL tx = rx + (ti % 2) * (tw + 10 * s);
-                REAL ty = ry + 18 * s + (ti / 2) * (th + 8 * s);
-                SolidBrush tBg(Color(18, 255, 255, 255));
-                Pen tBd(Color(28, 255, 255, 255), 1.0f * s);
-                Round(g, tx, ty, tw, th, 7 * s, tBg, &tBd);
-                g.DrawString(T(tiles[ti].k), -1, &fSmall, PointF(tx + 10 * s, ty + 3 * s), &muted);
-                g.DrawString(tiles[ti].v.c_str(), -1, &bodyB, PointF(tx + 10 * s, ty + 18 * s), ti == 1 ? &pink : &white);
-            }
-            g.DrawString(Val(R_VENDOR) == "amd"
-                ? T(L"AMD kartlarda FSR Kare Olu\u015Fturma en fazla 2X desteklenir (3X/4X yaln\u0131zca RTX).")
-                : isHighFluid
-                ? T(L"4X k\u0131r\u0131lma azalt\u0131c\u0131 optimizasyon aktif; alttan manuel de\u011Fi\u015Ftirebilirsin.")
-                : T(L"Dengeli mod aktif (d\u00FC\u015F\u00FCk gecikme); alttan manuel de\u011Fi\u015Ftirebilirsin."),
-                -1, &fSmall, RectF(rx, ry + 110 * s, rw, 20 * s), nullptr, &muted);
 
-            REAL y = cy + 194 * s;
-            for (int r = 0; r < R__N; ++r) {
-                Row& row = g_rows[r];
-                if (!row.visible) continue;
-                g.DrawString(T(row.label.c_str()), -1, &bodyB, PointF(cx, y + 3 * s), &white);
-                REAL ox = cx + 210 * s;
-                for (size_t o = 0; o < row.opts.size(); ++o) {
-                    Opt& op = row.opts[o];
-                    std::wstring ol = op.label;
-                    bool star = ol.size() > 2 && ol.compare(ol.size() - 2, 2, L" \x2605") == 0;
-                    if (star) ol.resize(ol.size() - 2);
-                    ol = std::wstring(T(ol.c_str())) + (star ? L" \x2605" : L"");
-                    RectF m;
-                    g.MeasureString(ol.c_str(), -1, &opt, PointF(0, 0), &m);
-                    REAL w = std::max(m.Width + 26 * s, 56 * s), h = 26 * s;
-                    int id = H_OPT_BASE + r * 20 + (int)o;
-                    bool sel = row.sel == (int)o;
-                    float hv = op.enabled ? g_animUi.GetHover(id) : 0.0f;
-                    REAL pyPill = y - (sel || !op.enabled ? 0.0f : 1.2f * hv * s);
-                    if (sel) {
-                        LinearGradientBrush sb(PointF(ox, pyPill), PointF(ox + w, pyPill + h), Color(255, 255, 42, 146), Color(255, 255, 162, 84));
-                        Round(g, ox, pyPill, w, h, 13 * s, sb);
-                        Pen sr(Color(static_cast<BYTE>(85 + 75 * hv), 255, 255, 255), 0.9f * s);
-                        GraphicsPath gpS; RoundPath(gpS, ox, pyPill, w, h, 13 * s); g.DrawPath(&sr, &gpS);
-                    } else {
-                        SolidBrush ob(!op.enabled ? Color(85, 30, 26, 40)
-                                                  : Color(static_cast<BYTE>(175 + 48 * hv), static_cast<BYTE>(22 + 18 * hv), static_cast<BYTE>(16 + 16 * hv), static_cast<BYTE>(38 + 28 * hv)));
-                        Pen opn(!op.enabled ? Color(36, 90, 80, 110) : Color(static_cast<BYTE>(32 + 120 * hv), 255, 255, 255), 1.0f * s);
-                        Round(g, ox, pyPill, w, h, 13 * s, ob, &opn);
-                    }
-                    g.DrawString(ol.c_str(), -1, &opt, RectF(ox, pyPill, w, h), &sfc, op.enabled ? &white : &muted);
-                    if (op.enabled) g_hits.push_back({id, RectF(ox, y, w, h)});
-                    ox += w + 8 * s;
-                }
-                y += 33.5f * s;
+            drawToggleRow(H_TOG_SHORTCUT, T(L"Masa\u00FCst\u00FC + Ba\u015Flat k\u0131sayolu"),
+                          T(L"Kozmos Launcher k\u0131sayollar\u0131n\u0131 otomatik olu\u015Ftur"), Val(R_SHORTCUT) == "1");
+            if (g_hw.vendor == 0x10DE) {
+                drawToggleRow(H_TOG_NVPROF, T(L"NVIDIA s\u00FCr\u00FCc\u00FC profili (y\u00F6netici)"),
+                              T(L"Shader \u00F6nbellek ve d\u00FC\u015F\u00FCk gecikme profili uygular"), Val(R_NVPROF) == "1");
             }
             if (kzl::g_lang == kzl::L_TR && y + 18 * s <= btnY) {
                 g.DrawString(T(L"T\u00FCrk\u00E7e se\u00E7ili: T\u00FCrk\u00E7e altyaz\u0131 ve Prolog T\u00FCrk\u00E7e dublaj (hapishane sahnesine kadar) otomatik kurulur (~22 GB bo\u015F alan gerekir)."),
-                             -1, &fSmall, PointF(cx, y + 4 * s), &cyan);
+                             -1, &fSmall, PointF(cx, y + 2 * s), &cyan);
             }
+
             Button(g, H_BACK, px + pw - 392 * s, btnY, 172 * s, 42 * s, T(L"GER\x0130"), false);
-            Button(g, H_START, px + pw - 208 * s, btnY, 180 * s, 42 * s, g_existingInstall ? T(L"G\x00DCNCELLE") : T(L"KUR"), true);
+            Button(g, H_START, px + pw - 208 * s, btnY, 180 * s, 42 * s, g_existingInstall ? T(L"G\x00DCNCELLE") : T(L"KUR"), true, GameDirOk(g_gameDir) && prob.empty());
         } else if (g_page == P_INSTALL || g_page == P_DONE || g_page == P_FAIL) {
             const wchar_t* title = g_page == P_INSTALL ? T(L"Kuruluyor...") : g_page == P_DONE ? T(L"Kurulum tamamland\x0131!") : T(L"Kurulum tamamlanamad\x0131");
             g.DrawString(title, -1, &h1, PointF(cx, cy), g_page == P_FAIL ? &pink : &white);
@@ -1717,12 +1737,12 @@ static void Draw(HDC hdc) {
             }
             if (g_page == P_INSTALL) {
                 REAL tx = cx, ty = py + ph - 48 * s, tw = iw, th = 10 * s;
-                SolidBrush trk(Color(255, 34, 26, 56));
+                SolidBrush trk(Color(255, 26, 30, 42));
                 Round(g, tx, ty, tw, th, 5.0f * s, trk);
                 REAL bw = 150 * s, pos = tx + g_anim * (tw + bw) - bw;
                 REAL d0 = std::max(tx, pos), d1 = std::min(tx + tw, pos + bw);
                 if (d1 > d0) {
-                    LinearGradientBrush br(PointF(tx, ty), PointF(tx + tw, ty), Color(255, 255, 42, 146), Color(255, 0, 245, 212));
+                    LinearGradientBrush br(PointF(tx, ty), PointF(tx + tw, ty), Color(255, 235, 107, 36), Color(255, 223, 170, 98));
                     Round(g, d0, ty, d1 - d0, th, 5.0f * s, br);
                 }
                 g.DrawString(T(L"Bu birka\x00E7 dakika s\x00FCrebilir. Pencereyi kapatma."), -1, &fSmall, PointF(tx, ty - 26 * s), &muted);
@@ -1749,8 +1769,8 @@ static void Draw(HDC hdc) {
         if (langOk && g_langOpen) {
             REAL ih = 32 * s, lw = std::max(210 * s, langPill.Width), lx = langPill.X, ly = langPill.GetBottom() + 6 * s;
             REAL lh = ih * kzl::L__COUNT + 44 * s;
-            SolidBrush dbg(Color(250, 14, 10, 28));
-            Pen dp(Color(220, 0, 245, 212), 1.2f * s);
+            SolidBrush dbg(Color(252, 16, 19, 27));
+            Pen dp(Color(255, 58, 66, 84), 1.2f * s);
             Round(g, lx, ly, lw, lh, 10 * s, dbg, &dp);
             g.DrawString(L"Dil / Language", -1, &fSmall, PointF(lx + 14 * s, ly + 10 * s), &muted);
             FontFamily zf(L"Microsoft YaHei UI");
@@ -1759,7 +1779,7 @@ static void Draw(HDC hdc) {
                 RectF ir(lx + 6 * s, ly + 34 * s + i * ih, lw - 12 * s, ih - 2 * s);
                 bool cur = i == kzl::g_lang, hv = g_hover == H_LANG_BASE + i;
                 if (cur || hv) {
-                    SolidBrush hb(cur ? Color(210, 255, 42, 146) : Color(200, 40, 30, 66));
+                    SolidBrush hb(cur ? Color(255, 235, 107, 36) : Color(255, 32, 37, 49));
                     Round(g, ir.X, ir.Y, ir.Width, ir.Height, 7 * s, hb);
                 }
                 StringFormat sfl;
@@ -1812,7 +1832,7 @@ static void OnClick(int id) {
     if (g_page == P_FOLDERS) {
         if (id == H_PICK_GAME) {
             std::wstring p = PickFolder(T(L"GTA VI oyun klas\x00F6r\x00FCn\x00FC se\x00E7"), g_gameDir);
-            if (!p.empty()) { g_gameDir = p; LoadSplash(); if (!GameDirOk(p)) Toast(T(L"Bu klas\x00F6rde game_scarlett_master.exe yok")); }
+            if (!p.empty()) { g_gameDir = p; LoadSplash(); if (!GameDirOk(p)) Toast(T(L"Bu klas\x00F6rde Foxhound.exe veya game_scarlett_master.exe yok")); }
         } else if (id == H_AUTO_GAME) {
             SetCursor(LoadCursorW(nullptr, IDC_WAIT));
             std::wstring p = AutoFindGame();
@@ -1825,20 +1845,12 @@ static void OnClick(int id) {
                 bool hasKozmos = Exists(p + L"\\Kozmos.exe");
                 g_installDir = hasKozmos ? p : p + L"\\KozmosGTA6";
             }
+        } else if (id == H_TOG_SHORTCUT) {
+            g_rows[R_SHORTCUT].sel = (g_rows[R_SHORTCUT].sel == 0) ? 1 : 0;
+        } else if (id == H_TOG_NVPROF) {
+            g_rows[R_NVPROF].sel = (g_rows[R_NVPROF].sel == 0) ? 1 : 0;
         } else if (id == H_BACK) g_page = P_WELCOME;
-        else if (id == H_NEXT && GameDirOk(g_gameDir) && InstallProblem().empty()) g_page = P_SYSTEM;
-        return;
-    }
-    if (g_page == P_SYSTEM) {
-        if (id >= H_OPT_BASE) {
-            int r = (id - H_OPT_BASE) / 20, o = (id - H_OPT_BASE) % 20;
-            if (r >= 0 && r < R__N && o < (int)g_rows[r].opts.size() && g_rows[r].opts[o].enabled) {
-                g_rows[r].sel = o;
-                if (r == R_VENDOR) { RefreshVendorDeps(); ApplyTier(g_rows[R_TIER].sel); }
-                if (r == R_TIER || r == R_FLUID) ApplyTier(g_rows[R_TIER].sel);
-            }
-        } else if (id == H_BACK) g_page = P_FOLDERS;
-        else if (id == H_START) StartInstall();
+        else if (id == H_START && GameDirOk(g_gameDir) && InstallProblem().empty()) StartInstall();
         return;
     }
     if (g_page == P_DONE && id == H_LAUNCH) {
@@ -1851,7 +1863,7 @@ static void OnClick(int id) {
         ShellExecuteW(g_hwnd, L"open", f.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         return;
     }
-    if (g_page == P_FAIL && id == H_RETRY) { g_page = P_SYSTEM; return; }
+    if (g_page == P_FAIL && id == H_RETRY) { g_page = P_FOLDERS; return; }
 }
 
 static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {

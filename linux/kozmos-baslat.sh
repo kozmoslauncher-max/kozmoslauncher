@@ -14,10 +14,12 @@ Kullanim: ./kozmos-baslat.sh [secenekler]
   --series-s      Xbox Series S profilini zorlar (8 GB VRAM icin onerilir)
   --series-x      Xbox Series X profilini zorlar
   --res WxH       Cozunurlugu degistirir (orn. --res 1280x720)
-  --fps N         Temel FPS tavanini ayarlar (60 ustunde LARP_FRAME_RATE acar)
+  --fps N         Temel FPS tavanini zorlar (30/40/60/120; yoksa F10 canli kalir)
   --mode M        Profil secimi: akicilik | kalite
+  --fg MODE       Kare Olusturma: off | 2x | 3x | 4x | 5x | 6x (5x/6x NVIDIA MFG)
   --fg-on         Frame Generation acar
   --fg-off        Frame Generation kapatir
+  --online        FasterMP / SixM cok oyunculu istemciyle baslatir (beyaz-liste korumali)
   --no-mods       ViceHook / KozmosMenu / KozmosKeys olmadan baslatir
   --no-tr         Turkce altyazi kancasini (winmm) gecici kapatir
   -h, --help      Bu yardim mesajini gosterir
@@ -35,9 +37,11 @@ source "$CONF_FILE"
 MODE="play"
 PRINT_ENV=0
 ENABLE_MODS=1
+ENABLE_ONLINE=0
 ENABLE_TR="${SUBTITLES:-1}"
 PROFILE_MODE="${PROFILE_MODE:-akicilik}"
 FRAME_RATE="${FRAME_RATE:-}"
+CLI_FG=""
 
 while (($#)); do
     case "$1" in
@@ -50,8 +54,10 @@ while (($#)); do
         --res)       shift; RESOLUTION="${1:?--res icin WxH degeri gerekli}" ;;
         --fps)       shift; FRAME_RATE="${1:?--fps icin sayi gerekli}" ;;
         --mode)      shift; PROFILE_MODE="${1:?--mode icin akicilik veya kalite gerekli}" ;;
-        --fg-on)     FRAME_GEN="auto" ;;
-        --fg-off)    FRAME_GEN="off" ;;
+        --fg)        shift; CLI_FG="${1:?--fg icin off|2x|3x|4x|5x|6x gerekli}" ;;
+        --fg-on)     CLI_FG="auto"; FRAME_GEN="auto" ;;
+        --fg-off)    CLI_FG="off"; FRAME_GEN="off" ;;
+        --online)    ENABLE_ONLINE=1 ;;
         --no-mods)   ENABLE_MODS=0 ;;
         --no-tr)     ENABLE_TR=0 ;;
         -h|--help)   usage; exit 0 ;;
@@ -66,7 +72,7 @@ fi
 
 # Kozmos & Motor Ortam Degiskenleri
 export KOZMOS_DIL="tr-tr"
-export KOZMOS_AYAR_TUSU="${KOZMOS_AYAR_TUSU:-f12}"
+export KOZMOS_AYAR_TUSU="${KOZMOS_AYAR_TUSU:-f10}"
 export LARP_RESOLUTION="${RESOLUTION:-1600x900}"
 export LARP_PROMPTS="keys"
 export LARP_TRAINER="1"
@@ -76,8 +82,16 @@ export LARP_RAIN_FIX="${LARP_RAIN_FIX:-1}"
 export LARP_RAY_RECONSTRUCTION="0"
 export LARP_MOTION_BLUR="0"
 export LARP_ALLOCATOR_RESETS="${LARP_ALLOCATOR_RESETS:-1}"
-export LARP_DSTORAGE_PRIORITY="${LARP_DSTORAGE_PRIORITY:-match}"
 export LARP_ADAPTIVE_MIP_LIMITS="${LARP_ADAPTIVE_MIP_LIMITS:-1}"
+if [[ -d $KOZMOS_ROOT/shader-replace ]]; then
+    export LARP_SHADER_REPLACE="${LARP_SHADER_REPLACE:-$KOZMOS_ROOT/shader-replace}"
+fi
+
+# Eski settings.ini icinde 75/90/100/110 FPS degeri kaldiysa 120'ye normalize et
+SETTINGS_INI="${XDG_DATA_HOME:-$HOME/.local/share}/vodka/7952987A/settings.ini"
+if [[ -f $SETTINGS_INI ]]; then
+    sed -i -E 's/^([[:space:]]*frame_rate[[:space:]]*=[[:space:]]*)(75|90|100|110)([[:space:]]*)$/\1120\3/' "$SETTINGS_INI" || true
+fi
 
 if [[ ${EFFECTS:-off} == "off" ]]; then
     export LARP_DEPTH_OF_FIELD="0"
@@ -87,18 +101,25 @@ fi
 
 if [[ -n ${HOST_RAM_FLOOR_MB:-} && ${HOST_RAM_FLOOR_MB} != "0" ]]; then
     export LARP_HOST_RAM_FLOOR_MB="$HOST_RAM_FLOOR_MB"
-    export LARP_DSTORAGE_ZLIB_CAP_MB="${LARP_DSTORAGE_ZLIB_CAP_MB:-4096}"
-    export LARP_IN_WORLD_PIPELINE_WORKERS="${LARP_IN_WORLD_PIPELINE_WORKERS:-2}"
 fi
 
 cpu_threads=$(nproc 2>/dev/null || echo 16)
+mem_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
+if (( mem_kb > 0 && mem_kb <= 18350080 )); then
+    export LARP_PRELOAD_NO_DEPTH="${LARP_PRELOAD_NO_DEPTH:-drawn}"
+fi
 if (( cpu_threads <= 8 )); then
     export LARP_IN_WORLD_PIPELINE_WORKERS="${LARP_IN_WORLD_PIPELINE_WORKERS:-2}"
+    export LARP_THIN_LARGEST_FIRST="${LARP_THIN_LARGEST_FIRST:-1}"
 elif (( cpu_threads <= 12 )); then
+    export LARP_THIN_THREADS="${LARP_THIN_THREADS:-4}"
+    export LARP_IN_WORLD_PIPELINE_WORKERS="${LARP_IN_WORLD_PIPELINE_WORKERS:-2}"
+    export LARP_THIN_LARGEST_FIRST="${LARP_THIN_LARGEST_FIRST:-1}"
+    if (( mem_kb >= 22500000 )); then
+        export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-4}"
+    fi
+else
     export LARP_IN_WORLD_PIPELINE_WORKERS="${LARP_IN_WORLD_PIPELINE_WORKERS:-3}"
-fi
-if (( cpu_threads >= 12 )); then
-    export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-4}"
 fi
 
 if [[ -n ${WORKERS:-} && ${WORKERS} != "auto" ]]; then
@@ -108,23 +129,19 @@ fi
 
 IS_AMD=0
 IS_NVIDIA=0
+IS_RTX50=0
 if command -v lspci >/dev/null 2>&1; then
     GPU_LINE=$(lspci 2>/dev/null | grep -iE 'VGA|3D|Display' || true)
     if echo "$GPU_LINE" | grep -qiE 'NVIDIA|GeForce|RTX'; then
         IS_NVIDIA=1
+        if echo "$GPU_LINE" | grep -qiE 'RTX[[:space:]]*50'; then IS_RTX50=1; fi
     elif echo "$GPU_LINE" | grep -qiE 'AMD|Radeon'; then
         IS_AMD=1
     fi
 fi
 
-if [[ -z $FRAME_RATE ]]; then
-    if [[ $PROFILE_MODE == "akicilik" ]] && (( cpu_threads >= 12 && IS_NVIDIA == 1 )); then
-        FRAME_RATE="120"
-    else
-        FRAME_RATE="60"
-    fi
-fi
-if [[ $FRAME_RATE =~ ^[0-9]+$ ]] && (( FRAME_RATE > 60 )); then
+# F10 canli FPS siniri icin varsayilan olarak LARP_FRAME_RATE ayarlanmaz; yalniz --fps verilirse zorlanir
+if [[ -n $FRAME_RATE && $FRAME_RATE =~ ^[0-9]+$ ]]; then
     export LARP_FRAME_RATE="$FRAME_RATE"
 fi
 
@@ -132,16 +149,55 @@ if (( IS_NVIDIA )); then
     export LARP_DLSS_PRESET="${LARP_DLSS_PRESET:-K}"
     if [[ -d $KOZMOS_ROOT/dlss ]]; then export LARP_DLSS_PATH="${LARP_DLSS_PATH:-$KOZMOS_ROOT/dlss}"; fi
     if [[ -d $KOZMOS_ROOT/streamline ]]; then export LARP_STREAMLINE_DIR="${LARP_STREAMLINE_DIR:-$KOZMOS_ROOT/streamline}"; fi
-    if [[ ${FRAME_GEN:-auto} == "off" ]]; then
-        export LARP_FRAME_GENERATION="off"
-    elif [[ $PROFILE_MODE == "kalite" ]]; then
-        export LARP_FRAME_GENERATION="${LARP_FRAME_GENERATION:-2x}"
+
+    fg_fixed=0
+    fg_req="${CLI_FG,,}"
+    if [[ -z $fg_req && -f $SETTINGS_INI ]]; then
+        fg_ini=$(grep -iE '^[[:space:]]*frame_generation[[:space:]]*=' "$SETTINGS_INI" | tail -n1 | cut -d= -f2- | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]' || true)
+        if [[ $fg_ini == "5x" || $fg_ini == "6x" ]]; then fg_req="$fg_ini"; fi
+    fi
+    if [[ $fg_req == "5x" ]]; then fg_fixed=5; elif [[ $fg_req == "6x" ]]; then fg_fixed=6; fi
+
+    MFG_DLL="$KOZMOS_ROOT/mfg/MFGUnlocker.dll"
+    if [[ -f $MFG_DLL && $IS_RTX50 == 0 ]]; then
+        cat > "$KOZMOS_ROOT/RTX40MFG-UI.ini" <<'EOF'
+[Overlay]
+FirstLaunchMenuShown=1
+ToggleKey=254
+MenuOnOutputFrames=0
+EOF
+        if (( fg_fixed >= 5 )); then
+            printf '[RTXMFG]\nFollowGameMode=0\n' > "$KOZMOS_ROOT/RTXMFG-UI.ini"
+            printf '{"followGame":false,"mode":"fixed","multiplier":%d,"dynamicTargetFrameRate":0,"dlssgPreset":0,"dlssgDefaults":1,"vsyncMode":0,"reflexFrameLimitFps":0,"generatedOnlyDebug":false,"intervalLogging":false,"version":13}\n' "$fg_fixed" > "$KOZMOS_ROOT/RTXMFG-Universal.json"
+            export LARP_FRAME_GENERATION="4x"
+            export LARP_FRAME_GENERATOR="dlss"
+            unset LARP_VSYNC
+        else
+            printf '[RTXMFG]\nFollowGameMode=1\n' > "$KOZMOS_ROOT/RTXMFG-UI.ini"
+            printf '{"followGame":true,"mode":"game","multiplier":0,"dynamicTargetFrameRate":0,"dlssgPreset":0,"dlssgDefaults":1,"vsyncMode":0,"reflexFrameLimitFps":0,"generatedOnlyDebug":false,"intervalLogging":false,"version":13}\n' > "$KOZMOS_ROOT/RTXMFG-Universal.json"
+        fi
+        export LARP_MFG_UNLOCKER="$MFG_DLL"
+    elif (( fg_fixed >= 5 )); then
+        export LARP_FRAME_GENERATION="4x"
         export LARP_FRAME_GENERATOR="dlss"
-    else
-        export LARP_FRAME_GENERATION="${LARP_FRAME_GENERATION:-4x}"
-        export LARP_FRAME_GENERATOR="dlss"
+        unset LARP_VSYNC
+    fi
+
+    if [[ -n $CLI_FG ]]; then
+        if [[ $fg_req == "off" ]]; then
+            export LARP_FRAME_GENERATION="off"
+        elif [[ $fg_req == "auto" ]]; then
+            export LARP_FRAME_GENERATION="$([[ $PROFILE_MODE == "kalite" ]] && echo 2x || echo 4x)"
+            export LARP_FRAME_GENERATOR="dlss"
+            unset LARP_VSYNC
+        elif [[ $fg_req == "2x" || $fg_req == "3x" || $fg_req == "4x" ]]; then
+            export LARP_FRAME_GENERATION="$fg_req"
+            export LARP_FRAME_GENERATOR="dlss"
+            unset LARP_VSYNC
+        fi
     fi
 elif (( IS_AMD )); then
+    unset LARP_DLSS_PATH LARP_STREAMLINE_DIR LARP_MFG_UNLOCKER LARP_REFLEX LARP_DLSS_PRESET LARP_DLSS_INT8 || true
     if echo "${GPU_LINE:-}" | grep -qiE 'RX[[:space:]]*7[0-9]{3}'; then
         export LARP_AMD_GLASS_PREPASS="${LARP_AMD_GLASS_PREPASS:-1}"
     else
@@ -150,18 +206,61 @@ elif (( IS_AMD )); then
     export LARP_ALIAS_SHARE="${LARP_ALIAS_SHARE:-1}"
     export LARP_KILLS_GO_ON="${LARP_KILLS_GO_ON:-rdna-exclusions}"
     if [[ -d $KOZMOS_ROOT/xess ]]; then export LARP_XESS_PATH="${LARP_XESS_PATH:-$KOZMOS_ROOT/xess}"; fi
-    if [[ ${FRAME_GEN:-auto} == "off" || $PROFILE_MODE == "kalite" ]]; then
-        export LARP_FRAME_GENERATION="off"
-    else
-        export LARP_FRAME_GENERATION="2x"
-        export LARP_FRAME_GENERATOR="xess"
+    if [[ -n $CLI_FG ]]; then
+        if [[ ${CLI_FG,,} == "off" ]]; then
+            export LARP_FRAME_GENERATION="off"
+        else
+            export LARP_FRAME_GENERATION="2x"
+            export LARP_FRAME_GENERATOR="xess"
+            unset LARP_VSYNC
+        fi
     fi
 else
-    export LARP_FRAME_GENERATION="off"
+    if [[ -n $CLI_FG && ${CLI_FG,,} == "off" ]]; then
+        export LARP_FRAME_GENERATION="off"
+    fi
 fi
 
 if [[ ${FSR:-on} == "on" && -f $KOZMOS_ROOT/fsr/amd_fidelityfx_loader_dx12.dll ]]; then
     export LARP_FSR_PATH="$KOZMOS_ROOT/fsr"
+fi
+
+ONLINE_CLIENT_DIR="$KOZMOS_ROOT/online/client"
+ONLINE_ACTIVATED=0
+restore_singleplayer_mods() {
+    local mods_dir="$KOZMOS_ROOT/mods"
+    [[ -d $mods_dir ]] || return 0
+    rm -f -- "$mods_dir/sixm.dll" "$mods_dir/sixm_host.dll"
+    local f orig
+    for f in "$mods_dir"/*.online_hold; do
+        [[ -e $f ]] || continue
+        orig="${f%.online_hold}"
+        if [[ ! -e $orig ]]; then
+            mv -f -- "$f" "$orig"
+        fi
+    done
+}
+
+if [[ $ENABLE_ONLINE == 1 ]]; then
+    if [[ ! -f $ONLINE_CLIENT_DIR/sixm.dll || ! -f $ONLINE_CLIENT_DIR/sixm_host.dll ]]; then
+        echo "[HATA] FasterMP istemci dosyalari bulunamadi: $ONLINE_CLIENT_DIR" >&2
+        exit 1
+    fi
+    mkdir -p -- "$KOZMOS_ROOT/mods"
+    for f in "$KOZMOS_ROOT/mods"/*.asi "$KOZMOS_ROOT/mods"/*.dll; do
+        [[ -e $f ]] || continue
+        base="${f##*/}"
+        case "${base,,}" in
+            sixm.dll|sixm_host.dll|vicehook.dll|kozmosrpfmods.dll|kozmoskeys.asi|kozmosspotify.asi) ;;
+            *) mv -f -- "$f" "$f.online_hold" ;;
+        esac
+    done
+    cp -f -- "$ONLINE_CLIENT_DIR/sixm.dll" "$KOZMOS_ROOT/mods/sixm.dll"
+    cp -f -- "$ONLINE_CLIENT_DIR/sixm_host.dll" "$KOZMOS_ROOT/mods/sixm_host.dll"
+    ONLINE_ACTIVATED=1
+    trap 'restore_singleplayer_mods' EXIT INT TERM
+else
+    restore_singleplayer_mods
 fi
 
 if [[ $ENABLE_MODS == 1 && -d $KOZMOS_ROOT/mods ]]; then

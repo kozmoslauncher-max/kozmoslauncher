@@ -1,11 +1,11 @@
-KOZMOS GTA VI - LINUX PAKETI (CachyOS / Arch / SteamOS / Ubuntu)
-==================================================================
+KOZMOS GTA VI - LINUX PAKETI v1.1.1 (CachyOS / Arch / SteamOS / Ubuntu)
+=========================================================================
 
-Bu paket, Windows uzerindeki en guncel VODKA v0.7.6 surumunu baz alan
-Kozmos Cekirdek 0.7.6-kozmos3 uzerine kurulu, Linux (`umu-launcher` +
+Bu paket, Windows uzerindeki en guncel VODKA v0.8.1 surumunu baz alan
+Kozmos Cekirdek 0.8.1-kozmos4 uzerine kurulu, Linux (`umu-launcher` +
 `GE-Proton` + `vkd3d-proton`) icin optimize edilmis tek paket dagitimdir.
 
-NOT: Linux destegi deneyseldir. Altyapi: VODKA v0.7.6 (GPL-3.0) catali
+NOT: Linux destegi deneyseldir. Altyapi: VODKA v0.8.1 (GPL-3.0) catali
 Kozmos Cekirdek; Turkce arayuz, altyazi, mod ve kontrol sistemleri
 Kozmos ekibi tarafindan gelistirilmistir.
 
@@ -29,9 +29,11 @@ Kurulum sihirbazi:
 - CPU/AVX2, GPU, RAM ve Swap durumunu denetler.
 - 16 GB RAM varsa CachyOS (Btrfs) icin 24 GB `/swapfile` olusturmayi teklif eder
   (16 GB RAM tek basina oyun + shader derlemede yetersiz kalip cokebilir).
-- Donanimina gore `dengeli-8gb` (i5-9400 + RX 6600 8 GB + 16 GB RAM icin
-  Series S + 1600x900 + FSR + 4 isci + bellek korumasi) profilini secer.
+- Oyun klasoru adi ne olursa olsun `Foxhound.exe` veya `game_scarlett_master.exe`
+  dosyasini kabul eder.
+- Donanimina gore 4 profil sunar: `dengeli-8gb`, `akici-720p`, `yuksek-1080p`, `yuksek-1440p`.
 - Microsoft `d3dcompiler_47.dll` dosyasini ve ilk shader hazirligini kurar.
+- NVIDIA sistemlerde MFG Backspace overlay menusu kapali olarak gelir (`ToggleKey=254`).
 
 3. BASLATMA & OYUN ICI TUSLAR
 -----------------------------
@@ -39,16 +41,23 @@ Baslatmak icin:
   ./kozmos-baslat.sh
 
 Ek hizli komutlar:
+  ./kozmos-baslat.sh --fps 120        # Temel FPS tavanini zorla (yoksa F10 canli kalir)
   ./kozmos-baslat.sh --res 1280x720   # 720p akicilik testi
-  ./kozmos-baslat.sh --fg-on          # FSR 2x Frame Generation ac
+  ./kozmos-baslat.sh --fg 4x          # Kare Olusturma: off|2x|3x|4x|5x|6x (5x/6x NVIDIA MFG)
+  ./kozmos-baslat.sh --fg-off         # Kare Olusturma kapat
+  ./kozmos-baslat.sh --online         # FasterMP / SixM cok oyunculu TR RP modu
   ./kozmos-baslat.sh --no-mods        # Modsuz saf cekirdek testi
   ./kozmos-baslat.sh --setup          # Kurulum sihirbazini yeniden ac
 
-Oyun Ici Kisa Yollar:
-  F4   : Kozmos Menu (Turkce)
-  F10  : Kozmos Ayarlar / Kontroller
-  F12  : Cekirdek Ayarlari (Grafik / FSR / Series S-X)
-  Home : Kozmos Muzik
-  F2   : Kozmos Coop
+Oyun Ici Kisa Yollar (Windows ile birebir ayni):
+  F1    : Noclip
+  F2    : Kozmos Coop
+  F3    : Kozmos Mod Yoneticisi
+  F4    : Kozmos Menu (Turkce)
+  F10   : Kozmos Cekirdek Ayarlari (Grafik / FPS 30-120 / Kontroller)
+  F11   : Hayalet Modu
+  T     : Polis Telsizi
+  Y     : MDT Tablet
+  Home  : Kozmos Muzik
 
 Sorun veya cokme durumunda `~/.cache/vodka/last-run.log` dosyasini paylasin.
