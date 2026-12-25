@@ -71,7 +71,11 @@ if [[ -n ${PROTONPATH:-} ]]; then
 fi
 
 # Kozmos & Motor Ortam Degiskenleri
-export KOZMOS_DIL="tr-tr"
+KZ_DIL_INI=""
+if [[ -f "$KOZMOS_ROOT/kozmos/kozmos.ini" ]]; then
+    KZ_DIL_INI=$(grep -iE '^[[:space:]]*dil[[:space:]]*=' "$KOZMOS_ROOT/kozmos/kozmos.ini" | tail -n1 | cut -d= -f2- | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]' || true)
+fi
+export KOZMOS_DIL="${KZ_DIL_INI:-${KOZMOS_DIL:-${DIL:-tr-tr}}}"
 export KOZMOS_AYAR_TUSU="${KOZMOS_AYAR_TUSU:-f10}"
 export LARP_RESOLUTION="${RESOLUTION:-1600x900}"
 export LARP_PROMPTS="keys"

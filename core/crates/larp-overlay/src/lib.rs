@@ -27,13 +27,146 @@ pub use perf::PerfView;
 pub use settings::SettingsView;
 pub use theme::{Rgb, Theme};
 
-pub fn is_turkish() -> bool {
-    static TR: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *TR.get_or_init(|| {
-        std::env::var("KOZMOS_DIL")
-            .ok()
-            .is_some_and(|v| v.trim().to_ascii_lowercase().starts_with("tr"))
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    Tr,
+    En,
+    De,
+    Fr,
+    Es,
+    Pt,
+    Ru,
+    Zh,
+}
+
+pub fn lang() -> Lang {
+    static L: std::sync::OnceLock<Lang> = std::sync::OnceLock::new();
+    *L.get_or_init(|| {
+        let raw = std::env::var("KOZMOS_DIL")
+            .or_else(|_| std::env::var("LARP_LANGUAGE"))
+            .unwrap_or_default();
+        let v = raw.trim().to_ascii_lowercase();
+        if v.starts_with("tr") {
+            Lang::Tr
+        } else if v.starts_with("de") {
+            Lang::De
+        } else if v.starts_with("fr") {
+            Lang::Fr
+        } else if v.starts_with("es") {
+            Lang::Es
+        } else if v.starts_with("pt") {
+            Lang::Pt
+        } else if v.starts_with("ru") {
+            Lang::Ru
+        } else if v.starts_with("zh") {
+            Lang::Zh
+        } else {
+            Lang::En
+        }
     })
+}
+
+pub fn is_turkish() -> bool {
+    lang() == Lang::Tr
+}
+
+pub fn close_label() -> &'static str {
+    match lang() {
+        Lang::Tr => "Kapat",
+        Lang::En => "Close",
+        Lang::De => "Schließen",
+        Lang::Fr => "Fermer",
+        Lang::Es => "Cerrar",
+        Lang::Pt => "Fechar",
+        Lang::Ru => "Закрыть",
+        Lang::Zh => "关闭",
+    }
+}
+
+pub fn reset_to_default_label() -> &'static str {
+    match lang() {
+        Lang::Tr => "Varsayılana sıfırla",
+        Lang::En => "Reset to default",
+        Lang::De => "Auf Standard",
+        Lang::Fr => "Par défaut",
+        Lang::Es => "Restablecer",
+        Lang::Pt => "Restaurar padrão",
+        Lang::Ru => "По умолчанию",
+        Lang::Zh => "恢复默认",
+    }
+}
+
+pub fn vram_used_label() -> &'static str {
+    match lang() {
+        Lang::Tr => "Kullanılan VRAM",
+        Lang::En => "VRAM used",
+        Lang::De => "VRAM belegt",
+        Lang::Fr => "VRAM utilisée",
+        Lang::Es => "VRAM usada",
+        Lang::Pt => "VRAM usada",
+        Lang::Ru => "Занято VRAM",
+        Lang::Zh => "已用显存",
+    }
+}
+
+pub fn vram_target_word() -> &'static str {
+    match lang() {
+        Lang::Tr => "hedef",
+        Lang::En => "target",
+        Lang::De => "Ziel",
+        Lang::Fr => "cible",
+        Lang::Es => "objetivo",
+        Lang::Pt => "alvo",
+        Lang::Ru => "цель",
+        Lang::Zh => "目标",
+    }
+}
+
+pub fn vram_budget_word() -> &'static str {
+    match lang() {
+        Lang::Tr => "bütçe",
+        Lang::En => "budget",
+        Lang::De => "Budget",
+        Lang::Fr => "budget",
+        Lang::Es => "límite",
+        Lang::Pt => "limite",
+        Lang::Ru => "лимит",
+        Lang::Zh => "预算",
+    }
+}
+
+pub fn pad_press_button_label() -> &'static str {
+    match lang() {
+        Lang::Tr => "Düğmeye bas",
+        Lang::En => "Press a button",
+        Lang::De => "Taste drücken",
+        Lang::Fr => "Appuie sur un bouton",
+        Lang::Es => "Pulsa un botón",
+        Lang::Pt => "Aperte um botão",
+        Lang::Ru => "Нажмите кнопку",
+        Lang::Zh => "请按按键",
+    }
+}
+
+pub fn pad_none_label() -> &'static str {
+    match lang() {
+        Lang::Tr => "Yok",
+        Lang::En => "None",
+        Lang::De => "Keine",
+        Lang::Fr => "Aucun",
+        Lang::Es => "Ninguno",
+        Lang::Pt => "Nenhum",
+        Lang::Ru => "Нет",
+        Lang::Zh => "无",
+    }
+}
+
+pub fn core_footer_prefix() -> &'static str {
+    match lang() {
+        Lang::Tr => "Kozmos Çekirdek • VODKA",
+        Lang::En => "VODKA",
+        _ => "Kozmos • VODKA",
+    }
 }
 
 /// A number with its thousands separated: "3,798".

@@ -42,14 +42,15 @@ fn header(c: &mut Canvas, t: &Theme, view: &SettingsView) {
         };
         centred(c, rect.inset(5.0), &view.tabs[i], TAB, colour);
     }
+    let close = close_rect();
     let hover = view.hover == Some(Target::Close);
     if hover {
-        c.rounded(CLOSE, 7.0, t.surface);
+        c.rounded(close, 7.0, t.surface);
     }
     let style = TextStyle::new(Face::SemiBold, 15.0);
-    let y = CLOSE.center().y;
-    let x = CLOSE.x + 10.0;
-    let width = text(c, x, y, if crate::is_turkish() { "Kapat" } else { "Close" }, style, if hover { t.fg } else { t.muted });
+    let y = close.center().y;
+    let x = close.x + 10.0;
+    let width = text(c, x, y, crate::close_label(), style, if hover { t.fg } else { t.muted });
     widgets::key_cap(c, t, Point::new(x + width + 8.0, y), "Esc");
 }
 
@@ -195,8 +196,8 @@ fn card(c: &mut Canvas, t: &Theme, rect: Rect) {
 
 fn vram_suffix(target: Option<u64>, budget: u64) -> String {
     let (limit, label) = match target {
-        Some(n) if n > 0 => (n, "target"),
-        _ if budget > 0 => (budget, "budget"),
+        Some(n) if n > 0 => (n, crate::vram_target_word()),
+        _ if budget > 0 => (budget, crate::vram_budget_word()),
         _ => return " GiB".into(),
     };
     format!(" / {:.1} GiB {label}", limit as f64 / 1_073_741_824.0)
@@ -221,7 +222,7 @@ fn vram(c: &mut Canvas, t: &Theme, memory: &Vram) {
     card(c, t, VRAM);
     let y = VRAM.y + 24.0;
     let bold = TextStyle::new(Face::Bold, BODY.size);
-    text(c, BAR.x, y, "VRAM used", bold, t.fg);
+    text(c, BAR.x, y, crate::vram_used_label(), bold, t.fg);
     let gb = |bytes: u64| bytes as f64 / 1_073_741_824.0;
     let suffix = vram_suffix(memory.target, memory.budget);
     let x = BAR.right() - measure(&suffix, BODY);
@@ -269,11 +270,7 @@ fn footer(c: &mut Canvas, t: &Theme, view: &SettingsView) {
     c.fill(rule(FOOT.x, FOOT.y, FOOT.right()), t.line);
     let style = TextStyle::new(Face::SemiBold, 14.0);
     let y = FOOT.center().y;
-    let label = if crate::is_turkish() {
-        format!("Kozmos Çekirdek • VODKA {}", view.version)
-    } else {
-        format!("VODKA {}", view.version)
-    };
+    let label = format!("{} {}", crate::core_footer_prefix(), view.version);
     let version = fit(&label, style, 280.0);
     let left = EDGE + text(c, EDGE, y, &version, style, t.muted) + 22.0;
     let mut x = FOOT.right() - EDGE;

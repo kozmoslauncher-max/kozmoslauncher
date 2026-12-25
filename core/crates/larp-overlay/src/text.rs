@@ -56,10 +56,59 @@ impl Face {
         });
         &FONTS[self as usize]
     }
+
+    fn is_bold(self) -> bool {
+        !matches!(self, Face::Regular)
+    }
+}
+
+fn load_font_file(path: &std::path::Path) -> Option<FontRef<'static>> {
+    let bytes = std::fs::read(path).ok()?;
+    let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+    FontRef::try_from_slice_and_index(leaked, 0)
+        .or_else(|_| FontRef::try_from_slice(leaked))
+        .ok()
+}
+
+fn cjk_font(bold: bool) -> Option<&'static FontRef<'static>> {
+    static CJK: std::sync::OnceLock<Option<[Option<FontRef<'static>>; 2]>> = std::sync::OnceLock::new();
+    let pair = CJK.get_or_init(|| {
+        let windir = std::env::var_os("WINDIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+        let reg_candidates = [
+            windir.join("Fonts").join("msyh.ttc"),
+            windir.join("Fonts").join("simsun.ttc"),
+            windir.join("Fonts").join("simhei.ttf"),
+            std::path::PathBuf::from(r"C:\Windows\Fonts\msyh.ttc"),
+            std::path::PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"),
+            std::path::PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
+            std::path::PathBuf::from("/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc"),
+        ];
+        let bold_candidates = [
+            windir.join("Fonts").join("msyhbd.ttc"),
+            std::path::PathBuf::from(r"C:\Windows\Fonts\msyhbd.ttc"),
+            std::path::PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc"),
+            std::path::PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
+        ];
+        let regular = reg_candidates.iter().find_map(|p| load_font_file(p));
+        let strong = bold_candidates.iter().find_map(|p| load_font_file(p));
+        if regular.is_none() && strong.is_none() {
+            None
+        } else {
+            Some([regular, strong])
+        }
+    });
+    let pair = pair.as_ref()?;
+    if bold {
+        pair[1].as_ref().or(pair[0].as_ref())
+    } else {
+        pair[0].as_ref().or(pair[1].as_ref())
+    }
 }
 
 enum Mark {
-    Glyph(GlyphId),
+    Glyph { id: GlyphId, cjk: bool },
     Arrow { left: bool },
 }
 
@@ -68,6 +117,7 @@ enum Mark {
 #[derive(Clone, Copy)]
 struct Pen {
     font: &'static FontRef<'static>,
+    bold: bool,
     em: f32,
     unit: f32,
     tracking: f32,
@@ -81,6 +131,7 @@ impl Pen {
         let em = font.units_per_em().unwrap_or(1000.0);
         Self {
             font,
+            bold: style.face.is_bold(),
             em,
             unit: style.size.max(0.0) / em,
             tracking: if style.face == Face::ItalicBlack { -0.01 * em } else { 0.0 },
@@ -101,6 +152,18 @@ impl Pen {
             return (Mark::Arrow { left: c == '←' }, x);
         }
         let mut id = self.font.glyph_id(c);
+        if id.0 == 0 && !c.is_ascii() {
+            if let Some(cf) = cjk_font(self.bold) {
+                let cid = cf.glyph_id(c);
+                if cid.0 != 0 {
+                    let x = self.width();
+                    self.previous = None;
+                    let cjk_em = cf.units_per_em().unwrap_or(self.em);
+                    self.advance += cf.h_advance_unscaled(cid) * (self.em / cjk_em);
+                    return (Mark::Glyph { id: cid, cjk: true }, x);
+                }
+            }
+        }
         if id.0 == 0 {
             id = self.font.glyph_id('?');
         }
@@ -110,14 +173,14 @@ impl Pen {
             let x = self.width() + (cell - own) * 0.5 * self.unit;
             self.previous = None;
             self.advance += cell;
-            return (Mark::Glyph(id), x);
+            return (Mark::Glyph { id, cjk: false }, x);
         }
         if let Some(previous) = self.previous.replace(id) {
             self.advance += self.font.kern_unscaled(previous, id) + self.tracking;
         }
         let x = self.width();
         self.advance += self.font.h_advance_unscaled(id);
-        (Mark::Glyph(id), x)
+        (Mark::Glyph { id, cjk: false }, x)
     }
 }
 
@@ -200,6 +263,7 @@ struct Key {
     face: Face,
     size_bits: u32,
     glyph: GlyphId,
+    cjk: bool,
     quarter: u8,
 }
 
@@ -213,7 +277,11 @@ struct Mask {
 
 impl Mask {
     fn rasterize(key: Key) -> Self {
-        let font = key.face.font();
+        let font = if key.cjk {
+            cjk_font(key.face.is_bold()).unwrap_or_else(|| key.face.font())
+        } else {
+            key.face.font()
+        };
         let em = font.units_per_em().unwrap_or(1000.0);
         // ab_glyph's scale is ascent minus descent, not the em size.
         let scale = f32::from_bits(key.size_bits) * font.height_unscaled() / em;
@@ -312,12 +380,13 @@ pub(crate) fn draw(canvas: &mut Canvas, at: Point, text: &str, style: TextStyle,
             let (mark, offset) = pen.push(c);
             let x = at.x + offset;
             match mark {
-                Mark::Glyph(glyph) => {
+                Mark::Glyph { id: glyph, cjk } => {
                     let quarters = (x * scale * 4.0).round() as i32;
                     let key = Key {
                         face: style.face,
                         size_bits: pixels.to_bits(),
                         glyph,
+                        cjk,
                         quarter: quarters.rem_euclid(4) as u8,
                     };
                     cache.paint(key, canvas, quarters.div_euclid(4), y, colour);

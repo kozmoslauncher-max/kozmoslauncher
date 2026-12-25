@@ -306,6 +306,10 @@ if (Test-Path -LiteralPath $kzIni -PathType Leaf) {
         $kzDil = $kzCfg['dil']
         # Kozmos Cekirdek: F10 menusunun dili
         if ($kzDil) { $env:KOZMOS_DIL = $kzDil }
+        elseif (-not $env:KOZMOS_DIL) {
+            $sysCult = try { (Get-Culture).Name.ToLowerInvariant() } catch { '' }
+            $env:KOZMOS_DIL = if ($sysCult) { $sysCult } else { 'tr-tr' }
+        }
         if (-not $env:LARP_OVERLAY_THEME) { $env:LARP_OVERLAY_THEME = 'obsidian;bg=#0b0c0f;bg-elevated=#13151a;surface=#191c23;surface-hover=#222631;border=#232731;border-strong=#353b4a;fg=#f2f4f8;fg-muted=#98a0ae;fg-subtle=#626a78;accent=#dfaa62;accent-fg=#0b0c0f;ok=#4ac986;warn=#dfaa62;danger=#e05662' }
         # Kozmos Ayarlar menusunun tusu (standart: F10; eski f12 otomatik duzeltilir)
         if ($kzCfg['ayar_tusu'] -match '^f([1-9]|1[0-1])$' -and $kzCfg['ayar_tusu'] -ne 'f12') {
@@ -346,6 +350,10 @@ if (Test-Path -LiteralPath $kzIni -PathType Leaf) {
     } catch {
         Write-Warning "kozmos.ini: $($_.Exception.Message) The game starts all the same."
     }
+}
+if (-not $env:KOZMOS_DIL) {
+    $sysCult = try { (Get-Culture).Name.ToLowerInvariant() } catch { '' }
+    $env:KOZMOS_DIL = if ($sysCult) { $sysCult } else { 'tr-tr' }
 }
 
 # KozmosUpdater: yalnizca eski (Kozmos Cekirdek olmayan) kurulumlarda Turkce yamayi uygular.

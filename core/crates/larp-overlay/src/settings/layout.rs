@@ -23,25 +23,35 @@ pub(super) const VALUE: TextStyle = TextStyle::new(Face::SemiBold, 15.5);
 pub(super) const BODY: TextStyle = TextStyle::new(Face::Regular, 14.5);
 pub(super) const RESET: &str = "Reset to default";
 pub(super) fn reset_label() -> &'static str {
-    if crate::is_turkish() { "Varsayılana sıfırla" } else { RESET }
+    crate::reset_to_default_label()
+}
+
+pub(super) fn close_rect() -> Rect {
+    if crate::lang() == crate::Lang::En {
+        return CLOSE;
+    }
+    let style = TextStyle::new(Face::SemiBold, 15.0);
+    let width = (measure(crate::close_label(), style) + 58.0).max(CLOSE_WIDTH);
+    Rect::new(SIZE.width - 16.0 - width, CLOSE.y, width, CLOSE.height)
 }
 
 pub(super) fn tabs(view: &SettingsView) -> impl Iterator<Item = (usize, Rect)> + '_ {
     const GAP: f32 = 2.0;
     const SIDES: f32 = 32.0;
+    let close = close_rect();
     let mut x = LOGO.right() + 16.0;
     // Closer together rather than the last one cut off: every tab stays in sight.
     let names: f32 = view.tabs.iter().map(|name| measure(name, TAB)).sum();
-    let sides = ((CLOSE.x - x - names) / view.tabs.len().max(1) as f32 - GAP).min(SIDES);
+    let sides = ((close.x - x - names) / view.tabs.len().max(1) as f32 - GAP).min(SIDES);
     let fits = sides >= 20.0;
     view.tabs.iter().enumerate().map(move |(i, name)| {
         let width = if fits {
             measure(name, TAB) + sides
         } else {
-            let available = (CLOSE.x - x) / (view.tabs.len() - i) as f32 - GAP;
+            let available = (close.x - x) / (view.tabs.len() - i) as f32 - GAP;
             (measure(name, TAB) + SIDES).min(available.max(0.0))
         };
-        let rect = Rect::new(x, CLOSE.y, width, CLOSE.height);
+        let rect = Rect::new(x, close.y, width, close.height);
         x = rect.right() + GAP;
         (i, rect)
     })
@@ -181,9 +191,9 @@ pub(super) const PAD_GAP: f32 = 5.0;
 /// What a [`Control::Pad`] says instead of pictures.
 pub(super) fn pad_text(buttons: &[u8], listening: bool) -> &'static str {
     if listening {
-        "Press a button"
+        crate::pad_press_button_label()
     } else if buttons.is_empty() {
-        "None"
+        crate::pad_none_label()
     } else {
         ""
     }
@@ -236,7 +246,7 @@ pub(super) fn highlight(rect: Rect) -> Rect {
 }
 
 pub(super) fn target(view: &SettingsView, at: Point) -> Option<Target> {
-    if CLOSE.contains(at) {
+    if close_rect().contains(at) {
         return Some(Target::Close);
     }
     if at.y < LEAD.y {

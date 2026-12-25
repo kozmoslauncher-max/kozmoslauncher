@@ -1,388 +1,131 @@
-//! Kozmos: Dynamic Turkish localization for the F10 settings overlay.
-//! Activated only when `KOZMOS_DIL` starts with `tr` (e.g. `tr-TR`).
+//! Kozmos: 8-language localization for the F10 settings overlay.
+//! Controlled by `KOZMOS_DIL` (or `LARP_LANGUAGE`), matching Launcher's 8 languages:
+//! tr-TR, en-US, de-DE, fr-FR, es-MX, pt-BR, ru-RU, zh-CN.
+//! Defaults to English (`Lang::En`) when unset.
 
-use larp_overlay::is_turkish;
+use larp_overlay::{Lang, lang};
+
+use super::i18n_data;
 
 pub(super) fn tab(name: &'static str) -> &'static str {
-    if !is_turkish() {
-        return name;
-    }
-    match name {
-        "Graphics" => "Grafik",
-        "Display" => "Ekran",
-        "Controls" => "Kontroller",
-        "Key bindings" => "Tuş Atamaları",
-        "Advanced" => "Gelişmiş",
-        _ => name,
-    }
+    i18n_data::tab(lang(), name)
 }
 
 pub(super) fn group(title: &'static str) -> &'static str {
-    if !is_turkish() {
-        return title;
-    }
-    match title {
-        "Image quality" => "Görüntü kalitesi",
-        "Smoothness and response" => "Akıcılık ve tepki",
-        "Detail" => "Detay",
-        "Effects" => "Efektler",
-        "Experimental" => "Deneysel",
-        "Screen" => "Ekran",
-        "Brightness and HDR" => "Parlaklık ve HDR",
-        "Camera" => "Kamera",
-        "Overlays" => "Katman ve Arayüz",
-        "Mouse" => "Fare",
-        "Keyboard" => "Klavye",
-        "Driving" => "Sürüş",
-        "Controller" => "Oyun Kolu",
-        "On foot" => "Yaya",
-        "Combat" => "Çatışma",
-        "Vehicles" => "Araçlar",
-        "Aircraft" => "Hava Araçları",
-        "Phone and menus" => "Telefon ve Menüler",
-        "Minigames" => "Mini Oyunlar",
-        "Defaults" => "Varsayılanlar",
-        "Rendering" => "İşleme (Render)",
-        "Engine overrides" => "Motor Geçersiz Kılmaları",
-        "Shadows and ray tracing" => "Gölgeler ve Işın İzleme",
-        "Lighting and fog" => "Aydınlatma ve Sis",
-        "Water and reflections" => "Su ve Yansımalar",
-        "Textures and distance" => "Dokular ve Mesafe",
-        "World, vehicles and people" => "Dünya, Araçlar ve Karakterler",
-        _ => title,
-    }
+    i18n_data::group(lang(), title)
 }
 
 pub(super) fn note(text: &'static str) -> &'static str {
-    if !is_turkish() {
-        return text;
-    }
-    match text {
-        "Console settings that were never tested on PC. Some do nothing, and some can break the picture." =>
-            "PC'de test edilmemiş konsol ayarları. Bazıları etkisizdir, bazıları görüntüyü bozabilir.",
-        _ => text,
-    }
+    i18n_data::note(lang(), text)
 }
 
 pub(super) fn ui(text: &'static str) -> &'static str {
-    if !is_turkish() {
-        return text;
-    }
-    match text {
-        "Move" => "Gezin",
-        "Change" => "Değiştir",
-        "Next tab" => "Sonraki sekme",
-        "Hide" => "Gizle",
-        "Cancel" => "İptal",
-        "Clear" => "Temizle",
-        "Game" => "Oyun",
-        "Environment" => "Ortam",
-        "Next start" => "Sonraki açılış",
-        "Applies" => "Uygulanma",
-        "Default" => "Varsayılan",
-        "Now" => "Anında",
-        "Now, the picture resets once" => "Anında (görüntü yenilenir)",
-        "Press again to reset" => "Sıfırlamak için tekrar bas",
-        "Reset" => "Sıfırla",
-        "Press a key" => "Bir tuşa bas",
-        "Press a key or Mouse1 to Mouse5." => "Bir tuşa veya Mouse1–Mouse5 düğmesine bas.",
-        "This game build cannot apply this setting." => "Bu oyun sürümü bu ayarı uygulayamıyor.",
-        "Frame generation is not running." => "Kare oluşturma şu an çalışmıyor.",
-        _ => text,
-    }
+    i18n_data::ui(lang(), text)
 }
 
 pub(super) fn choice(text: &str) -> Option<&'static str> {
-    if !is_turkish() {
-        return None;
-    }
-    Some(match text {
-        "Top left" => "Sol üst",
-        "Top right" => "Sağ üst",
-        "Bottom left" => "Sol alt",
-        "Bottom right" => "Sağ alt",
-        "Off" => "Kapalı",
-        "On" => "Açık",
-        "Boost" => "Güçlü",
-        "Full" => "Tam",
-        "Half" => "Yarım",
-        "Quarter" => "Çeyrek",
-        "Native" => "Doğal",
-        "Ultra quality" => "Ultra kalite",
-        "Quality" => "Kalite",
-        "Balanced" => "Dengeli",
-        "Performance" => "Performans",
-        "Ultra performance" => "Ultra performans",
-        "Borderless" => "Çerçevesiz",
-        "Windowed" => "Pencereli",
-        "Linear" => "Doğrusal",
-        "Quadratic" => "Kademeli",
-        "Auto" => "Otomatik",
-        "Always" => "Her zaman",
-        "Low" => "Düşük",
-        "Medium" => "Orta",
-        "High" => "Yüksek",
-        "Ultra" => "Ultra",
-        "Tap" => "Dokun",
-        "Hold A" => "A basılı",
-        "Click" => "Tıkla",
-        "Hold" => "Basılı tut",
-        "Keys" => "Klavye",
-        "Original" => "Orijinal",
-        _ => return None,
-    })
+    i18n_data::choice(lang(), text)
 }
 
 pub(super) fn label(text: &'static str) -> &'static str {
-    if !is_turkish() {
-        return text;
-    }
-    match text {
-        // Graphics
-        "Upscaling" => "Ölçekleyici",
-        "Upscaling mode" => "Ölçekleyici modu",
-        "Sharpness" => "Keskinlik",
-        "Sharpening filter" => "Keskinleştirme filtresi",
-        "Ray Reconstruction" => "Işın Yeniden Oluşturma",
-        "Frame generation" => "Kare oluşturma",
-        "Frame generation type" => "Kare üretici",
-        "NVIDIA Reflex" => "NVIDIA Reflex",
-        "Reflex Frame Warp" => "Reflex Kare Kaydırma",
-        "Texture quality" => "Doku kalitesi",
-        "Draw distance" => "Çizim mesafesi",
-        "Pedestrian density" => "Yaya yoğunluğu",
-        "Traffic density" => "Trafik yoğunluğu",
-        "Motion blur" => "Hareket bulanıklığı",
-        "Depth of field" => "Alan derinliği",
-        "Vignette" => "Vinyet",
-        "Aim and speed vignette" => "Nişan ve hız vinyeti",
-        "Dark screen edges" => "Koyu ekran kenarları",
-        "Heat haze" => "Isı puslanması",
-        "Rain fix" => "Yağmur düzeltmesi",
-        "Neural Rendering" => "Neural Rendering (DLSS 5)",
-        "Neural Rendering resolution" => "Neural Rendering çözünürlüğü",
-        // Display
-        "Display mode" => "Ekran modu",
-        "Resolution" => "Çözünürlük",
-        "Frame rate limit" => "FPS sınırı",
-        "Gamma" => "Gama",
-        "HDR" => "HDR",
-        "Peak brightness" => "Tepe parlaklığı",
-        "Picture brightness" => "Görüntü parlaklığı",
-        "Black level" => "Siyah seviyesi",
-        "HUD brightness" => "Arayüz (HUD) parlaklığı",
-        "First-person view" => "Birinci şahıs görünüm",
-        "First-person field of view" => "Birinci şahıs görüş açısı",
-        "Performance overlay size" => "F9 panel boyutu",
-        "Performance overlay position" => "F9 panel konumu",
-        "Settings menu size" => "F10 menü boyutu",
-        "Overlay opacity" => "Menü saydamlığı",
-        "Performance alerts" => "Performans uyarıları",
-        // Controls
-        "Aim sensitivity" => "Nişan hassasiyeti",
-        "Weapon wheel sensitivity" => "Silah çarkı hassasiyeti",
-        "Invert Y axis" => "Ters Y ekseni",
-        "Scroll wheel switches weapons" => "Tekerlekle silah değiştir",
-        "Sprint input" => "Koşma modu",
-        "Extra PC keys" => "Ekstra PC tuşları",
-        "Match controller layout" => "Oyun kolu düzenine uy",
-        "Button icons" => "Tuş simgeleri",
-        "Keyboard vehicle controls" => "Klavye ile araç sürüşü",
-        "Camera auto-center" => "Araç kamera ortalama",
-        "Left stick sensitivity" => "Sol çubuk hassasiyeti",
-        "Left stick response" => "Sol çubuk tepkisi",
-        "Right stick sensitivity" => "Sağ çubuk hassasiyeti",
-        "Right stick response" => "Sağ çubuk tepkisi",
-        "Reset mouse and keyboard" => "Fare ve klavyeyi sıfırla",
-        // Key bindings
-        "Move forward" => "İleri git / Gaz",
-        "Move backward" => "Geri git / Fren",
-        "Move left" => "Sola git / Dön",
-        "Move right" => "Sağa git / Dön",
-        "Auto-sprint" => "Otomatik koşma",
-        "Sprint / Confirm" => "Koş / Onayla (A)",
-        "Jump / Climb" => "Zıpla / Tırman (X)",
-        "Crouch" => "Çömel / Korna (LS)",
-        "Look behind" => "Arkaya bak (RS)",
-        "Dive underwater" => "Su altına dal",
-        "Fire" => "Ateş et (RT)",
-        "Aim" => "Nişan al (LT)",
-        "Reload / Cancel" => "Şarjör / İptal (B)",
-        "Weapon wheel" => "Silah çarkı (LB)",
-        "Take cover" => "Siper al / Araçtan ateş (RB)",
-        "Quick throw / Detonate" => "Hızlı fırlat / Patlat",
-        "Switch shoulder" => "Omuz değiştir",
-        "Special ability" => "Özel yetenek / Odak",
-        "Enter / Exit vehicle" => "Araca bin / İn (Y)",
-        "Handbrake" => "El freni",
-        "Horn" => "Korna",
-        "Headlights" => "Farlar",
-        "Aim from vehicle" => "Araçtan nişan al",
-        "Turn left" => "Sola dön",
-        "Turn right" => "Sağa dön",
-        "Pitch forward" => "Burun aşağı",
-        "Pitch back" => "Burun yukarı",
-        "Landing gear" => "İniş takımı",
-        "Interact" => "Etkileşim",
-        "Phone" => "Telefon",
-        "D-pad left" => "Sol / Radyo",
-        "Map" => "Harita",
-        "Pause menu" => "Duraklatma menüsü",
-        "Quick navigation" => "Hızlı gezinme",
-        "Mouse as right stick" => "Fareyi sağ çubuk yap",
-        "Right stick up" => "Sağ çubuk yukarı",
-        "Right stick down" => "Sağ çubuk aşağı",
-        "Right stick left" => "Sağ çubuk sol",
-        "Right stick right" => "Sağ çubuk sağ",
-        // Advanced
-        "Render scale" => "İşleme ölçeği (TAAU)",
-        "Temporal anti-aliasing" => "Zamansal kenar yumuşatma (TAA)",
-        "Motion blur limit" => "Hareket bulanıklığı sınırı",
-        "Motion blur strength" => "Hareket bulanıklığı gücü",
-        "Frame Warp reach" => "Frame Warp menzili",
-        "Sync interval" => "VSync aralığı",
-        "Sun shadows" => "Güneş gölgeleri",
-        "Local light shadows" => "Yerel ışık gölgeleri",
-        "Ray-traced sun shadows" => "RT güneş gölgeleri",
-        "Ray-traced local shadows" => "RT yerel gölgeler",
-        "Ray-traced distant lights" => "RT uzak ışık gölgeleri",
-        "Ray-traced moving shadows" => "RT hareketli gölgeler",
-        "Ray-tracing detail" => "Işın izleme (BVH) detayı",
-        "On-screen sun shadows" => "Ekran içi güneş gölgeleri",
-        "Terrain shadows" => "Arazi gölgeleri",
-        "See-through shadows" => "Şeffaf yüzey gölgeleri",
-        "Tinted shadows" => "Renkli gölgeler",
-        "Grass shadows" => "Çim gölgeleri",
-        "Long shadows" => "Uzun gölgeler",
-        "Particle shadows" => "Parçacık gölgeleri",
-        "Soft shadows" => "Yumuşak gölgeler",
-        "Global illumination" => "Genel aydınlatma (GI)",
-        "Fog and light shafts" => "Sis ve ışık hüzmeleri",
-        "Lighting" => "Aydınlatma",
-        "Fog lighting" => "Sis aydınlatması",
-        "Uncapped fog resolution" => "Sınırsız sis çözünürlüğü",
-        "Light through thin surfaces" => "İnce yüzey ışık geçirgenliği",
-        "Light under the skin" => "Yüzey altı saçılım (SSS)",
-        "Lens flare resolution" => "Mercek parlaması çözünürlüğü",
-        "Time of day" => "Gün zamanı kalitesi",
-        "Water" => "Su kalitesi",
-        "Reflections" => "Yansımalar",
-        "Mirrors" => "Aynalar",
-        "Water lighting" => "Su aydınlatması",
-        "Water reflection width" => "Su yansıma genişliği",
-        "Water reflection height" => "Su yansıma yüksekliği",
-        "On-screen reflections on water" => "Su üzerinde ekran yansıması",
-        "Water movement" => "Su simülasyonu",
-        "Surface waves" => "Yüzey dalgaları",
-        "Water surface detail" => "Su yüzeyi detayı",
-        "Reflection and shading samples" => "Yansıma ve gölge örnekleri",
-        "Grass distance" => "Çim detay mesafesi",
-        "Object distance" => "Obje detay mesafesi",
-        "Texture distance" => "Doku mesafesi",
-        "High-detail material distance" => "Yüksek detay materyal mesafesi",
-        "Medium-detail material distance" => "Orta detay materyal mesafesi",
-        "Low-detail material distance" => "Düşük detay materyal mesafesi",
-        "Building texture distance" => "Bina doku mesafesi",
-        "Object texture distance" => "Obje doku mesafesi",
-        "Detailed model texture distance" => "Detaylı model doku mesafesi",
-        "Standalone model texture distance" => "Tekil model doku mesafesi",
-        "Distant model textures" => "Uzak model dokuları",
-        "Far model textures, level 1" => "Çok uzak model dokuları 1",
-        "Far model textures, level 2" => "Çok uzak model dokuları 2",
-        "Far model textures, level 3" => "Çok uzak model dokuları 3",
-        "Far model textures, level 4" => "Çok uzak model dokuları 4",
-        "Engine texture quality" => "Motor doku kalitesi",
-        "Texture streaming" => "Doku akışı (streaming)",
-        "Texture upgrades per frame" => "Kare başına doku güncelleme",
-        "Texture detail bias" => "Doku keskinlik sapması",
-        "Decoration texture resolution" => "Dekorasyon doku çözünürlüğü",
-        "Small object cutoff" => "Küçük obje gizleme eşiği",
-        "Distant stand-ins" => "Uzak obje maketleri (imposter)",
-        "Engine sharpening" => "Motor keskinleştirmesi",
-        "Particles" => "Parçacıklar",
-        "Trees" => "Ağaçlar",
-        "High-detail vehicles" => "Yüksek detaylı araç sayısı",
-        "Vehicle detail bias" => "Araç detay sapması",
-        "Vehicle texture limit" => "Araç doku sınırı",
-        "Damage models" => "Hasar modelleri",
-        "Character texture limit" => "Karakter doku sınırı",
-        "Accessory texture limit" => "Aksesuar doku sınırı",
-        "Weapon texture limit" => "Silah doku sınırı",
-        "Hair memory budget" => "Saç bellek bütçesi",
-        "Hair movement" => "Saç hareketi",
-        "Fur" => "Kürk / tüy kalitesi",
-        "Extra tree geometry" => "Ağaç yüzey detaylandırması",
-        "Surface detail" => "Yüzey detayı (tessellation)",
-        "Surface depth" => "Yüzey derinliği (POM)",
-        "Decals" => "İz ve lekeler (decal)",
-        "Snow, mud and sand" => "Kar, çamur ve kum",
-        "Smooth map edges" => "Harita kenar yumuşatma (MSAA)",
-        "Variable-rate shading" => "Değişken hızlı gölgeleme (VRS)",
-        "Asynchronous compute" => "Asenkron hesaplama",
-        "Transfer queues" => "Veri aktarım kuyrukları",
-        "Desired frame rate" => "Hedeflenen FPS (eski)",
-        "Engine graphics preset" => "Motor grafik ön ayarı",
-        _ => text,
-    }
+    i18n_data::label(lang(), text)
 }
 
 pub(super) fn about(key: &str, english: &'static str) -> &'static str {
-    if !is_turkish() {
-        return english;
-    }
-    match key {
-        "upscaler" => "Daha az pikselden keskin görüntü üretir. TAAU oyunun kendi ölçekleyicisidir. DLSS için RTX kart gerekir.",
-        "upscaler_mode" => "Daha düşük modlar daha fazla FPS verir. Doğal mod tam çözünürlükte işler.",
-        "upscaler_sharpening" => "Görüntüyü netleştirir. Çok yüksek değerler kenarlarda parlama yapabilir.",
-        "upscaler_sharpener" => "RCAS ve NIS hem DLSS hem FSR ile çalışır. CAS yalnızca DLSS ile çalışır.",
-        "ray_reconstruction" => "Işın izlemeli yansıma ve gölgelerdeki gürültüyü DLSS ile temizler. Daha fazla VRAM kullanır.",
-        "frame_generation" => "Akıcılığı artırmak için ara kare üretir. Gecikme eklediği için oyun en az 40 FPS iken açılması önerilir.",
-        "frame_generator" => "DLSS kare üretimi RTX 40/50 serisinde çalışır. AMD/NVIDIA için FSR ve XeSS 2x kullanılabilir.",
-        "reflex" => "Giriş gecikmesini azaltır. Güçlü modu ekran kartı saat hızını yüksek tutar.",
-        "frame_warp" => "Deneysel. Her kareyi son nişan açısına göre kaydırır. RTX kart ve ölçekleyici gerekir.",
-        "texture_detail" => "VRAM dolduğunda ilk olarak bunu düşür. Her kademe doku belleğini ciddi oranda azaltır.",
-        "draw_scale" => "Uzak nesne ve çimlerin detayını koruduğu mesafeyi ayarlar. %100 altı küçük nesneleri gizler.",
-        "crowd_density" => "Daha az yaya, kalabalık bölgelerde işlemci (CPU) yükünü azaltır.",
-        "traffic_density" => "Daha az hareketli ve park etmiş araç, kalabalık bölgelerde CPU yükünü azaltır.",
-        "motion_blur" => "Hızlı kamera ve araç hareketlerine bulanıklık ekler.",
-        "depth_of_field" => "Odak dışındaki arka planı bulanıklaştırır (genellikle ara sahnelerde).",
-        "vignette" => "Ekran köşelerini hafifçe koyulaştırır.",
-        "aim_vignette" => "Nişan alırken veya hızlı sürerken ekran köşelerini karartır.",
-        "dark_edges" => "Ekran sınırlarını koyulaştırır. Kapalıyken kenarlarda bozulma görürsen tekrar aç.",
-        "heat_haze" => "Sıcak asfalt ve motorların üzerinde oluşan ısı dalgalanması efekti.",
-        "rain_fix" => "Serbest dolaşımda eksik kalan yağmuru geri getirir. Görevler kendi yağmurunu korur.",
-        "neural_rendering" => "RTX kartlar için DLSS 5 aydınlatma. Yüksek GPU ve VRAM kullanır; önce Launcher'dan indir.",
-        "neural_rendering_scale" => "Düşük değerler GPU yükünü azaltır ama ince detayları yumuşatır.",
-        "display_mode" => "Oyun içindeyken Alt+Enter ile mod değiştirebilirsin.",
-        "resolution" => "Oyunun açılışta oluşturduğu çıktı çözünürlüğü. Değişiklik sonraki açılışta uygulanır.",
-        "frame_rate" => "Sabit bir FPS sınırı, dalgalanan yüksek FPS'den daha akıcı hissedilebilir.",
-        "gamma" => "Yüksek değerler görüntüyü koyulaştırır.",
-        "hdr" => "Önce Windows görüntü ayarlarından HDR'yi aç.",
-        "first_person" => "Yaya ve araçta karakterin gözünden görüş. Oyun içinde F7 ile de değişir.",
-        "first_person_fov" => "16:9 ekranda yatay görüş açısını belirler.",
-        "panel_scale" => "F9 performans panelinin boyutunu ayarlar.",
-        "panel_position" => "F9 performans panelinin hangi köşede görüneceğini seçer.",
-        "menu_scale" => "F10 ayarlar menüsünü ve yazılarını yeniden boyutlandırır. Menü ortada kalır.",
-        "overlay_opacity" => "Düşük değerler F9, F10 ve bildirimlerin arkasını daha saydam yapar. Yazılar net kalır.",
-        "perf_alerts" => "Otomatik modu VRAM, bellek veya shader derleme FPS'yi düşürdüğünde uyarır.",
-        _ => english,
-    }
+    i18n_data::about(lang(), key, english)
 }
 
-pub(super) fn toggle_key_name(vk: u8) -> &'static str {
-    match vk {
-        0x70 => "F1",
-        0x71 => "F2",
-        0x72 => "F3",
-        0x73 => "F4",
-        0x74 => "F5",
-        0x75 => "F6",
-        0x76 => "F7",
-        0x77 => "F8",
-        0x78 => "F9",
-        0x79 => "F10",
-        0x7A => "F11",
-        0x7B => "F12",
-        _ => "F10",
+pub(super) fn control_about(label: &str, english: &'static str) -> String {
+    let l = lang();
+    if l == Lang::En {
+        return english.to_owned();
+    }
+    if let Some(bound) = i18n_data::binding_about(l, english) {
+        return bound;
+    }
+    i18n_data::control_about(l, label, english).to_owned()
+}
+
+pub(super) fn pad_about(english: &'static str) -> String {
+    let l = lang();
+    if l == Lang::En {
+        return english.to_owned();
+    }
+    i18n_data::pad_about(l, english)
+        .unwrap_or_else(|| i18n_data::control_about(l, "Reset controller buttons", english).to_owned())
+}
+
+pub(super) fn framegen_str(text: &'static str) -> &'static str {
+    i18n_data::framegen_str(lang(), text).unwrap_or(text)
+}
+
+pub(super) fn fixed_env(about: &str, var: &str) -> String {
+    i18n_data::format_fixed_env(lang(), about, var)
+}
+
+pub(super) fn this_run(value: &str) -> String {
+    i18n_data::format_this_run(lang(), value)
+}
+
+pub(super) fn auto_gen(backend: &str) -> String {
+    let b = if backend == "none" { ui("None") } else { backend };
+    i18n_data::format_auto_gen(lang(), b)
+}
+
+pub(super) fn max_rate(most: u32) -> String {
+    i18n_data::format_max_rate(lang(), most)
+}
+
+pub(super) fn rate_cap_notice(
+    active: bool,
+    most: u32,
+    backend: &str,
+    is_unlocker_rtx40: bool,
+    is_int8: bool,
+) -> String {
+    i18n_data::format_rate_cap_notice(lang(), active, most, backend, is_unlocker_rtx40, is_int8)
+}
+
+pub(super) fn wait_restart_notice(current: &str, next: &str) -> String {
+    i18n_data::format_wait_restart_notice(lang(), current, next)
+}
+
+pub(super) fn blocked_reason(backend: &str, kind: &str) -> String {
+    i18n_data::format_blocked_reason(lang(), backend, kind)
+}
+
+pub(super) fn pick_instead(backend: &str, keep_running: bool) -> String {
+    i18n_data::format_pick_instead(lang(), backend, keep_running)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_non_english_languages_translate_tabs_and_advanced_abouts() {
+        let langs = [Lang::Tr, Lang::De, Lang::Fr, Lang::Es, Lang::Pt, Lang::Ru, Lang::Zh];
+        for l in langs {
+            assert_ne!(i18n_data::tab(l, "Advanced"), "Advanced", "{l:?}");
+            assert_ne!(i18n_data::tab(l, "Graphics"), "Graphics", "{l:?}");
+            for (k, en) in [
+                ("directional_shadow_quality", "Quality of the sun's shadows."),
+                ("bvh_quality", "Quality of the structures the game uses to trace rays through the scene."),
+                ("vrs_enabled", "Lets the GPU shade different parts of the picture at different levels of detail."),
+                ("water_tessellation_quality", "How finely the game divides the water surface into shapes."),
+                ("tex_lod_scale_slod4", "How far away textures keep their detail on the fourth level of far models."),
+                ("raw_reflections", "Sharper, fuller reflections, especially on water."),
+                ("frame_pacing", "Keeps frames evenly spaced when the game runs below the frame rate limit."),
+                ("texture_sharpness", "Sharp keeps fine texture detail when upscaling."),
+                ("controller_light_bar", "Police lights on the light bar."),
+            ] {
+                assert_ne!(i18n_data::about(l, k, en), en, "{l:?} {k}");
+            }
+            assert!(i18n_data::binding_about(l, "Also steers. Click the key, then press the new one. Esc cancels.").is_some());
+            assert!(i18n_data::pad_about(l, "Aim. Press Cross or Enter, then the new button; Esc or 5 seconds cancels. Its old button takes what the new one did. Only while you play.").is_some());
+            assert_ne!(i18n_data::control_about(l, "Gas ramp", "en"), "en");
+        }
+        assert_eq!(i18n_data::tab(Lang::En, "Advanced"), "Advanced");
+        assert_eq!(i18n_data::about(Lang::En, "vrs_enabled", "orig"), "orig");
     }
 }

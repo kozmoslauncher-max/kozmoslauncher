@@ -230,7 +230,7 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                 ui::DiscordBtn(g, HIT_BTN_DISCORD, rx + 44.0f * s, ry, 114.0f * s, rH, L"Discord", s);
 
                 Font fMeta(bf, std::max(9.2f, 9.6f * s), bs, UnitPoint);
-                std::wstring rightInfo = L"Kozmos Launcher v" + kzpk::InstalledVersion(g_baseDir, KOZMOS_VERSION) + L"  \u2022  VODKA " + (kz::S.updInstalled.empty() ? std::wstring(L"0.8.1-kozmos4") : kz::S.updInstalled);
+                std::wstring rightInfo = L"Kozmos Launcher v" + kzpk::InstalledVersion(g_baseDir, KOZMOS_VERSION) + L"  \u2022  VODKA " + (kz::S.updInstalled.empty() ? std::wstring(L"0.9.2-kozmos1") : kz::S.updInstalled);
                 g.DrawString(rightInfo.c_str(), -1, &fMeta, RectF(sw - 420.0f * s, fY, 398.0f * s, footBarH), &sfRightMid, &subBr);
             }
 
@@ -277,7 +277,7 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                     Font metaBold(df, std::max(9.4f, 9.8f * s), ds, UnitPoint);
 
                     // Top-Left Single Clean Pill: FasterMP Client Status
-                    const wchar_t* clTxt = kzon::S.clientReady ? L"FasterMP \u0130stemci Haz\u0131r" : L"\u0130stemci Kurulumu Gerekli";
+                    const wchar_t* clTxt = kzon::S.clientReady ? T(L"FasterMP \u0130stemci Haz\u0131r") : T(L"\u0130stemci Kurulumu Gerekli");
                     Color clCol = kzon::S.clientReady ? ui::kGreen : Color(255, 232, 92, 92);
                     REAL clW = ui::TextW(g, clTxt, metaBold) + 42.0f * s;
                     SolidBrush clBg(Color(215, 13, 18, 25));
@@ -302,8 +302,8 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                     Font hTitle(df, 36.0f * s, ds, UnitPoint);
                     Font hSub(bf, std::max(11.0f, 11.6f * s), bs, UnitPoint);
                     REAL midY = py + heroH * 0.31f;
-                    ui::Text(g, L"Online Sunuculara Ba\u011Flan", hTitle, lx, midY, textBr);
-                    ui::Text(g, ui::Ellipsize(g, L"FasterMP altyap\u0131s\u0131yla GTA VI \u00E7ok oyunculu sunuculara kat\u0131l, oyun i\u00E7inde F8 ile sunucu se\u00E7", hSub, pw * 0.64f),
+                    ui::Text(g, T(L"Online Sunuculara Ba\u011Flan"), hTitle, lx, midY, textBr);
+                    ui::Text(g, ui::Ellipsize(g, T(L"FasterMP altyap\u0131s\u0131yla GTA VI \u00E7ok oyunculu sunuculara kat\u0131l, oyun i\u00E7inde F8 ile sunucu se\u00E7"), hSub, pw * 0.64f),
                              hSub, lx, midY + 56.0f * s, subBr);
 
                     // Action Row: Clean single-arrow "Oyna" button + Discord community button
@@ -333,7 +333,7 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                     ui::GlassCard(g, px, rowY, leftW, previewH, 11.0f * s);
                     ui::Text(g, L"Kozmos TR Roleplay", cHeadF, px + 24.0f * s, rowY + 16.0f * s, textBr);
 
-                    const wchar_t* soonTxt = L"YAKINDA  \u2022  GEL\u0130\u015ET\u0130RME S\u00DCR\u00DCYOR";
+                    const wchar_t* soonTxt = T(L"YAKINDA  \u2022  GEL\u0130\u015ET\u0130RME S\u00DCR\u00DCYOR");
                     Font soonF(df, std::max(8.4f, 8.8f * s), ds, UnitPoint);
                     REAL swBadge = ui::TextW(g, soonTxt, soonF) + 22.0f * s;
                     REAL sxBadge = px + leftW - 24.0f * s - swBadge;
@@ -345,14 +345,14 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
 
                     StringFormat sfWrap; sfWrap.SetTrimming(StringTrimmingEllipsisWord);
                     REAL descY = rowY + 50.0f * s;
-                    g.DrawString(L"Kendi T\u00FCrk Roleplay sunucumuzun geli\u015Ftirilmesi h\u0131z kesmeden devam ediyor. A\u00E7\u0131ld\u0131\u011F\u0131nda oyun i\u00E7i F8 listesinden veya tek t\u0131kla do\u011Frudan kat\u0131labileceksin.",
+                    g.DrawString(T(L"Kendi T\u00FCrk Roleplay sunucumuzun geli\u015Ftirilmesi h\u0131z kesmeden devam ediyor. A\u00E7\u0131ld\u0131\u011F\u0131nda oyun i\u00E7i F8 listesinden veya tek t\u0131kla do\u011Frudan kat\u0131labileceksin."),
                                  -1, &rowSubF, RectF(px + 24.0f * s, descY, leftW - 48.0f * s, 54.0f * s), &sfWrap, &subBr);
 
                     // 3 Feature Preview Chips
                     const wchar_t* chips[3] = {
-                        L"3B Cam \u0130\u00E7i Telefon",
-                        L"Sahibinden.tr & Evler",
-                        L"T\u00FCrk Ara\u00E7lar\u0131 & Meslekler"
+                        T(L"3B Cam \u0130\u00E7i Telefon"),
+                        T(L"Sahibinden.tr & Evler"),
+                        T(L"T\u00FCrk Ara\u00E7lar\u0131 & Meslekler")
                     };
                     REAL chipY = rowY + previewH - 46.0f * s;
                     REAL cx = px + 24.0f * s;
@@ -374,11 +374,11 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                 {
                     REAL ky = rowY + previewH + gap;
                     ui::GlassCard(g, px, ky, leftW, keysH, 11.0f * s);
-                    ui::Text(g, L"Online K\u0131sayollar\u0131", cHeadF, px + 24.0f * s, ky + 14.0f * s, textBr);
+                    ui::Text(g, T(L"Online K\u0131sayollar\u0131"), cHeadF, px + 24.0f * s, ky + 14.0f * s, textBr);
                     struct KC { const wchar_t* key; const wchar_t* lbl; };
                     const KC kcs[5] = {
-                        {L"F8", L"Sunucu Listesi"}, {L"T", L"Sohbet"}, {L"N", L"Sesli Sohbet"},
-                        {L"\u2191", L"3B Telefon"}, {L"F10", L"Grafik"}
+                        {L"F8", T(L"Sunucu Listesi")}, {L"T", T(L"Sohbet")}, {L"N", T(L"Sesli Sohbet")},
+                        {L"\u2191", T(L"3B Telefon")}, {L"F10", T(L"Grafik")}
                     };
                     REAL kx = px + 24.0f * s;
                     REAL kMid = ky + keysH * 0.65f;
@@ -397,17 +397,17 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                 // Right Column: Nasıl Bağlanılır? (matching OYNA right card)
                 {
                     ui::GlassCard(g, rx, rowY, rightW, rowH, 11.0f * s);
-                    ui::Text(g, L"Nas\u0131l Ba\u011Flan\u0131l\u0131r?", cHeadF, rx + 24.0f * s, rowY + 16.0f * s, textBr);
-                    g.DrawString(L"Otomatik \u0130zolasyon", -1, &linkF,
+                    ui::Text(g, T(L"Nas\u0131l Ba\u011Flan\u0131l\u0131r?"), cHeadF, rx + 24.0f * s, rowY + 16.0f * s, textBr);
+                    g.DrawString(T(L"Otomatik \u0130zolasyon"), -1, &linkF,
                                  RectF(rx + rightW - 190.0f * s, rowY + 15.0f * s, 166.0f * s, 24.0f * s), &sfRightMid, &greenBr);
 
                     struct KV { const wchar_t* k; const wchar_t* v; Color col; };
                     const KV kvs[5] = {
-                        {L"1. Ad\u0131m", L"Yukar\u0131dan Oyna butonuna bas", ui::kText},
-                        {L"2. Ad\u0131m", L"Oyun a\u00E7\u0131l\u0131nca F8 ile listeyi a\u00E7", th.bright},
-                        {L"3. Ad\u0131m", L"\u0130stedi\u011Fin sunucuyu se\u00E7ip kat\u0131l", ui::kText},
-                        {L"G\u00FCvenlik", L"Tek oyunculu modlar korunur", ui::kGreen},
-                        {L"Kozmos RP", L"Geli\u015Ftirme s\u00FCr\u00FCyor \u2022 Yak\u0131nda 7/24", ui::kGold},
+                        {T(L"1. Ad\u0131m"), T(L"Yukar\u0131dan Oyna butonuna bas"), ui::kText},
+                        {T(L"2. Ad\u0131m"), T(L"Oyun a\u00E7\u0131l\u0131nca F8 ile listeyi a\u00E7"), th.bright},
+                        {T(L"3. Ad\u0131m"), T(L"\u0130stedi\u011Fin sunucuyu se\u00E7ip kat\u0131l"), ui::kText},
+                        {T(L"G\u00FCvenlik"), T(L"Tek oyunculu modlar korunur"), ui::kGreen},
+                        {L"Kozmos RP", T(L"Geli\u015Ftirme s\u00FCr\u00FCyor \u2022 Yak\u0131nda 7/24"), ui::kGold},
                     };
                     REAL ky = rowY + 54.0f * s;
                     REAL avail = std::max(160.0f * s, rowH - 96.0f * s);
@@ -425,7 +425,7 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                     }
 
                     REAL fY = rowY + rowH - 30.0f * s;
-                    g.DrawString(L"Online moddan \u00E7\u0131k\u0131nca tek oyunculu modlar otomatik geri y\u00FCklenir.",
+                    g.DrawString(T(L"Online moddan \u00E7\u0131k\u0131nca tek oyunculu modlar otomatik geri y\u00FCklenir."),
                                  -1, &rowSubF, RectF(rx + 18.0f * s, fY - 2.0f * s, rightW - 36.0f * s, 22.0f * s), &sfCenter, &dimBr);
                 }
             } else if (g_navPage == NAV_ANASAYFA) {
@@ -446,17 +446,17 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                 ui::GlassCard(g, px, py, leftW, ph, 11.0f * s);
                 REAL pad = 26.0f * s;
                 REAL ly = py + pad;
-                ui::Text(g, T(L"Kozmos v1.1.3 Yenilikler"), titleF, px + pad, ly - 2.0f * s, textBr);
+                ui::Text(g, T(L"Kozmos v1.1.4 Yenilikler"), titleF, px + pad, ly - 2.0f * s, textBr);
                 ui::Text(g, T(L"G\u00FCncelleme notlar\u0131 ve son geli\u015Ftirmeler"), subF, px + pad, ly + 33.0f * s, subBr);
                 ly += 66.0f * s;
 
                 struct Note { const wchar_t* tag; const wchar_t* head; const wchar_t* desc; Color col; };
                 const Note notes[4] = {
+                    {L"\u00C7EV\u0130R\u0130 & F10", L"8 Dilde Tam Aray\u00FCz ve A\u00E7\u0131klamalar",
+                     L"Oyun i\u00E7i F10 Grafik, Ekran, Kontroller ve Geli\u015Fmi\u015F sekmelerindeki t\u00FCm sa\u011F panel a\u00E7\u0131klamalar\u0131 8 dile tamamland\u0131.",
+                     th.bright},
                     {L"\u00C7EK\u0130RDEK", L"Kozmos \u00C7ekirdek 0.9.2-kozmos1",
                      L"184 g\u00FCncel shader-replace dosyas\u0131yla yol, \u0131\u015F\u0131k, g\u00F6lge ve teker/ara\u00E7 yan y\u00FCzey kaymas\u0131 d\u00FCzeltildi (2X kare olu\u015Fturma, VRS kapal\u0131).",
-                     th.bright},
-                    {L"TOPLULUK", L"Canl\u0131 Topluluk, Yan\u0131tlar & \u00C7eviri",
-                     L"Benzersiz hesap, mesaj/yan\u0131t payla\u015F\u0131m\u0131, anl\u0131k dil \u00E7evirisi, sunucu i\u00E7i k\u00FCf\u00FCr/reklam/link korumas\u0131 ve g\u00FCvenli GM denetimi aktif.",
                      Color(255, 108, 172, 255)},
                     {L"POL\u0130S MODU", L"Opsiyonel & Varsay\u0131lan Kapal\u0131 (F3)",
                      L"Polis Modu art\u0131k varsay\u0131lan kapal\u0131 gelir; oyun i\u00E7inde F3'ten canl\u0131 a\u00E7\u0131l\u0131r. Kapal\u0131yken Taksi & Polis arac\u0131 da kapan\u0131r.",

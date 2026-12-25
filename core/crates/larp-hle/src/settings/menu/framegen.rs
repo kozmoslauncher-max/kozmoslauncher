@@ -31,8 +31,8 @@ pub(super) struct Report {
 }
 
 impl Report {
-    fn blocked(tag: &str, applies: &'static str, notice: String) -> Self {
-        Report { tag: Some(tag.into()), notice: Some(notice), applies: Some(applies), blocked: true }
+    fn blocked(tag: &'static str, applies: &'static str, notice: String) -> Self {
+        Report { tag: Some(tr::ui(tag).into()), notice: Some(notice), applies: Some(tr::ui(applies)), blocked: true }
     }
 }
 
@@ -51,17 +51,17 @@ pub(super) fn facts(s: &State, key: &str) -> Vec<(String, String)> {
         return Vec::new();
     }
     let live = &s.menu.frame_gen;
-    let running = live.running.map_or_else(|| "Off".into(), |(b, rate)| format!("{} {rate}x", b.name()));
+    let running = live.running.map_or_else(|| tr::framegen_str("Off").into(), |(b, rate)| format!("{} {rate}x", b.name()));
     let mut ready = live.ready().map(Backend::name).collect::<Vec<_>>().join(", ");
     if ready.is_empty() {
-        ready = "None".into();
+        ready = tr::framegen_str("None").into();
     }
-    vec![("Generating now".into(), running), ("Ready now".into(), ready)]
+    vec![(tr::ui("Generating now").into(), running), (tr::ui("Ready now").into(), ready)]
 }
 
 /// Auto with the generator it resolves to in this session.
 pub(super) fn auto_label(live: &Live) -> String {
-    format!("Auto ({})", live.auto.map_or("none", Backend::name))
+    tr::auto_gen(live.auto.map_or("none", Backend::name))
 }
 
 /// The generator's row stands on Auto.
@@ -99,7 +99,7 @@ fn in_session(live: &Live, c: Choice) -> Option<Backend> {
 fn generator(live: &Live, c: Choice) -> Report {
     let Some(backend) = c.saved else {
         if live.xess_presents() && c.run.is_some() {
-            let text = "XeSS stays on until you restart the game. Auto then picks DLSS or FSR.";
+            let text = tr::framegen_str("XeSS stays on until you restart the game. Auto then picks DLSS or FSR.");
             return Report::blocked("Restart required", "After a restart", text.into());
         }
         return if live.auto.is_none() { none(live) } else { loaded(live, c) };
@@ -118,9 +118,9 @@ fn loaded(live: &Live, c: Choice) -> Report {
             && let Err(why @ (Blocked::Startup | Blocked::NeedsUnlock | Blocked::NotInstalled)) = live.of(Backend::Dlss)
         {
             let hint = if why == Blocked::NotInstalled {
-                format!("Auto uses FSR this session. {}", reason(Backend::Dlss, why))
+                format!("{} {}", tr::framegen_str("Auto uses FSR this session."), reason(Backend::Dlss, why))
             } else {
-                "Auto uses FSR this session. For DLSS, check the frame generation settings in the launcher and restart the game.".into()
+                tr::framegen_str("Auto uses FSR this session. For DLSS, check the frame generation settings in the launcher and restart the game.").into()
             };
             report.notice = Some(match report.notice {
                 Some(limit) => format!("{limit} {hint}"),
@@ -132,7 +132,7 @@ fn loaded(live: &Live, c: Choice) -> Report {
     Report::blocked(
         "Not running",
         "With upscaling on",
-        "Turn on DLSS, FSR or XeSS upscaling. Frame generation needs it.".into(),
+        tr::framegen_str("Turn on DLSS, FSR or XeSS upscaling. Frame generation needs it.").into(),
     )
 }
 
@@ -148,12 +148,24 @@ fn multiplier(live: &Live, c: Choice) -> Report {
     if let Some(next) = c.saved.filter(|&saved| saved != backend)
         && report.notice.is_none()
     {
-        let then = match live.of(next) {
+        report.notice = Some(match live.of(next) {
             // A restart alone does not bring it, so do not promise it.
-            Err(why) if !why.restart() => reason(next, why),
-            _ => format!("{} then takes over.", next.name()),
-        };
-        report.notice = Some(format!("{} is used until you restart the game. {then}", backend.name()));
+            Err(why) if !why.restart() => format!(
+                "{} {}",
+                match larp_overlay::lang() {
+                    larp_overlay::Lang::Tr => format!("Oyunu yeniden başlatana kadar {} kullanılır.", backend.name()),
+                    larp_overlay::Lang::De => format!("Bis zum Neustart bleibt {} aktiv.", backend.name()),
+                    larp_overlay::Lang::Fr => format!("{} reste actif jusqu'au redémarrage.", backend.name()),
+                    larp_overlay::Lang::Es => format!("Se usa {} hasta reiniciar el juego.", backend.name()),
+                    larp_overlay::Lang::Pt => format!("{} fica ativo até reiniciar o jogo.", backend.name()),
+                    larp_overlay::Lang::Ru => format!("До перезапуска работает {}.", backend.name()),
+                    larp_overlay::Lang::Zh => format!("重启游戏前继续使用 {}。", backend.name()),
+                    larp_overlay::Lang::En => format!("{} is used until you restart the game.", backend.name()),
+                },
+                reason(next, why)
+            ),
+            _ => tr::wait_restart_notice(backend.name(), next.name()),
+        });
     }
     report
 }
@@ -165,19 +177,12 @@ fn limit(live: &Live, c: Choice) -> Report {
     if c.rate <= most {
         return Report::default();
     }
-    let why = match (backend, live.dlss_stack) {
-        (Backend::Fsr, _) => format!("FSR supports up to {most}x."),
-        (Backend::Xess, _) => format!("XeSS supports up to {most}x on this GPU."),
-        (Backend::Dlss, DlssStack::Native) if most == 2 => {
-            "On RTX 40, 3x and 4x need Unlock frame generation in the launcher and a restart.".into()
-        }
-        (Backend::Dlss, DlssStack::Int8) => format!("DLSS INT8 supports up to {most}x on this GPU."),
-        (Backend::Dlss, _) => format!("DLSS supports up to {most}x on this GPU and driver."),
-    };
-    let runs = if live.running == Some((backend, most)) { "Active" } else { "Runs" };
+    let is_unlocker_rtx40 = backend == Backend::Dlss && live.dlss_stack == DlssStack::Native && most == 2;
+    let is_int8 = backend == Backend::Dlss && live.dlss_stack == DlssStack::Int8;
+    let active = live.running == Some((backend, most));
     Report {
-        tag: Some(format!("{most}x maximum")),
-        notice: Some(format!("{runs} at {most}x. {why}")),
+        tag: Some(tr::max_rate(most)),
+        notice: Some(tr::rate_cap_notice(active, most, backend.name(), is_unlocker_rtx40, is_int8)),
         ..Report::default()
     }
 }
@@ -195,19 +200,14 @@ fn none(live: &Live) -> Report {
 fn reason(backend: Backend, why: Blocked) -> String {
     let name = backend.name();
     match why {
-        Blocked::Startup => format!("{name} loads only when the game starts. Restart the game to use it."),
-        Blocked::XessChosen => format!("XeSS was chosen when the game started. Restart the game to use {name}."),
-        Blocked::NeedsUnlock => format!(
-            "{name} was not loaded when the game started. On RTX 20 and 30, turn on Unlock frame generation or DLSS \
-             INT8 in the launcher, then restart the game."
-        ),
-        Blocked::NotInstalled => {
-            format!("{name} frame generation is not installed. Install it under System in the launcher, then restart the game.")
-        }
-        Blocked::RequiresNvidia => format!("{name} needs an NVIDIA RTX GPU."),
-        Blocked::Stopped => format!("{name} stopped after repeated errors. Restart the game to try it again."),
-        Blocked::NoUpscaler => "Turn on DLSS, FSR or XeSS upscaling, then restart the game.".into(),
-        Blocked::GameBuild => "Frame generation does not support this game build.".into(),
+        Blocked::Startup => tr::blocked_reason(name, "startup"),
+        Blocked::XessChosen => tr::blocked_reason(name, "xess"),
+        Blocked::NeedsUnlock => tr::blocked_reason(name, "unlock"),
+        Blocked::NotInstalled => tr::blocked_reason(name, "missing"),
+        Blocked::RequiresNvidia => tr::blocked_reason(name, "nvidia"),
+        Blocked::Stopped => tr::blocked_reason(name, "stopped"),
+        Blocked::NoUpscaler => tr::blocked_reason(name, "noupscaler"),
+        Blocked::GameBuild => tr::blocked_reason(name, "build"),
         Blocked::Unsupported(advice) => advice.into(),
     }
 }
@@ -223,9 +223,9 @@ fn blocked(live: &Live, backend: Backend, why: Blocked) -> Report {
     // What still works without leaving the game.
     let instead = match live.running {
         // Only a switch to or from XeSS leaves the generator before it on.
-        Some((running, _)) if running != backend && [running, backend].contains(&Backend::Xess) => format!(" Until then, {} keeps running.", running.name()),
+        Some((running, _)) if running != backend && [running, backend].contains(&Backend::Xess) => tr::pick_instead(running.name(), true),
         _ => live.ready().find(|&b| b != backend)
-            .map_or_else(String::new, |b| format!(" To use frame generation now, pick {}.", b.name())),
+            .map_or_else(String::new, |b| tr::pick_instead(b.name(), false)),
     };
     Report::blocked(tag, applies, reason(backend, why) + &instead)
 }

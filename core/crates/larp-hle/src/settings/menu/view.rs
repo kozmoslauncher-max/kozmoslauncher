@@ -44,7 +44,7 @@ pub(super) fn build(s: &mut State) -> SettingsView {
     let mut rows = Vec::new();
     let mut items = Vec::new();
     if Tab::ALL[page] == Tab::DualSense && !s.menu.playstation {
-        rows.push(Row::Heading { title: catalog::FOR_PLAYSTATION.into(), note: None, major: false });
+        rows.push(Row::Heading { title: tr::note(catalog::FOR_PLAYSTATION).into(), note: None, major: false });
         items.push(None);
     }
     for group in catalog::groups(Tab::ALL[page]) {
@@ -178,12 +178,12 @@ fn setting(s: &State, item: Item) -> Setting {
             } else if opt.env.is_some() && !def.at_launch() {
                 Some(tr::ui("Environment").into())
             } else if opt.held().is_some() {
-                Some("Raw reflections".into())
+                Some(tr::ui("Raw reflections").into())
             } else if waits_for_start(s, opt, saved) {
                 Some(tr::ui("Next start").into())
             } else if follows(s, opt) {
                 // Its slider has only room for a number.
-                Some(FOLLOWS.into())
+                Some(tr::ui(FOLLOWS).into())
             } else {
                 None
             };
@@ -220,10 +220,10 @@ fn setting(s: &State, item: Item) -> Setting {
             Setting { label: tr::label(controls::words(id).0).into(), control, tag, changed }
         }
         Item::Pad(at) => {
-            let label = catalog::pad_words(at).label.into();
+            let label = tr::label(catalog::pad_words(at).label).into();
             let layout = change::Layout::read(s);
             let Some(a) = change::pad_action(at) else {
-                let text = if s.menu.armed { "Press again to reset" } else { "Reset" };
+                let text = if s.menu.armed { tr::ui("Press again to reset") } else { tr::ui("Reset") };
                 return Setting { label, control: Control::Button(text.into()), tag: None, changed: layout.any_moved() };
             };
             // The buttons that do the action, as a key row shows its keys.
@@ -238,7 +238,7 @@ fn setting(s: &State, item: Item) -> Setting {
 fn fixed_info(title: &str, about: &str, var: &str) -> Info {
     Info {
         title: title.into(),
-        about: format!("{about} The environment variable {var} fixes this value."),
+        about: tr::fixed_env(about, var),
         ..Info::default()
     }
 }
@@ -281,23 +281,29 @@ fn info(s: &State, item: Item) -> Info {
         }
         Item::Control(id) => {
             let (label, about) = controls::words(id);
+            let loc_label = tr::label(label);
+            let loc_about = tr::control_about(label, about);
             if let Some((var, _)) = controls::fixed(id) {
-                return fixed_info(label, about, var);
+                return fixed_info(loc_label, &loc_about, var);
             }
             if id == Id::ResetDefaults {
-                return Info { title: label.into(), about: about.into(), ..Info::default() };
+                return Info { title: loc_label.into(), about: loc_about, ..Info::default() };
             }
-            let applies = if controls::next_start(id) { "Next start" } else { "Now" };
+            let applies = if controls::next_start(id) { tr::ui("Next start") } else { tr::ui("Now") };
             let reset = s.menu.shown_index(item).is_some() || !controls::is_default(id);
-            (label, about.into(), applies, controls::default_text(id), reset)
+            let def_raw = controls::default_text(id);
+            let default = tr::choice(&def_raw).map(str::to_owned).unwrap_or(def_raw);
+            (loc_label, loc_about, applies, default, reset)
         }
         Item::Pad(at) => {
             let words = catalog::pad_words(at);
+            let loc_label = tr::label(words.label);
+            let loc_about = tr::pad_about(words.about);
             let Some(a) = change::pad_action(at) else {
-                return Info { title: words.label.into(), about: words.about.into(), ..Info::default() };
+                return Info { title: loc_label.into(), about: loc_about, ..Info::default() };
             };
             let default = crate::modules::gameinput::remap::name(a.button).to_owned();
-            (words.label, words.about.to_owned(), "Now", default, change::Layout::read(s).moved(&a))
+            (loc_label, loc_about, tr::ui("Now"), default, change::Layout::read(s).moved(&a))
         }
     };
     facts.insert(0, (tr::ui("Applies").into(), applies.into()));
@@ -307,11 +313,11 @@ fn info(s: &State, item: Item) -> Info {
 
 pub(super) fn status(s: &State, item: Item) -> Option<Status> {
     let text = match item {
-        Item::Control(_) if s.menu.rebind.is_some() => "Press a key or Mouse1 to Mouse5.".into(),
-        Item::Control(_) => controls::active().err()?.to_owned(),
-        Item::Pad(_) if s.menu.pad_rebind.is_some() => "Press a controller button within 5 seconds. Esc cancels.".into(),
+        Item::Control(_) if s.menu.rebind.is_some() => tr::ui("Press a key or Mouse1 to Mouse5.").into(),
+        Item::Control(_) => tr::ui(controls::active().err()?).to_owned(),
+        Item::Pad(_) if s.menu.pad_rebind.is_some() => tr::ui("Press a controller button within 5 seconds. Esc cancels.").into(),
         Item::Pad(_) if !crate::mouselook::pad_screens_supported() => {
-            "Button remapping is not active on this game version. Your choices are saved.".into()
+            tr::ui("Button remapping is not active on this game version. Your choices are saved.").into()
         }
         Item::Pad(_) => return None,
         Item::Option(key) => {
@@ -322,16 +328,16 @@ pub(super) fn status(s: &State, item: Item) -> Option<Status> {
             }
             if s.manager.is_none() && opt.def.target.in_block() && !opt.def.at_launch() {
                 return Some(Status {
-                    text: "This game build cannot apply this setting.".into(),
+                    text: tr::ui("This game build cannot apply this setting.").into(),
                     problem: true,
                 });
             }
             if framegen::report(s, key).blocked && s.menu.frame_gen.running.is_none() {
-                return Some(Status { text: "Frame generation is not running.".into(), problem: true });
+                return Some(Status { text: tr::ui("Frame generation is not running.").into(), problem: true });
             }
             if waits_for_start(s, opt, opt.wanted) {
                 let running = opt.running.map(|i| opt.def.choices[i].value).or_else(|| default_value(s, opt));
-                format!("This run: {}", value(opt, running))
+                tr::this_run(&value(opt, running))
             } else {
                 crate::settings::ours_status(opt.def)
             }

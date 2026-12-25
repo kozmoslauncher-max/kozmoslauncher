@@ -28,7 +28,7 @@
 #define WM_KZ_HS_DONE (WM_APP + 46)
 
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.1.3"
+#define KOZMOS_VERSION L"1.1.4"
 #endif
 
 namespace kz {
@@ -1057,7 +1057,7 @@ static void Build() {
     S.rows.push_back(MkChoice(R_PRESET, T_GRAFIK, T(L"Kalite Paketi"), T(L"G\u00F6lge, \u0131\u015F\u0131k, yans\u0131ma, mesafe ayarlar\u0131n\u0131 toplu se\u00E7" L"er"),
         {{T(L"D\u00FC\u015F\u00FCk"), "dusuk"}, {T(L"Orta"), "orta"}, {T(L"Y\u00FCksek"), "yuksek"}, {L"Ultra", "ultra"}, {T(L"\u00D6zel"), "ozel"}}));
     S.rows.push_back(MkChoice(R_UPSCALER, T_GRAFIK, T(L"\u00D6l\u00E7" L"ekleyici"),
-        isAmd ? L"AMD Radeon: XeSS (onerilen) veya FSR" : L"NVIDIA: DLSS | AMD / Intel: XeSS veya FSR",
+        isAmd ? T(L"AMD Radeon: XeSS (\u00F6nerilen) veya FSR") : T(L"NVIDIA: DLSS | AMD / Intel: XeSS veya FSR"),
         isAmd
             ? std::vector<Opt>{{L"XeSS", "xess"}, {L"FSR", "fsr"}, {T(L"Oyunun Kendi"), "default"}}
             : std::vector<Opt>{{L"DLSS", "dlss"}, {L"XeSS", "xess"}, {L"FSR", "fsr"}, {T(L"Oyunun Kendi"), "default"}}));
@@ -2914,7 +2914,9 @@ static void DrawModsCatalog(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REA
             mm.keys = L"Yeniden ba\u015Flat\u0131nca aktif olur  \u2022  RPF Profili";
             mm.desc = m.on
                 ? L"Tam paket A\u00C7IK: Ford Focus Polis, Fiat Egea Taksi v5 ve 6 sivil ara\u00E7 (Passat, Megane IV, BMW G20, Leon FR, Golf R, Civic EK9) + T\u00FCrk plakalar\u0131 aktif."
-                : L"Sivil ara\u00E7lar KAPALI (police_only): Yaln\u0131zca Ford Focus Polis ve Fiat Egea Taksi v5 + T\u00FCrk plakalar\u0131 aktif kal\u0131r; 6 sivil ara\u00E7 orijinal vanilya halindedir.";
+                : (polDllOn
+                    ? L"Sivil ara\u00E7lar KAPALI (police_only): Yaln\u0131zca Ford Focus Polis ve Fiat Egea Taksi v5 + T\u00FCrk plakalar\u0131 aktif kal\u0131r; 6 sivil ara\u00E7 orijinal vanilya halindedir."
+                    : L"Ara\u00E7 Modu ve Polis Modu kapal\u0131: t\u00FCm ara\u00E7lar orijinal vanilya halinde \u00E7al\u0131\u015F\u0131r.");
         } else if (!_wcsicmp(m.name.c_str(), L"KozmosMenu")) {
             mm.cat = 2; mm.cTop = Color(255, 56, 118, 242); mm.cBot = Color(255, 34, 78, 198); mm.iconKind = 4;
             mm.title = L"Kozmos Men\u00FC (F4)";
@@ -3086,7 +3088,7 @@ static void DrawModsCatalog(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REA
     }
     g_hitZones.push_back({HIT_MOD_TOGGLE_SEL, RectF(dx + pad, tbY, detW - pad * 2, 38.0f * s)});
 
-    const wchar_t* warnMsg = T(L"Mod de\u011Fi\u015Fiklikleri oyun kapal\u0131yken g\u00FCvenle uygulan\u0131r. Ara\u00E7 Modu kapand\u0131\u011F\u0131nda Ford Polis & Egea Taksi korunur.");
+    const wchar_t* warnMsg = T(L"Mod de\u011Fi\u015Fiklikleri oyun kapal\u0131yken g\u00FCvenle uygulan\u0131r. Polis Modu kapal\u0131yken Taksi & Polis arac\u0131 da kapal\u0131 kal\u0131r.");
     bool isHs = !_wcsicmp(cur.m->name.c_str(), L"homestead");
     REAL warnW = detW - pad * 2.0f;
     REAL warnH = 44.0f * s;
