@@ -143,7 +143,7 @@ inline int FindFirst4Digit(const std::wstring& u, size_t start) {
 
 inline int EstimateCpuHighFps(const Hw& h) {
     int t = h.threads > 0 ? h.threads : 8;
-    double base = (t >= 24) ? 46.0 : (t >= 20) ? 42.0 : (t >= 16) ? 38.0 : (t >= 12) ? 31.0 : (t >= 8) ? 25.0 : (t >= 6) ? 21.0 : 16.0;
+    double base = (t >= 24) ? 48.0 : (t >= 20) ? 44.0 : (t >= 16) ? 40.0 : (t >= 12) ? 34.0 : (t >= 8) ? 26.0 : (t >= 6) ? 21.0 : 16.0;
     std::wstring u = UpperW(h.cpuName);
     double ipc = 1.00;
     size_t pr = u.find(L"RYZEN");
@@ -318,8 +318,6 @@ inline SimResult Simulate(const Hw& h, int mode, int level, const std::string& r
         s.targetFps = (s.estBaseFps >= 32) ? 40 : 30;
     } else if (mode == 1 && h.monHz >= 120 && (h.bottleneckClass >= 2 || s.estBaseFps >= 45)) {
         s.targetFps = 120;
-    } else if (mode == 1 && h.monHz >= 90 && (h.bottleneckClass >= 2 || s.estBaseFps >= 36)) {
-        s.targetFps = 90;
     } else {
         s.targetFps = 60;
     }
@@ -332,15 +330,13 @@ inline SimResult Simulate(const Hw& h, int mode, int level, const std::string& r
             s.fg = canFg2x ? "2x" : "off";
         }
     } else {
-        // Akicilik: yuksek Hz'de 4X / 3X MFG, 60-75 Hz'de gereksiz 4X yok
-        if (h.monHz <= 75) {
-            s.fg = (s.estBaseFps >= 52) ? "off" : (canFg2x ? "2x" : "off");
-        } else if (s.estBaseFps >= 56) {
-            s.fg = (canMfg3x && h.monHz >= 165) ? "3x" : (canFg2x ? "2x" : "off");
-        } else if (!entryPc) {
-            s.fg = canMfg4x ? "4x" : (canMfg3x ? "3x" : (canFg2x ? "2x" : "off"));
+        // Akicilik: donme/tekerlek ve arac yan yuzeylerinde 3X-4X interpolasyon kaymasini onlemek icin temiz 2X varsayilan
+        if (h.monHz <= 75 && s.estBaseFps >= 52) {
+            s.fg = "off";
+        } else if (h.rtxGen >= 50 && s.estBaseFps >= 60 && h.monHz >= 180) {
+            s.fg = "3x";
         } else {
-            s.fg = canMfg3x ? "3x" : (canFg2x ? "2x" : "off");
+            s.fg = canFg2x ? "2x" : "off";
         }
     }
 

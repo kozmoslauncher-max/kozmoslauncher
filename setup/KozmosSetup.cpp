@@ -35,7 +35,7 @@
 #include "KozmosSafe.h"   // 8 GB VRAM / AMD guvenli profil (launcher ile ortak)
 #include "KozmosClean.h"  // kayitlara dokunmadan cakisim / eski shader temizligi
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.1.2"
+#define KOZMOS_VERSION L"1.1.3"
 #endif
 #include "kz_fx.h"
 
@@ -49,7 +49,7 @@ using namespace Gdiplus;
 #pragma comment(lib, "uuid.lib")
 #endif
 
-static const char* kVodkaVersion = "0.8.1-kozmos4";  // Kozmos Cekirdek (pakette gelir; VODKA v0.8.1 tabanli)
+static const char* kVodkaVersion = "0.9.2-kozmos1";  // Kozmos Cekirdek (pakette gelir; VODKA v0.9.2 tabanli)
 // Kozmos Menu (MIT lisansli menu tabani + Kozmos temasi/Turkcesi); pakete dahil, test edilip onaylanan surum
 static const char* kMenuVersion = "0.12.0-alpha";
 static const char* kMenuZipSha = "cae30419f28cccc600ffda81b626aa2141324d5e43047840299684163c37ce50";
@@ -974,8 +974,8 @@ static void WriteConfigs() {
         "frame_generation = " + fg + "\r\nframe_generator = " + fgen + "\r\n"
         + std::string(nv ? "reflex = boost\r\n" : "")
         + std::string((safe.amd || !safe.allowNeural) ? "neural_rendering = off\r\n" : "")
-        + "frame_warp = off\r\nrain_fix = on\r\ntexture_detail = " + tex + "\r\nmotion_blur = off\r\n"
-        "\r\n[untested]\r\n";
+        + "frame_warp = off\r\nrain_fix = off\r\ntexture_detail = " + tex + "\r\nmotion_blur = off\r\n"
+        "\r\n[untested]\r\nvrs_enabled = off\r\n";
     for (int i = 0; i < 29; ++i) {
         const char* qv = q2[t][i];
         if (safe.rtLow && !strcmp(qk[i], "rt_dynamic_shadows")) qv = "off";
@@ -1004,6 +1004,15 @@ static void WriteConfigs() {
     }
     MkDirs(d + L"\\mods");
     MkDirs(d + L"\\data\\7952987A\\saves");
+    MkDirs(d + L"\\kozmos\\state");
+    {
+        std::wstring mtIni = d + L"\\kozmos\\state\\mod-toggles.ini";
+        if (!Exists(mtIni)) {
+            WriteText(mtIni, "[Mods]\r\npolice=0\r\nvehicles=0\r\ndublaj=1\r\naltyazi=1\r\nmenu=1\r\nspotify=1\r\ncoop=1\r\nkeys=1\r\n");
+        }
+        WriteIfMissing(d + L"\\kozmos\\state\\polis-opsiyon-v113.ok", "ok\r\n");
+        WriteIfMissing(d + L"\\kozmos\\state\\fg-clean-v113.ok", "ok\r\n");
+    }
 
     // MFG-Unlocker Backspace overlay kalici olarak devre disi (ToggleKey=254)
     if (IsDir(d + L"\\vodka\\mfg")) {

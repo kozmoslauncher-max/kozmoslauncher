@@ -37,8 +37,9 @@ $env:LARP_CACHE_DIR = Join-Path $here 'cache-vodka'
 $env:LARP_DATA_DIR = Join-Path $here 'data'
 $env:LARP_MODS_DIR = Join-Path $here 'mods'
 # Kozmos Online / TR RP (FasterMP / SixM) siki beyaz-liste izolasyonu (dis mod & hile engeli)
+# KozmosRpfMods (mod arabalari) ve KozmosSpotify (Home) bilerek yok: online'da herkes oyunun kendi dosyalarini kullanir.
 $kzOnlineClientDir = Join-Path $here 'kozmos\online\client'
-$kzOnlineWhitelist = @('sixm.dll', 'sixm_host.dll', 'ViceHook.dll', 'KozmosRpfMods.dll', 'KozmosKeys.asi', 'KozmosSpotify.asi')
+$kzOnlineWhitelist = @('sixm.dll', 'sixm_host.dll', 'ViceHook.dll', 'KozmosKeys.asi')
 $kzOnlineActivated = $false
 function Restore-KozmosSingleplayerMods {
     foreach ($dm in @('sixm.dll', 'sixm_host.dll')) {
@@ -53,6 +54,8 @@ function Restore-KozmosSingleplayerMods {
         $origPath = Join-Path $env:LARP_MODS_DIR $origName
         if (-not (Test-Path -LiteralPath $origPath -PathType Leaf)) {
             Move-Item -LiteralPath $_.FullName -Destination $origPath -Force -ErrorAction SilentlyContinue
+        } else {
+            Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
         }
     }
 }
@@ -66,10 +69,10 @@ if ($Online) {
     Get-ChildItem -LiteralPath $env:LARP_MODS_DIR -File -ErrorAction SilentlyContinue | Where-Object {
         ($_.Extension -ieq '.asi' -or $_.Extension -ieq '.dll') -and ($wlLower -notcontains $_.Name.ToLowerInvariant())
     } | ForEach-Object {
+        # Onceki oyundan kalan .online_hold varsa eskidir; silinmezse mod online'da acik kaliyordu.
         $held = "$($_.FullName).online_hold"
-        if (-not (Test-Path -LiteralPath $held -PathType Leaf)) {
-            Move-Item -LiteralPath $_.FullName -Destination $held -Force
-        }
+        if (Test-Path -LiteralPath $held -PathType Leaf) { Remove-Item -LiteralPath $held -Force }
+        Move-Item -LiteralPath $_.FullName -Destination $held -Force
     }
     Copy-Item -LiteralPath $srcSixm -Destination (Join-Path $env:LARP_MODS_DIR 'sixm.dll') -Force
     Copy-Item -LiteralPath $srcHost -Destination (Join-Path $env:LARP_MODS_DIR 'sixm_host.dll') -Force
@@ -160,10 +163,13 @@ if (-not $isAmd) {
     if ($settingsText -match '(?m)^\s*frame_generation\s*=\s*(5|6)x\b') {
         $fgFixedMult = [int]$Matches[1]
     }
+    $effFg = if ($env:LARP_FRAME_GENERATION) { $env:LARP_FRAME_GENERATION.Trim().ToLowerInvariant() } elseif ($settingsText -match '(?m)^\s*frame_generation\s*=\s*(\S+)') { $Matches[1].Trim().ToLowerInvariant() } else { 'off' }
+    if ((-not (Test-Path -LiteralPath (Join-Path $here 'kozmos\state\fg-clean-v113.ok') -PathType Leaf)) -and ($effFg -in @('3x', '4x', '5x', '6x'))) { $effFg = '2x' }
+    $needMfgUnlocker = ($effFg -in @('3x', '4x', '5x', '6x'))
     $mfgDll = Join-Path $vodkaDir 'mfg\MFGUnlocker.dll'
     $hasLegacyDxgi = (Test-Path -LiteralPath (Join-Path $vodkaDir 'dxgi.dll') -PathType Leaf) -or (Test-Path -LiteralPath (Join-Path $here 'dxgi.dll') -PathType Leaf)
     $int8Active = $env:LARP_DLSS_INT8 -and ($env:LARP_DLSS_INT8 -ne 'off')
-    if ($isNvidia -and (Test-Path -LiteralPath $mfgDll -PathType Leaf) -and (-not $hasLegacyDxgi) -and (-not $int8Active) -and (-not $isRtx50)) {
+    if ($isNvidia -and $needMfgUnlocker -and (Test-Path -LiteralPath $mfgDll -PathType Leaf) -and (-not $hasLegacyDxgi) -and (-not $int8Active) -and (-not $isRtx50)) {
         $mfgIni = Join-Path $vodkaDir 'RTX40MFG-UI.ini'
         try {
             if (-not (Test-Path -LiteralPath $mfgIni -PathType Leaf)) {
@@ -213,8 +219,11 @@ if (-not $isAmd) {
             }
         } catch {}
         $env:LARP_MFG_UNLOCKER = $mfgDll
-    } elseif ($isNvidia -and $fgFixedMult -ge 5 -and -not $env:LARP_FRAME_GENERATION) {
-        $env:LARP_FRAME_GENERATION = '4x'
+    } else {
+        Remove-Item Env:LARP_MFG_UNLOCKER -ErrorAction SilentlyContinue
+        if ($isNvidia -and $fgFixedMult -ge 5 -and -not $env:LARP_FRAME_GENERATION) {
+            $env:LARP_FRAME_GENERATION = '4x'
+        }
     }
 } else {
     # AMD Radeon: NVIDIA yollari kesinlikle kapali ve gizli kalir
@@ -405,9 +414,39 @@ if (Test-Path -LiteralPath $kmSettings -PathType Leaf) {
     } catch {}
 }
 
+# v1.1.3 tek seferlik migrasyon: Polis Modu varsayilan kapali (F3'ten canli acilir; kapaliyken Taksi & Polis araci da kapali)
+$kzStateDir = Join-Path $here 'kozmos\state'
+$kzModIni = Join-Path $kzStateDir 'mod-toggles.ini'
+$kzPolisMig = Join-Path $kzStateDir 'polis-opsiyon-v113.ok'
+if (-not (Test-Path -LiteralPath $kzPolisMig -PathType Leaf)) {
+    try {
+        New-Item -ItemType Directory -Path $kzStateDir -Force | Out-Null
+        if (Test-Path -LiteralPath $kzModIni -PathType Leaf) {
+            $mtRaw = [System.IO.File]::ReadAllText($kzModIni, [System.Text.Encoding]::UTF8)
+            $mtNew = $mtRaw
+            if ($mtNew -match '(?m)^police\s*=') { $mtNew = [regex]::Replace($mtNew, '(?m)^police\s*=.*$', 'police=0') }
+            else { $mtNew = ($mtNew.TrimEnd() + "`r`npolice=0`r`n") }
+            if ($mtNew -match '(?m)^vehicles\s*=') { $mtNew = [regex]::Replace($mtNew, '(?m)^vehicles\s*=.*$', 'vehicles=0') }
+            else { $mtNew = ($mtNew.TrimEnd() + "`r`nvehicles=0`r`n") }
+            if ($mtNew -ne $mtRaw) { [System.IO.File]::WriteAllText($kzModIni, $mtNew, [System.Text.UTF8Encoding]::new($false)) }
+        } else {
+            [System.IO.File]::WriteAllText($kzModIni, "[Mods]`r`npolice=0`r`nvehicles=0`r`ndublaj=1`r`naltyazi=1`r`nmenu=1`r`nspotify=1`r`ncoop=1`r`nkeys=1`r`n", [System.Text.UTF8Encoding]::new($false))
+        }
+        [System.IO.File]::WriteAllText($kzPolisMig, "ok`r`n", [System.Text.UTF8Encoding]::new($false))
+    } catch {}
+}
+$kzPoliceOn = $false
+if (Test-Path -LiteralPath $kzModIni -PathType Leaf) {
+    try {
+        $mtChk = [System.IO.File]::ReadAllText($kzModIni, [System.Text.Encoding]::UTF8)
+        if ($mtChk -match '(?m)^police\s*=\s*1\s*$') { $kzPoliceOn = $true }
+    } catch {}
+}
+
 # Sync staged Police Mod from kozmos\tools\polis if present and guard [RadioActions] against W/A binding
+# Online'da calismaz: yoksa beyaz listenin kapattigi polis modunu geri koyar (mod arabalari ve eski telsiz geri gelir).
 $polisStage = Join-Path $here 'kozmos\tools\polis'
-if (Test-Path -LiteralPath $polisStage -PathType Container) {
+if (-not $kzOnlineActivated -and (Test-Path -LiteralPath $polisStage -PathType Container)) {
     try {
         $modsDir = Join-Path $here 'mods'
         if (-not (Test-Path -LiteralPath $modsDir -PathType Container)) { New-Item -ItemType Directory -Path $modsDir -Force | Out-Null }
@@ -415,16 +454,18 @@ if (Test-Path -LiteralPath $polisStage -PathType Container) {
         if (Test-Path -LiteralPath $srcDll -PathType Leaf) {
             $dstOn = Join-Path $modsDir 'Florinida FR.dll'
             $dstOff = Join-Path $modsDir 'Florinida FR.dll.off'
-            $dstDll = if ((-not (Test-Path -LiteralPath $dstOn -PathType Leaf)) -and (Test-Path -LiteralPath $dstOff -PathType Leaf)) { $dstOff } else { $dstOn }
+            if ((-not (Test-Path -LiteralPath $dstOn -PathType Leaf)) -and (Test-Path -LiteralPath $dstOff -PathType Leaf)) {
+                Move-Item -LiteralPath $dstOff -Destination $dstOn -Force -ErrorAction SilentlyContinue
+            }
             $si = Get-Item -LiteralPath $srcDll
-            $need = -not (Test-Path -LiteralPath $dstDll -PathType Leaf)
+            $need = -not (Test-Path -LiteralPath $dstOn -PathType Leaf)
             if (-not $need) {
-                $di = Get-Item -LiteralPath $dstDll
+                $di = Get-Item -LiteralPath $dstOn
                 if ($di.Length -ne $si.Length -or $si.LastWriteTimeUtc -gt $di.LastWriteTimeUtc) { $need = $true }
             }
-            if ($need) { Copy-Item -LiteralPath $srcDll -Destination $dstDll -Force -ErrorAction SilentlyContinue }
+            if ($need) { Copy-Item -LiteralPath $srcDll -Destination $dstOn -Force -ErrorAction SilentlyContinue }
         }
-        foreach ($fn in @('FlorinidaHud.renderer', 'VIbrantFR.asi', 'Florinida FR-station.ini', 'Florinida FR-streets.ini')) {
+        foreach ($fn in @('FlorinidaHud.renderer', 'Florinida FR-station.ini', 'Florinida FR-streets.ini')) {
             $s = Join-Path $polisStage $fn
             $d = Join-Path $modsDir $fn
             if (Test-Path -LiteralPath $s -PathType Leaf) {
@@ -435,6 +476,27 @@ if (Test-Path -LiteralPath $polisStage -PathType Container) {
                     if ($di.Length -ne $si.Length -or $si.LastWriteTimeUtc -gt $di.LastWriteTimeUtc) { $need = $true }
                 }
                 if ($need) { Copy-Item -LiteralPath $s -Destination $d -Force -ErrorAction SilentlyContinue }
+            }
+        }
+        $sVb = Join-Path $polisStage 'VIbrantFR.asi'
+        $dVbOn = Join-Path $modsDir 'VIbrantFR.asi'
+        $dVbOff = Join-Path $modsDir 'VIbrantFR.asi.off'
+        if ($kzPoliceOn) {
+            if ((-not (Test-Path -LiteralPath $dVbOn -PathType Leaf)) -and (Test-Path -LiteralPath $dVbOff -PathType Leaf)) {
+                Move-Item -LiteralPath $dVbOff -Destination $dVbOn -Force -ErrorAction SilentlyContinue
+            }
+            if (Test-Path -LiteralPath $sVb -PathType Leaf) {
+                $si = Get-Item -LiteralPath $sVb
+                $need = -not (Test-Path -LiteralPath $dVbOn -PathType Leaf)
+                if (-not $need) {
+                    $di = Get-Item -LiteralPath $dVbOn
+                    if ($di.Length -ne $si.Length -or $si.LastWriteTimeUtc -gt $di.LastWriteTimeUtc) { $need = $true }
+                }
+                if ($need) { Copy-Item -LiteralPath $sVb -Destination $dVbOn -Force -ErrorAction SilentlyContinue }
+            }
+        } else {
+            if (Test-Path -LiteralPath $dVbOn -PathType Leaf) {
+                Move-Item -LiteralPath $dVbOn -Destination $dVbOff -Force -ErrorAction SilentlyContinue
             }
         }
         $sIni = Join-Path $polisStage 'Florinida FR.ini'
@@ -609,7 +671,9 @@ try {
             foreach ($pc in $perfCaps) {
                 $stNew = [regex]::Replace($stNew, "(?m)^(\s*$($pc[0])\s*=\s*)$($pc[1])(\s*)$", "`${1}$($pc[2])`$2")
             }
-            $stNew = [regex]::Replace($stNew, '(?m)^(\s*vehicle_hd_count\s*=\s*)[6-9](\s*)$', '${1}4$2')
+            if ($vramGB -gt 0 -and $vramGB -lt 12.0) {
+                $stNew = [regex]::Replace($stNew, '(?m)^(\s*vehicle_hd_count\s*=\s*)[6-9](\s*)$', '${1}4$2')
+            }
             if ($stNew -ne $stRaw) {
                 [System.IO.File]::WriteAllText($settingsIni, $stNew, [System.Text.UTF8Encoding]::new($false))
             }
@@ -621,6 +685,27 @@ try {
     if (Test-Path -LiteralPath $settingsIni -PathType Leaf) {
         $stRaw = [System.IO.File]::ReadAllText($settingsIni, [System.Text.Encoding]::UTF8)
         $stNew = $stRaw
+        # v1.1.3 tek seferlik arac/tekerlek kayma duzeltmesi: 3x-6x FG -> 2x, VRS kapali, >=12 GB kartlarda vehicle_hd_count = 8
+        $fgCleanFlag = Join-Path $here 'kozmos\state\fg-clean-v113.ok'
+        if (-not (Test-Path -LiteralPath $fgCleanFlag -PathType Leaf)) {
+            $stNew = [regex]::Replace($stNew, '(?m)^(\s*frame_generation\s*=\s*)(?:3x|4x|5x|6x)(\s*)$', '${1}2x$2')
+            if ($console -eq 'series-x' -or $vramGB -ge 8.8) {
+                if ($stNew -match '(?m)^\s*vrs_enabled\s*=') {
+                    $stNew = [regex]::Replace($stNew, '(?m)^(\s*vrs_enabled\s*=\s*)(?:default|on)(\s*)$', '${1}off$2')
+                } elseif ($stNew -match '(?im)^\s*\[untested\]\s*\r?\n') {
+                    $stNew = [regex]::Replace($stNew, '(?im)^(\s*\[untested\]\s*\r?\n)', "`${1}vrs_enabled = off`r`n", 1)
+                }
+            }
+            if ($console -eq 'series-x' -and $vramGB -ge 12.0) {
+                if ($stNew -match '(?m)^\s*vehicle_hd_count\s*=') {
+                    $stNew = [regex]::Replace($stNew, '(?m)^(\s*vehicle_hd_count\s*=\s*)[24](\s*)$', '${1}8$2')
+                }
+            }
+            try {
+                New-Item -ItemType Directory -Path (Split-Path -Parent $fgCleanFlag) -Force | Out-Null
+                [System.IO.File]::WriteAllText($fgCleanFlag, "ok`r`n", [System.Text.UTF8Encoding]::new($false))
+            } catch {}
+        }
         if ($console -eq 'series-x' -and $vramGB -ge 8.8) {
             $stNew = [regex]::Replace($stNew, '(?m)^vehicle_hd_count\s*=\s*2\s*$', 'vehicle_hd_count = 4')
         }

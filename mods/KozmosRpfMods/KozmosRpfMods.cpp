@@ -25,6 +25,7 @@ std::wstring g_rpfDir;
 std::wstring g_rpfDirLower;
 std::wstring g_gameDirLower;
 std::wstring g_profile;  // "full", "police_only", or "stock"
+bool g_dublajActive = true;
 FILE* g_log = nullptr;
 std::mutex g_lock;
 std::vector<std::pair<std::wstring, std::wstring>> g_mods;  // (normalized path below game root, full rebuilt file)
@@ -232,14 +233,20 @@ bool applySliceToFile(const std::wstring& srcPath, const std::wstring& dstPath, 
     return ok;
 }
 
+bool isDubbingArchiveRel(const std::wstring& normRel) {
+    return normRel.find(L"story000") != std::wstring::npos;
+}
+
 void resolveAndApplyVehicleProfile() {
     std::wstring rootDir = g_dllDir;
     std::wstring low = lowerNorm(g_dllDir);
     if (endsWith(low, L"\\mods")) rootDir = parentDir(g_dllDir);
     std::wstring stateIni = rootDir + L"\\kozmos\\state\\mod-toggles.ini";
     bool policeDll = fileExistsW(g_dllDir + L"\\Florinida FR.dll");
-    UINT policeVal = GetPrivateProfileIntW(L"Mods", L"police", 1, stateIni.c_str());
+    UINT policeVal = GetPrivateProfileIntW(L"Mods", L"police", 0, stateIni.c_str());
     UINT vehiclesVal = GetPrivateProfileIntW(L"Mods", L"vehicles", 0, stateIni.c_str());
+    UINT dubVal = GetPrivateProfileIntW(L"Mods", L"dublaj", 1, stateIni.c_str());
+    g_dublajActive = (dubVal != 0);
     bool policeActive = policeDll && (policeVal != 0);
     bool vehiclesActive = (vehiclesVal == 1);
 
@@ -247,8 +254,8 @@ void resolveAndApplyVehicleProfile() {
     else if (policeActive) g_profile = L"police_only";
     else g_profile = L"stock";
 
-    logf(L"[profile] policeDll=%d policeIni=%u vehiclesIni=%u -> target=%s",
-         policeDll ? 1 : 0, policeVal, vehiclesVal, g_profile.c_str());
+    logf(L"[profile] policeDll=%d policeIni=%u vehiclesIni=%u dublajIni=%u -> target=%s",
+         policeDll ? 1 : 0, policeVal, vehiclesVal, dubVal, g_profile.c_str());
 
     if (g_profile == L"stock") {
         logf(L"[profile] stock active (dubbing kept, 8 vehicles vanilla)");
@@ -326,6 +333,10 @@ void findMods(const std::wstring& dir, const std::wstring& rel) {
             std::wstring normRel = lowerNorm(rel + kSep + n);
             if (g_profile == L"stock" && isVehicleArchiveRel(normRel)) {
                 logf(L"[profile] stock: skip redirect %s", normRel.c_str());
+                continue;
+            }
+            if (!g_dublajActive && isDubbingArchiveRel(normRel)) {
+                logf(L"[dublaj] off: skip redirect %s", normRel.c_str());
                 continue;
             }
             g_mods.emplace_back(normRel, dir + kSep + n);

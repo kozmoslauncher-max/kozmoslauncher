@@ -446,20 +446,20 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                 ui::GlassCard(g, px, py, leftW, ph, 11.0f * s);
                 REAL pad = 26.0f * s;
                 REAL ly = py + pad;
-                ui::Text(g, T(L"Kozmos v1.1.1 Yenilikler"), titleF, px + pad, ly - 2.0f * s, textBr);
+                ui::Text(g, T(L"Kozmos v1.1.3 Yenilikler"), titleF, px + pad, ly - 2.0f * s, textBr);
                 ui::Text(g, T(L"G\u00FCncelleme notlar\u0131 ve son geli\u015Ftirmeler"), subF, px + pad, ly + 33.0f * s, subBr);
                 ly += 66.0f * s;
 
                 struct Note { const wchar_t* tag; const wchar_t* head; const wchar_t* desc; Color col; };
                 const Note notes[4] = {
-                    {L"\u00C7EK\u0130RDEK", L"Kozmos \u00C7ekirdek 0.8.1-kozmos4",
-                     L"F10 canl\u0131 FPS s\u0131n\u0131r\u0131 (30\u2013120 FPS), h\u0131zl\u0131 s\u00FCr\u00FC\u015F tak\u0131lma giderimi, MFG Backspace kapatma ve T\u00FCrk\u00E7e shader uyar\u0131lar\u0131 eklendi.",
+                    {L"\u00C7EK\u0130RDEK", L"Kozmos \u00C7ekirdek 0.9.2-kozmos1",
+                     L"184 g\u00FCncel shader-replace dosyas\u0131yla yol, \u0131\u015F\u0131k, g\u00F6lge ve teker/ara\u00E7 yan y\u00FCzey kaymas\u0131 d\u00FCzeltildi (2X kare olu\u015Fturma, VRS kapal\u0131).",
                      th.bright},
                     {L"TOPLULUK", L"Canl\u0131 Topluluk, Yan\u0131tlar & \u00C7eviri",
                      L"Benzersiz hesap, mesaj/yan\u0131t payla\u015F\u0131m\u0131, anl\u0131k dil \u00E7evirisi, sunucu i\u00E7i k\u00FCf\u00FCr/reklam/link korumas\u0131 ve g\u00FCvenli GM denetimi aktif.",
                      Color(255, 108, 172, 255)},
-                    {L"POL\u0130S MODU", L"Tamamen T\u00FCrk\u00E7e Telsiz & Yeni Sistemler",
-                     L"T\u00FCm telsiz tepkileri, MDT ve diyaloglar T\u00FCrk\u00E7e; sa\u011F banket \u00E7evirmesi, otomatik duba barikat\u0131, \"Buraya \u00C7ek / Beni Takip Et\" ve bireysel ekip sevki.",
+                    {L"POL\u0130S MODU", L"Opsiyonel & Varsay\u0131lan Kapal\u0131 (F3)",
+                     L"Polis Modu art\u0131k varsay\u0131lan kapal\u0131 gelir; oyun i\u00E7inde F3'ten canl\u0131 a\u00E7\u0131l\u0131r. Kapal\u0131yken Taksi & Polis arac\u0131 da kapan\u0131r.",
                      ui::kGreen},
                     {L"ONLINE & ARAY\u00DCZ", L"Yeni ONLINE Ekran\u0131, 3B Telefon & FasterMP",
                      L"Yeni ONLINE ekran\u0131, FasterMP istemci paketi, Linux --online deste\u011Fi ve yak\u0131nda a\u00E7\u0131lacak Kozmos TR RP \u00F6nizlemesi.",
@@ -1082,7 +1082,7 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                 int total = static_cast<int>(g_profiles.size());
                 const ProfileInfo* p = (g_selectedIdx >= 0 && g_selectedIdx < total) ? &g_profiles[g_selectedIdx] : nullptr;
                 std::wstring curV = kzpk::InstalledVersion(g_baseDir, KOZMOS_VERSION);
-                std::wstring coreV = kz::S.updInstalled.empty() ? std::wstring(L"0.8.1-kozmos4") : kz::S.updInstalled;
+                std::wstring coreV = kz::S.updInstalled.empty() ? std::wstring(L"0.9.2-kozmos1") : kz::S.updInstalled;
 
                 // Top Full-Width GTA VI Hero Banner (cached for silky 60+ FPS!)
                 {
@@ -1349,7 +1349,7 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                     std::wstring perfVal = std::wstring(T((smVal == "akicilik") ? L"Ak\u0131c\u0131l\u0131k" : (smVal == "kalite") ? L"Kalite" : L"Otomatik"))
                                          + L" \u2022 ~" + std::to_wstring(simP.estOutFps) + L" FPS";
                     bool vehOn = (kz::ReadModToggleIni(g_baseDir, L"vehicles", 0) == 1);
-                    bool polOn = kz::Exists(g_baseDir + L"\\mods\\Florinida FR.dll") && (kz::ReadModToggleIni(g_baseDir, L"police", 1) != 0);
+                    bool polOn = kz::Exists(g_baseDir + L"\\mods\\Florinida FR.dll") && (kz::ReadModToggleIni(g_baseDir, L"police", 0) != 0);
                     bool dubOn = (kz::ReadModToggleIni(g_baseDir, L"dublaj", 1) != 0);
                     const wchar_t* vehTxt = vehOn ? L"8 Modlu Ara\u00E7" : (polOn ? L"Polis & Taksi" : L"Vanilya");
 

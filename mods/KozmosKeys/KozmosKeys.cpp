@@ -126,12 +126,64 @@ static void** g_iatSetWinTextSlot = nullptr;
 static HWND g_subclassedHwnd = nullptr;
 static WNDPROC g_origWndProc = nullptr;
 
-static LRESULT CALLBACK HookedGameWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    if ((msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP) &&
-        (wParam == VK_F5 || wParam == VK_F8 ||
-         (wParam == VK_F7 && GetTickCount64() >= g_allowF7UntilMs.load(std::memory_order_relaxed)))) {
-        return 0;
+// Cekirdegin F5 (yaya), F6 (fare imleci) ve F8 (kamera) kisayollari kapali. F7 yalniz V tusu istediginde gecer.
+static bool IsBlockedCoreKey(UINT msg, WPARAM vk) {
+    if (msg != WM_KEYDOWN && msg != WM_KEYUP && msg != WM_SYSKEYDOWN && msg != WM_SYSKEYUP) return false;
+    return vk == VK_F5 || vk == VK_F6 || vk == VK_F8 ||
+           (vk == VK_F7 && GetTickCount64() >= g_allowF7UntilMs.load(std::memory_order_relaxed));
+}
+
+// Cekirdek kendi pencere islemini bizimkinin ustune koydugu icin tus ona once ulasiyordu.
+// Bu kanca iletiyi kuyruktan alinirken, yani butun pencere islemlerinden once bosa cevirir.
+static LRESULT CALLBACK CoreKeyMsgHook(int code, WPARAM removed, LPARAM lParam) {
+    if (code == HC_ACTION && lParam) {
+        MSG* m = reinterpret_cast<MSG*>(lParam);
+        if (IsBlockedCoreKey(m->message, m->wParam)) m->message = WM_NULL;
     }
+    return CallNextHookEx(nullptr, code, removed, lParam);
+}
+
+struct HookedThread { DWORD tid; HHOOK hook; };
+static HookedThread g_msgHooks[16] = {};
+
+static void HookThreadMessages(DWORD tid) {
+    if (!tid) return;
+    HookedThread* bos = nullptr;
+    for (auto& h : g_msgHooks) {
+        if (h.hook && h.tid == tid) return;
+        if (!h.hook && !bos) bos = &h;
+    }
+    if (!bos) return;
+    if (HHOOK k = SetWindowsHookExW(WH_GETMESSAGE, CoreKeyMsgHook, nullptr, tid)) { bos->tid = tid; bos->hook = k; }
+}
+
+static BOOL CALLBACK HookChildWindow(HWND h, LPARAM) { HookThreadMessages(GetWindowThreadProcessId(h, nullptr)); return TRUE; }
+static BOOL CALLBACK HookTopWindow(HWND h, LPARAM) {
+    DWORD pid = 0;
+    DWORD tid = GetWindowThreadProcessId(h, &pid);
+    if (pid == GetCurrentProcessId()) { HookThreadMessages(tid); EnumChildWindows(h, HookChildWindow, 0); }
+    return TRUE;
+}
+
+// Oyun penceresi acilistan sonra yeniden kurulabilir: ilk dakika sik, sonra seyrek bakilir.
+static DWORD WINAPI CoreKeyWatchThread(LPVOID) {
+    for (int i = 0; !g_stopping.load(std::memory_order_relaxed); ++i) {
+        for (auto& h : g_msgHooks) {   // biten is parcaciginin yeri bosalir
+            if (!h.hook) continue;
+            HANDLE t = OpenThread(SYNCHRONIZE, FALSE, h.tid);
+            const bool bitti = !t || WaitForSingleObject(t, 0) == WAIT_OBJECT_0;
+            if (t) CloseHandle(t);
+            if (bitti) { UnhookWindowsHookEx(h.hook); h.hook = nullptr; h.tid = 0; }
+        }
+        EnumWindows(HookTopWindow, 0);
+        Sleep(i < 60 ? 1000 : 5000);
+    }
+    for (auto& h : g_msgHooks) if (h.hook) { UnhookWindowsHookEx(h.hook); h.hook = nullptr; }
+    return 0;
+}
+
+static LRESULT CALLBACK HookedGameWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (IsBlockedCoreKey(msg, wParam)) return 0;
     if (g_origWndProc) {
         return CallWindowProcW(g_origWndProc, hwnd, msg, wParam, lParam);
     }
@@ -188,7 +240,7 @@ static SHORT WINAPI HookedGetAsyncKeyState(int vKey) {
     if ((g_origGetAsyncKeyState(VK_CONTROL) & 0x8000) || (g_origGetAsyncKeyState(VK_MENU) & 0x8000)) {
         return g_origGetAsyncKeyState(vKey);
     }
-    if (vKey == VK_F5 || vKey == VK_F8 ||
+    if (vKey == VK_F5 || vKey == VK_F6 || vKey == VK_F8 ||
         (vKey == VK_F7 && GetTickCount64() >= g_allowF7UntilMs.load(std::memory_order_relaxed))) {
         return 0;
     }
@@ -317,9 +369,19 @@ static void ToggleSelectedMod() {
     auto slot = static_cast<kozmos_bus::ModSlot>(row.busSlot);
     bool next = !kozmos_bus::isEnabled(slot);
     kozmos_bus::setEnabled(slot, next);
-    snprintf(g_modToastText, sizeof(g_modToastText), "%s: %s",
-             row.name, next ? "AÇIK" : "KAPALI");
-    g_modToastUntil.store(GetTickCount64() + 2400, std::memory_order_relaxed);
+    if (slot == kozmos_bus::MOD_POLICE) {
+        if (next) {
+            snprintf(g_modToastText, sizeof(g_modToastText), "Kozmos Polis Modu: A\xC3\x87IK  \xE2\x80\xA2  [T] Telsiz ve [Y] MDT aktif");
+            g_modToastUntil.store(GetTickCount64() + 2800, std::memory_order_relaxed);
+        } else {
+            snprintf(g_modToastText, sizeof(g_modToastText), "Kozmos Polis Modu: KAPALI  \xE2\x80\xA2  Taksi & Polis arac\xC4\xB1 da kapat\xC4\xB1ld\xC4\xB1");
+            g_modToastUntil.store(GetTickCount64() + 3000, std::memory_order_relaxed);
+        }
+    } else {
+        snprintf(g_modToastText, sizeof(g_modToastText), "%s: %s",
+                 row.name, next ? "A\xC3\x87IK" : "KAPALI");
+        g_modToastUntil.store(GetTickCount64() + 2400, std::memory_order_relaxed);
+    }
 }
 
 static void DrawModPanel() {
@@ -472,7 +534,8 @@ static void PollModPanelInput() {
     auto down = [](int vk) { return (RawAsyncKeyState(vk) & 0x8000) != 0; };
     bool ctrlOrShiftOrAlt = down(VK_CONTROL) || down(VK_SHIFT) || down(VK_MENU);
 
-    bool curF3 = !ctrlOrShiftOrAlt && down(VK_F3);
+    // KOZMOS ONLINE: mod paneli sunucuda acilmaz
+    bool curF3 = !ctrlOrShiftOrAlt && down(VK_F3) && !kozmos_bus::isOnline();
     if (curF3 && !prevF3) {
         bool next = !g_modPanelOpen.load(std::memory_order_relaxed);
         g_modPanelOpen.store(next, std::memory_order_relaxed);
@@ -791,12 +854,14 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID) {
             }
         }
 
+        if (HANDLE hKeyWatch = CreateThread(nullptr, 0, CoreKeyWatchThread, nullptr, 0, nullptr)) CloseHandle(hKeyWatch);
         HANDLE hIconThread = CreateThread(nullptr, 0, ApplyTaskbarIconThread, nullptr, 0, nullptr);
         if (hIconThread) {
             CloseHandle(hIconThread);
         }
     } else if (reason == DLL_PROCESS_DETACH) {
         g_stopping.store(true, std::memory_order_relaxed);
+        for (auto& h : g_msgHooks) if (h.hook) { UnhookWindowsHookEx(h.hook); h.hook = nullptr; }
         if (g_unregister) {
             g_unregister(OnKeyEvent);
             g_unregister = nullptr;

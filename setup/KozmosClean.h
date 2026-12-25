@@ -169,7 +169,6 @@ inline bool NeedsStageCopy(const std::wstring& src, const std::wstring& dst) {
     WIN32_FILE_ATTRIBUTE_DATA sa{}, da{};
     if (!GetFileAttributesExW(src.c_str(), GetFileExInfoStandard, &sa)) return false;
     if (!GetFileAttributesExW(dst.c_str(), GetFileExInfoStandard, &da)) return true;
-    if (sa.nFileSizeHigh != da.nFileSizeHigh || sa.nFileSizeLow != da.nFileSizeLow) return true;
     return CompareFileTime(&sa.ftLastWriteTime, &da.ftLastWriteTime) > 0;
 }
 
@@ -183,10 +182,11 @@ inline void SyncStagedPolisMod(const std::wstring& base) {
         std::wstring src = stageDir + L"\\Florinida FR.dll";
         if (Exists(src)) {
             std::wstring on = modsDir + L"\\Florinida FR.dll", off = modsDir + L"\\Florinida FR.dll.off";
-            std::wstring dst = (!Exists(on) && Exists(off)) ? off : on;
-            if (NeedsStageCopy(src, dst)) CopyFileW(src.c_str(), dst.c_str(), FALSE);
+            if (!Exists(on) && Exists(off)) MoveFileExW(off.c_str(), on.c_str(), MOVEFILE_REPLACE_EXISTING);
+            if (NeedsStageCopy(src, on)) CopyFileW(src.c_str(), on.c_str(), FALSE);
         }
     }
+    const bool policeOn = GetPrivateProfileIntW(L"Mods", L"police", 0, (base + L"\\kozmos\\state\\mod-toggles.ini").c_str()) != 0;
     const wchar_t* const sharedFiles[] = {
         L"FlorinidaHud.renderer",
         L"Florinida FR-station.ini",
@@ -196,6 +196,16 @@ inline void SyncStagedPolisMod(const std::wstring& base) {
         std::wstring src = stageDir + L"\\" + fn;
         std::wstring dst = modsDir + L"\\" + fn;
         if (NeedsStageCopy(src, dst)) CopyFileW(src.c_str(), dst.c_str(), FALSE);
+    }
+    {
+        std::wstring srcVb = stageDir + L"\\VIbrantFR.asi";
+        std::wstring vbOn = modsDir + L"\\VIbrantFR.asi", vbOff = vbOn + L".off";
+        if (policeOn) {
+            if (!Exists(vbOn) && Exists(vbOff)) MoveFileExW(vbOff.c_str(), vbOn.c_str(), MOVEFILE_REPLACE_EXISTING);
+            if (Exists(srcVb) && NeedsStageCopy(srcVb, vbOn)) CopyFileW(srcVb.c_str(), vbOn.c_str(), FALSE);
+        } else {
+            if (Exists(vbOn)) MoveFileExW(vbOn.c_str(), vbOff.c_str(), MOVEFILE_REPLACE_EXISTING);
+        }
     }
     {
         std::wstring srcIni = stageDir + L"\\Florinida FR.ini";

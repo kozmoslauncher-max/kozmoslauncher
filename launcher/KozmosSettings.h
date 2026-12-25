@@ -28,7 +28,7 @@
 #define WM_KZ_HS_DONE (WM_APP + 46)
 
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.1.2"
+#define KOZMOS_VERSION L"1.1.3"
 #endif
 
 namespace kz {
@@ -574,6 +574,13 @@ static void ScanMods() {
         else if (!_wcsicmp(m.name.c_str(), L"ViceHook")) { m.locked = true; m.note = T(L"men\u00FC y\u00FCkleyici"); }
         else if (!_wcsicmp(m.name.c_str(), L"KozmosDubDemo")) { m.locked = true; m.note = T(L"dublaj"); }
         else if (!_wcsicmp(m.name.c_str(), L"KozmosCoop")) { m.locked = true; m.note = T(L"CO-OP sekmesi"); }
+        if (!_wcsicmp(m.name.c_str(), L"Florinida FR")) {
+            if (!m.on && !kzd::GameRunning()) {
+                std::wstring onP = md + L"\\" + m.name + m.ext, offP = onP + L".off";
+                if (Exists(offP) && !Exists(onP)) MoveFileExW(offP.c_str(), onP.c_str(), MOVEFILE_REPLACE_EXISTING);
+            }
+            m.on = (ReadModToggleIni(S.p.base, L"police", 0) != 0);
+        }
         bool dup = false;
         for (auto& x : v) if (!_wcsicmp(x.name.c_str(), m.name.c_str()) && !_wcsicmp(x.ext.c_str(), m.ext.c_str())) { dup = true; if (m.on) x = m; }
         if (!dup) v.push_back(m);
@@ -632,7 +639,7 @@ static std::wstring ModLabel(const ModItem& m) {
     else if (!_wcsicmp(n.c_str(), L"KozmosSpotify")) n = L"Kozmos M\u00FC" L"zik (Home)";
     else if (!_wcsicmp(n.c_str(), L"Florinida FR")) n = T(L"Kozmos Polis Modu (T)");
     else if (!_wcsicmp(n.c_str(), L"@VehiclesMod")) {
-        bool polOn = Exists(S.p.base + L"\\mods\\Florinida FR.dll") && (ReadModToggleIni(S.p.base, L"police", 1) != 0);
+        bool polOn = Exists(S.p.base + L"\\mods\\Florinida FR.dll") && (ReadModToggleIni(S.p.base, L"police", 0) != 0);
         n = (!m.on && polOn)
             ? T(L"Ara\u00E7 Modu (Sivil Ara\u00E7lar) [Polis/Taksi Aktif]")
             : T(L"Ara\u00E7 Modu (Sivil Ara\u00E7lar)");
@@ -690,7 +697,7 @@ static void RefreshMods() {
                           : T(L"A\u00E7\u0131l\u0131p kapat\u0131labilen eklenti yok."));
     {
         bool vehOn = (ReadModToggleIni(S.p.base, L"vehicles", 0) == 1);
-        bool polOn = Exists(S.p.base + L"\\mods\\Florinida FR.dll") && (ReadModToggleIni(S.p.base, L"police", 1) != 0);
+        bool polOn = Exists(S.p.base + L"\\mods\\Florinida FR.dll") && (ReadModToggleIni(S.p.base, L"police", 0) != 0);
         if (vehOn) {
             r->lines.push_back(T(L"Ara\u00E7 Paketi: A\u00C7IK  \u2022  8 modlu ara\u00E7 aktif (Passat, Megane, BMW G20, Leon FR, Golf R, Civic EK9 + Ford Polis & Egea Taksi)."));
         } else if (polOn) {
@@ -785,12 +792,24 @@ static void ToggleMod(int slot) {
             RefreshMods();
             return;
         }
+        if (!_wcsicmp(m.name.c_str(), L"Florinida FR")) {
+            bool next = !m.on;
+            std::wstring md = S.p.base + L"\\mods\\";
+            std::wstring dllOn = md + L"Florinida FR.dll", dllOff = dllOn + L".off";
+            if (!Exists(dllOn) && Exists(dllOff)) MoveFileExW(dllOff.c_str(), dllOn.c_str(), MOVEFILE_REPLACE_EXISTING);
+            WriteModToggleIni(S.p.base, L"police", next);
+            std::wstring vbOn = md + L"VIbrantFR.asi", vbOff = vbOn + L".off";
+            if (next && Exists(vbOff) && !Exists(vbOn)) MoveFileExW(vbOff.c_str(), vbOn.c_str(), MOVEFILE_REPLACE_EXISTING);
+            else if (!next && Exists(vbOn)) MoveFileExW(vbOn.c_str(), vbOff.c_str(), MOVEFILE_REPLACE_EXISTING);
+            ShowToast(next
+                ? T(L"Kozmos Polis Modu: a\u00E7\u0131ld\u0131 (Telsiz [T], MDT [Y], Taksi & Polis arac\u0131 aktif)")
+                : T(L"Kozmos Polis Modu: kapat\u0131ld\u0131 (Taksi & Polis arac\u0131 da kapat\u0131ld\u0131)"));
+            RefreshMods();
+            return;
+        }
         std::wstring md = S.p.base + L"\\mods\\";
         std::wstring on = md + m.name + m.ext, off = on + L".off";
         BOOL ok = m.on ? MoveFileExW(on.c_str(), off.c_str(), MOVEFILE_REPLACE_EXISTING) : MoveFileExW(off.c_str(), on.c_str(), MOVEFILE_REPLACE_EXISTING);
-        if (ok && !_wcsicmp(m.name.c_str(), L"Florinida FR")) {
-            WriteModToggleIni(S.p.base, L"police", !m.on);
-        }
         if (ok) ShowToast(ModLabel(m) + (m.on ? T(L": kapat\u0131ld\u0131") : T(L": a\u00E7\u0131ld\u0131")));
         else ShowToast(T(L"Eklenti de\u011Fi\u015Ftirilemedi"));
         RefreshMods();
@@ -2864,7 +2883,7 @@ static void DrawModsCatalog(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REA
 
     // Build toggleable mod list
     struct ModMeta { int slot; const ModItem* m; int cat; Color cTop; Color cBot; int iconKind; const wchar_t* title; const wchar_t* sub; const wchar_t* keys; const wchar_t* desc; };
-    bool polDllOn = Exists(S.p.base + L"\\mods\\Florinida FR.dll") && (ReadModToggleIni(S.p.base, L"police", 1) != 0);
+    bool polDllOn = Exists(S.p.base + L"\\mods\\Florinida FR.dll") && (ReadModToggleIni(S.p.base, L"police", 0) != 0);
     std::vector<ModMeta> items;
     int slotIdx = 0;
     for (const auto& m : S.mods) {

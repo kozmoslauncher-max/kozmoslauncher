@@ -62,11 +62,15 @@ inline std::wstring resolveIniPath() {
     return stDir + L"\\mod-toggles.ini";
 }
 
+inline int slotDefault(int slot) {
+    return (slot == MOD_POLICE) ? 0 : 1;
+}
+
 inline void loadFromIni(SharedState* s) {
     if (!s) return;
     std::wstring ini = resolveIniPath();
     for (int i = 0; i < MOD_COUNT; ++i) {
-        UINT v = GetPrivateProfileIntW(L"Mods", slotIniKey(i), 1, ini.c_str());
+        UINT v = GetPrivateProfileIntW(L"Mods", slotIniKey(i), slotDefault(i), ini.c_str());
         InterlockedExchange(&s->enabled[i], v ? 1 : 0);
     }
 }
@@ -95,7 +99,7 @@ inline SharedState* state() {
         if (InterlockedCompareExchange(&s->initialized, 1, 0) == 0) {
             s->magic = kMagic;
             s->version = kVersion;
-            for (int i = 0; i < MOD_COUNT; ++i) s->enabled[i] = 1;
+            for (int i = 0; i < MOD_COUNT; ++i) s->enabled[i] = slotDefault(i);
             s->panelOpen = 0;
             s->seq = 1;
             loadFromIni(s);
@@ -105,8 +109,19 @@ inline SharedState* state() {
     return cached;
 }
 
+// KOZMOS ONLINE: FasterMP (sixm.dll) bu surecte yukluyse tek kisilik modlar calismaz (menu, polis, coop).
+// V kamerasi KozmosKeys'te oldugu icin acik kalir.
+inline bool isOnline() {
+    static volatile LONG found = 0;
+    if (InterlockedCompareExchange(&found, 0, 0)) return true;
+    if (!GetModuleHandleW(L"sixm.dll")) return false;
+    InterlockedExchange(&found, 1);
+    return true;
+}
+
 inline bool isEnabled(ModSlot slot) {
     if (slot < 0 || slot >= MOD_COUNT) return true;
+    if ((slot == MOD_POLICE || slot == MOD_MENU || slot == MOD_COOP) && isOnline()) return false;
     SharedState* s = state();
     if (!s || s->magic != kMagic) return true;
     return InterlockedCompareExchange(&s->enabled[slot], 0, 0) != 0;

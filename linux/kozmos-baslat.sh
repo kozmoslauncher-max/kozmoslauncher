@@ -94,6 +94,28 @@ if [[ -f $SETTINGS_INI ]]; then
     sed -i -E 's/^([[:space:]]*frame_rate[[:space:]]*=[[:space:]]*)(75|90|100|110)([[:space:]]*)$/\1120\3/' "$SETTINGS_INI" || true
 fi
 
+# v1.1.3 tek seferlik migrasyon: Polis Modu varsayilan kapali (F3 ile canli acilir), 3x-6x FG -> 2x, VRS kapali
+V113_FLAG="${XDG_CONFIG_HOME:-$HOME/.config}/kozmos-linux/v113-clean.ok"
+if [[ ! -f $V113_FLAG ]]; then
+    mkdir -p -- "$KOZMOS_ROOT/kozmos/state" "$(dirname "$V113_FLAG")"
+    MT_INI="$KOZMOS_ROOT/kozmos/state/mod-toggles.ini"
+    if [[ -f $MT_INI ]]; then
+        grep -qiE '^police=' "$MT_INI" && sed -i -E 's|^police=.*|police=0|I' "$MT_INI" || printf 'police=0\n' >> "$MT_INI"
+        grep -qiE '^vehicles=' "$MT_INI" && sed -i -E 's|^vehicles=.*|vehicles=0|I' "$MT_INI" || printf 'vehicles=0\n' >> "$MT_INI"
+    else
+        printf '[Mods]\npolice=0\nvehicles=0\ndublaj=1\naltyazi=1\nmenu=1\nspotify=1\ncoop=1\nkeys=1\n' > "$MT_INI"
+    fi
+    if [[ -f $SETTINGS_INI ]]; then
+        sed -i -E 's/^([[:space:]]*frame_generation[[:space:]]*=[[:space:]]*)(3x|4x|5x|6x)([[:space:]]*)$/\12x\3/' "$SETTINGS_INI" || true
+        if grep -qiE '^[[:space:]]*vrs_enabled[[:space:]]*=' "$SETTINGS_INI"; then
+            sed -i -E 's/^([[:space:]]*vrs_enabled[[:space:]]*=[[:space:]]*)(default|on)([[:space:]]*)$/\1off\3/' "$SETTINGS_INI" || true
+        else
+            printf '\nvrs_enabled = off\n' >> "$SETTINGS_INI"
+        fi
+    fi
+    printf 'ok\n' > "$V113_FLAG"
+fi
+
 if [[ ${EFFECTS:-off} == "off" ]]; then
     export LARP_DEPTH_OF_FIELD="0"
     export LARP_HEAT_HAZE="0"
@@ -156,14 +178,17 @@ if (( IS_NVIDIA )); then
 
     fg_fixed=0
     fg_req="${CLI_FG,,}"
-    if [[ -z $fg_req && -f $SETTINGS_INI ]]; then
+    fg_ini=""
+    if [[ -f $SETTINGS_INI ]]; then
         fg_ini=$(grep -iE '^[[:space:]]*frame_generation[[:space:]]*=' "$SETTINGS_INI" | tail -n1 | cut -d= -f2- | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]' || true)
-        if [[ $fg_ini == "5x" || $fg_ini == "6x" ]]; then fg_req="$fg_ini"; fi
     fi
-    if [[ $fg_req == "5x" ]]; then fg_fixed=5; elif [[ $fg_req == "6x" ]]; then fg_fixed=6; fi
+    eff_fg="$fg_req"
+    if [[ -z $eff_fg ]]; then eff_fg="$fg_ini"; fi
+    if [[ $eff_fg == "auto" ]]; then eff_fg="2x"; fi
+    if [[ $eff_fg == "5x" ]]; then fg_fixed=5; elif [[ $eff_fg == "6x" ]]; then fg_fixed=6; fi
 
     MFG_DLL="$KOZMOS_ROOT/mfg/MFGUnlocker.dll"
-    if [[ -f $MFG_DLL && $IS_RTX50 == 0 ]]; then
+    if [[ -f $MFG_DLL && $IS_RTX50 == 0 && ($eff_fg == "3x" || $eff_fg == "4x" || $eff_fg == "5x" || $eff_fg == "6x") ]]; then
         cat > "$KOZMOS_ROOT/RTX40MFG-UI.ini" <<'EOF'
 [Overlay]
 FirstLaunchMenuShown=1
@@ -181,17 +206,20 @@ EOF
             printf '{"followGame":true,"mode":"game","multiplier":0,"dynamicTargetFrameRate":0,"dlssgPreset":0,"dlssgDefaults":1,"vsyncMode":0,"reflexFrameLimitFps":0,"generatedOnlyDebug":false,"intervalLogging":false,"version":13}\n' > "$KOZMOS_ROOT/RTXMFG-Universal.json"
         fi
         export LARP_MFG_UNLOCKER="$MFG_DLL"
-    elif (( fg_fixed >= 5 )); then
-        export LARP_FRAME_GENERATION="4x"
-        export LARP_FRAME_GENERATOR="dlss"
-        unset LARP_VSYNC
+    else
+        unset LARP_MFG_UNLOCKER || true
+        if (( fg_fixed >= 5 )); then
+            export LARP_FRAME_GENERATION="4x"
+            export LARP_FRAME_GENERATOR="dlss"
+            unset LARP_VSYNC
+        fi
     fi
 
     if [[ -n $CLI_FG ]]; then
         if [[ $fg_req == "off" ]]; then
             export LARP_FRAME_GENERATION="off"
         elif [[ $fg_req == "auto" ]]; then
-            export LARP_FRAME_GENERATION="$([[ $PROFILE_MODE == "kalite" ]] && echo 2x || echo 4x)"
+            export LARP_FRAME_GENERATION="2x"
             export LARP_FRAME_GENERATOR="dlss"
             unset LARP_VSYNC
         elif [[ $fg_req == "2x" || $fg_req == "3x" || $fg_req == "4x" ]]; then
@@ -255,7 +283,7 @@ if [[ $ENABLE_ONLINE == 1 ]]; then
         [[ -e $f ]] || continue
         base="${f##*/}"
         case "${base,,}" in
-            sixm.dll|sixm_host.dll|vicehook.dll|kozmosrpfmods.dll|kozmoskeys.asi|kozmosspotify.asi) ;;
+            sixm.dll|sixm_host.dll|vicehook.dll|kozmoskeys.asi) ;;
             *) mv -f -- "$f" "$f.online_hold" ;;
         esac
     done
