@@ -2,6 +2,7 @@
 // waits; the worker fiber (jobs.cpp) runs anything that has to wait for the game. Only one copy of Kerosene runs a
 // game (instance.cpp): any other copy's UI fiber waits in instance::waitForTurn and does nothing.
 #include "kerosene.h"
+#include "../../KozmosKeys/KozmosModBus.h"
 
 #include <chrono>
 
@@ -125,9 +126,6 @@ void buildMenus() {
         m.link("Diller / Languages", languagesM, "T\xC3\xBCrk\xC3\xA7" "e, English, Deutsch, Fran\xC3\xA7" "ais, Espa\xC3\xB1ol, "
                "Portugu\xC3\xAAs, \xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9, \xE7\xAE\x80\xE4\xBD\x93\xE4\xB8\xAD\xE6\x96\x87: "
                "men\xC3\xBC dili / the menu's language.");  // KOZMOS
-        m.action("Kontroller / Tu\xC5\x9F Ayarlar\xC4\xB1 [F3]",
-                 "Oyun i\xC3\xA7inde canl\xC4\xB1 klavye/fare tu\xC5\x9F atamalar\xC4\xB1 (Launcher g\xC3\xB6r\xC3\xBCn\xC3\xBCm\xC3\xBC, an\xC4\xB1nda uygulan\xC4\xB1r).",
-                 [] { ui::close(); kozmos::openControls(); });
         m.link("Player", playerM, "God mode, health and abilities, the wanted level and heat, movement (noclip, run speed, super "
                "jump), your clothes, becoming anyone, animations, first person, cash, Jason and Lucia.")
             .link("Weapons", weaponsM, "Every weapon by name, loadouts, infinite ammo, explosive rounds and gun modes.")
@@ -164,6 +162,12 @@ void uiMain() {
         return;
     }
     started = true;
+    // KOZMOS ONLINE: sunucuda hile menusu calismaz. Kayitli ayarlar da (olumsuzluk vb.) yuklenmez.
+    for (int i = 0; i < 40 && !kozmos_bus::isOnline(); ++i) WAIT(50);
+    if (kozmos_bus::isOnline()) {
+        util::log("KOZMOS online: menu bu oturumda kapali");
+        return;
+    }
     instance::waitForTurn();  // another copy of Kerosene may already run this game: then nothing below runs
     srand(GetTickCount());
     settingsm::load();
@@ -295,6 +299,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         keyboardHandlerRegister(ui::onKeyboard);
         break;
     case DLL_PROCESS_DETACH:
+        kozmos_bus::setOverlayOpen(kozmos_bus::OVL_MENU, false);
         pads::shutdown();         // the game gets every pad button back; the HID reader ends (no natives)
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
         spooner::shutdown();      // the game window's messages stop coming to this DLL (no natives)

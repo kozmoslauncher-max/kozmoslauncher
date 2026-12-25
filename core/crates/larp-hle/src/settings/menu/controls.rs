@@ -9,19 +9,28 @@ use crate::vehicle::AutoCenterMode;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Id {
+    MnkEnabled,
+    NativeAim,
+    MenuMouse,
+    KeyPreset,
+    MultiKeyMode,
+    RepairBindings,
     AimSensitivity,
     StickSensitivity,
     InvertY,
     SprintMode,
+    WalkSpeed,
     KeyboardDriving,
     VehicleAutoCenter,
     GasRamp,
+    GasFall,
     NativeActions,
     AircraftBumperYaw,
     AircraftTenkeyless,
     WheelWeaponSwitch,
     AutoPadLayout,
     PromptStyle,
+    KozmosShortcut(u8),
     Bind(usize),
     ResetDefaults,
 }
@@ -32,6 +41,8 @@ const AIM_SENS_STEPS: &[f32] = &[
 const STICK_SENS_STEPS: &[f32] = &[0.045, 0.075, 0.100, 0.135, 0.175, 0.220, 0.280, 0.350];
 /// Keyboard gas ramp choices in milliseconds, in the order of the stepper's names. 0 is off.
 const GAS_RAMP_STEPS: [u16; 6] = [0, 300, 500, 700, 1000, 1500];
+const GAS_FALL_STEPS: [u16; 5] = [0, 100, 250, 400, 600];
+const WALK_SPEED_STEPS: [f32; 5] = [0.20, 0.30, 0.45, 0.60, 0.80];
 
 /// The step closest to the saved `GasRiseMs`, so a hand-edited value still shows a choice.
 fn gas_ramp_index() -> usize {
@@ -42,6 +53,19 @@ fn gas_ramp_index() -> usize {
         .skip(usize::from(saved != 0))
         .min_by_key(|(_, ms)| ms.abs_diff(saved))
         .map_or(0, |(i, _)| i)
+}
+
+fn gas_fall_index() -> usize {
+    let saved = mnk::gas_fall_ms();
+    GAS_FALL_STEPS
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, ms)| ms.abs_diff(saved))
+        .map_or(2, |(i, _)| i)
+}
+
+fn walk_speed_index() -> usize {
+    nearest(&WALK_SPEED_STEPS, mnk::walk_scale())
 }
 
 type Save = Result<PathBuf, String>;
@@ -66,12 +90,122 @@ enum Field {
         set: fn(usize) -> Save,
     },
     Key(Option<&'static mnk::ControlMeta>),
+    Action(&'static str),
+    ReadOnly(&'static str),
     Reset,
 }
 
 fn entry(id: Id) -> (&'static str, &'static str, Field) {
     use Field::*;
     match id {
+        Id::MnkEnabled => (
+            "Keyboard and mouse controls",
+            "Master switch for keyboard and mouse input in bindings.ini. Takes effect the next time the game starts.",
+            Switch { default: true, get: mnk::mnk_file_enabled, set: mnk::set_mnk_file_enabled },
+        ),
+        Id::NativeAim => (
+            "Direct mouse aim (1:1)",
+            "Raw PC mouse aiming instead of emulating the right stick. Applies the next time the game starts.",
+            Switch { default: true, get: mnk::native_aim_setting, set: mnk::set_native_aim },
+        ),
+        Id::MenuMouse => (
+            "Menu and map cursor",
+            "Use the mouse cursor directly inside pause menus and the map. Applies the next time the game starts.",
+            Switch { default: true, get: mnk::menu_mouse_setting, set: mnk::set_menu_mouse },
+        ),
+        Id::KeyPreset => (
+            "Key layout preset",
+            "Switch between Kozmos Custom, GTA V Classic and the stock default key layout. Mouse sensitivity is preserved.",
+            Stepper {
+                names: &["Kozmos Custom", "GTA V Classic", "Default (Stock)"],
+                default: 0,
+                get: mnk::active_preset_index,
+                set: mnk::apply_preset,
+            },
+        ),
+        Id::MultiKeyMode => (
+            "Key assign mode",
+            "Replace overwrites the binding when you press a key. Add 2nd key appends an extra key (such as Shift, Enter) to actions that support multiple keys.",
+            Stepper {
+                names: &["Replace key", "Add 2nd key"],
+                default: 0,
+                get: mnk::multi_bind_mode,
+                set: |i| {
+                    mnk::set_multi_bind_mode(i);
+                    Ok(mnk::bindings_path().unwrap_or_default())
+                },
+            },
+        ),
+        Id::RepairBindings => (
+            "Fix missing or broken keys",
+            "Restores any unbound essential movement, combat, vehicle or menu keys from the active preset and ensures Pause (Esc) and Extra PC keys stay active.",
+            Action("Fix keys"),
+        ),
+        Id::GasFall => (
+            "Gas release smoothing",
+            "How smoothly throttle drops back to zero after releasing W.",
+            Stepper {
+                names: &["Off", "100 ms", "250 ms (default)", "400 ms", "600 ms"],
+                default: 2,
+                get: gas_fall_index,
+                set: |i| mnk::set_gas_fall_ms(GAS_FALL_STEPS[i.min(GAS_FALL_STEPS.len() - 1)]),
+            },
+        ),
+        Id::WalkSpeed => (
+            "Walk speed",
+            "Movement speed while holding the Walk key on foot.",
+            Stepper {
+                names: &["20%", "30% (default)", "45%", "60%", "80%"],
+                default: 1,
+                get: walk_speed_index,
+                set: |i| mnk::set_walk_scale(WALK_SPEED_STEPS[i.min(WALK_SPEED_STEPS.len() - 1)]),
+            },
+        ),
+        Id::KozmosShortcut(0) => (
+            "First-person camera (Kozmos)",
+            "Toggles first-person view on foot and inside vehicles.",
+            ReadOnly("V"),
+        ),
+        Id::KozmosShortcut(1) => (
+            "Turn signals & hazards",
+            "Vehicle left signal (1), right signal (2) and hazard lights (3).",
+            ReadOnly("1 / 2 / 3"),
+        ),
+        Id::KozmosShortcut(2) => (
+            "Toggle HUD",
+            "Hides or restores the in-game HUD.",
+            ReadOnly("4"),
+        ),
+        Id::KozmosShortcut(3) => (
+            "Kozmos mod manager",
+            "Opens the live in-game Kozmos mod switch panel.",
+            ReadOnly("F3"),
+        ),
+        Id::KozmosShortcut(4) => (
+            "Kozmos trainer menu",
+            "Opens KozmosMenu in-game.",
+            ReadOnly("F4"),
+        ),
+        Id::KozmosShortcut(5) => (
+            "Kozmos music player",
+            "Opens the in-game music player.",
+            ReadOnly("Home"),
+        ),
+        Id::KozmosShortcut(6) => (
+            "Kozmos Co-op panel",
+            "Opens the Co-op multiplayer overlay when enabled.",
+            ReadOnly("F2"),
+        ),
+        Id::KozmosShortcut(7) => (
+            "Police Mod shortcuts",
+            "Police radio (T), MDT tablet & garage (Y) and radar (9) while Police Mod is enabled in F3.",
+            ReadOnly("T / Y / 9"),
+        ),
+        Id::KozmosShortcut(_) => (
+            "Live aim sensitivity",
+            "Decreases or increases mouse aim sensitivity live while playing.",
+            ReadOnly("[ / ]"),
+        ),
         Id::AimSensitivity => (
             "Aim sensitivity",
             "The [ and ] keys also change this while you play.",
@@ -225,6 +359,7 @@ fn binding_words(meta: &mnk::ControlMeta) -> (&'static str, &'static str) {
         "LookDown" => ("Right stick down", help!()),
         "LookLeft" => ("Right stick left", help!()),
         "LookRight" => ("Right stick right", help!()),
+        "Walk" => ("Walk slowly", help!("Hold while moving on foot to walk at the selected walk speed.")),
         _ => (meta.label, meta.about),
     }
 }
@@ -254,7 +389,7 @@ pub(super) fn index(id: Id) -> usize {
         Field::Slider { steps, get, .. } => nearest(steps, get()),
         Field::Switch { get, .. } => usize::from(get()),
         Field::Stepper { get, .. } => get(),
-        Field::Key(_) | Field::Reset => 0,
+        Field::Key(_) | Field::Action(_) | Field::ReadOnly(_) | Field::Reset => 0,
     }
 }
 
@@ -263,7 +398,7 @@ pub(super) fn count(id: Id) -> usize {
         Field::Slider { steps, .. } => steps.len(),
         Field::Switch { .. } => 2,
         Field::Stepper { names, .. } => names.len(),
-        Field::Key(_) | Field::Reset => 0,
+        Field::Key(_) | Field::Action(_) | Field::ReadOnly(_) | Field::Reset => 0,
     }
 }
 
@@ -294,6 +429,8 @@ pub(super) fn control(id: Id, shown: Option<usize>, listening: bool) -> Control 
             };
             Control::Key { text, listening }
         }
+        Field::Action(text) => Control::Button(text.to_owned()),
+        Field::ReadOnly(text) => Control::Fixed(text.to_owned()),
         Field::Reset => Control::Button("Reset".to_owned()),
     }
 }
@@ -308,11 +445,14 @@ pub(super) fn default_text(id: Id) -> String {
         Field::Switch { default, .. } => if default { "On" } else { "Off" }.to_owned(),
         Field::Stepper { default, names, .. } => names[default].to_owned(),
         Field::Key(Some(meta)) => default_key(meta).to_owned(),
-        Field::Key(None) | Field::Reset => String::new(),
+        Field::Key(None) | Field::Action(_) | Field::ReadOnly(_) | Field::Reset => String::new(),
     }
 }
 
 pub(super) fn is_default(id: Id) -> bool {
+    if id == Id::MnkEnabled {
+        return mnk::mnk_file_enabled();
+    }
     // An inactive store has no saved choices to mark as changed.
     if !mnk::enabled() {
         return true;
@@ -322,16 +462,26 @@ pub(super) fn is_default(id: Id) -> bool {
         Field::Switch { default, get, .. } => get() == default,
         Field::Stepper { default, get, .. } => get() == default,
         Field::Key(Some(meta)) => mnk::format_binding(meta.key) == default_key(meta),
-        Field::Key(None) | Field::Reset => true,
+        Field::Key(None) | Field::Action(_) | Field::ReadOnly(_) | Field::Reset => true,
     }
 }
 
 pub(super) fn next_start(id: Id) -> bool {
-    id == Id::PromptStyle || (id == Id::VehicleAutoCenter && !crate::vehicle::auto_center_hook_active())
+    matches!(id, Id::PromptStyle | Id::MnkEnabled | Id::NativeAim | Id::MenuMouse)
+        || (id == Id::VehicleAutoCenter && !crate::vehicle::auto_center_hook_active())
 }
 
 /// The step shown differs from the one this run started with.
 pub(super) fn waits_for_start(id: Id, shown: Option<usize>) -> bool {
+    if id == Id::MnkEnabled {
+        let cur = shown.map_or_else(mnk::mnk_file_enabled, |i| i != 0);
+        return cur != mnk::enabled();
+    }
+    if matches!(id, Id::NativeAim | Id::MenuMouse) {
+        let Some((native, menus)) = mnk::started_aim() else { return false };
+        let started = usize::from(if id == Id::NativeAim { native } else { menus });
+        return shown.unwrap_or_else(|| index(id)) != started;
+    }
     let Some((prompts, auto_center)) = mnk::started_with() else { return false };
     let started = if id == Id::PromptStyle { prompts as usize } else { auto_center as usize };
     next_start(id) && shown.unwrap_or_else(|| index(id)) != started
@@ -345,7 +495,9 @@ fn save(id: Id, edit: impl FnOnce() -> Save) -> Result<(), String> {
     if fixed(id).is_some() {
         return Err("The environment fixes this value.".into());
     }
-    if let Err(reason) = active() {
+    if id != Id::MnkEnabled
+        && let Err(reason) = active()
+    {
         tracing::warn!(?id, reason, "mouse and keyboard controls unavailable");
         return Err(reason.to_owned());
     }
@@ -353,6 +505,10 @@ fn save(id: Id, edit: impl FnOnce() -> Save) -> Result<(), String> {
         tracing::warn!(?id, %error, file = ?mnk::bindings_path(), "could not save mouse and keyboard controls");
         "Could not save the change to bindings.ini.".to_owned()
     })
+}
+
+pub(super) fn repair() -> Result<(), String> {
+    save(Id::RepairBindings, mnk::repair_bindings)
 }
 
 pub(super) fn apply(id: Id, index: usize) -> Result<(), String> {
@@ -371,6 +527,7 @@ pub(super) fn reset(id: Id) -> Result<(), String> {
         Field::Stepper { default, set, .. } => set(default),
         Field::Key(Some(meta)) => mnk::reset_binding(meta),
         Field::Key(None) => Err("unknown key binding".to_owned()),
+        Field::Action(_) | Field::ReadOnly(_) => Err("not resettable".to_owned()),
         Field::Reset => mnk::reset_defaults(),
     })
 }

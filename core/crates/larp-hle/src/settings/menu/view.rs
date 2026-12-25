@@ -208,8 +208,13 @@ fn setting(s: &State, item: Item) -> Setting {
             } else {
                 match controls::control(id, pending, listening) {
                     Control::Button(text) if text == "Reset" => Control::Button(tr::ui("Reset").into()),
+                    Control::Button(text) if text == "Fix keys" => Control::Button(tr::ui("Fix keys").into()),
                     Control::Key { text, listening: true } if text == "Press a key" =>
                         Control::Key { text: tr::ui("Press a key").into(), listening: true },
+                    Control::Key { text, listening: false } => {
+                        let shown = tr::choice(&text).map(str::to_owned).unwrap_or(text);
+                        Control::Key { text: shown, listening: false }
+                    }
                     Control::Stepper { value: v, index, count } =>
                         Control::Stepper { value: tr::choice(&v).map(str::to_owned).unwrap_or(v), index, count },
                     other => other,
@@ -286,7 +291,7 @@ fn info(s: &State, item: Item) -> Info {
             if let Some((var, _)) = controls::fixed(id) {
                 return fixed_info(loc_label, &loc_about, var);
             }
-            if id == Id::ResetDefaults {
+            if matches!(id, Id::ResetDefaults | Id::RepairBindings | Id::KozmosShortcut(_)) {
                 return Info { title: loc_label.into(), about: loc_about, ..Info::default() };
             }
             let applies = if controls::next_start(id) { tr::ui("Next start") } else { tr::ui("Now") };
@@ -314,7 +319,8 @@ fn info(s: &State, item: Item) -> Info {
 pub(super) fn status(s: &State, item: Item) -> Option<Status> {
     let text = match item {
         Item::Control(_) if s.menu.rebind.is_some() => tr::ui("Press a key or Mouse1 to Mouse5.").into(),
-        Item::Control(_) => tr::ui(controls::active().err()?).to_owned(),
+        Item::Control(id) if id != Id::MnkEnabled => tr::ui(controls::active().err()?).to_owned(),
+        Item::Control(_) => return None,
         Item::Pad(_) if s.menu.pad_rebind.is_some() => tr::ui("Press a controller button within 5 seconds. Esc cancels.").into(),
         Item::Pad(_) if !crate::mouselook::pad_screens_supported() => {
             tr::ui("Button remapping is not active on this game version. Your choices are saved.").into()

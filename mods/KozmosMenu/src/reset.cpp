@@ -66,6 +66,7 @@ void effectsOff() {
     player::reset();
     world::reset();
     sandbox::reset();
+    vehicles::clearGhost();
     visuals::reset();
     npc::reset();
     vautodrive::reset();

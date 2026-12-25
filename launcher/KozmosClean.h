@@ -169,49 +169,118 @@ inline bool NeedsStageCopy(const std::wstring& src, const std::wstring& dst) {
     WIN32_FILE_ATTRIBUTE_DATA sa{}, da{};
     if (!GetFileAttributesExW(src.c_str(), GetFileExInfoStandard, &sa)) return false;
     if (!GetFileAttributesExW(dst.c_str(), GetFileExInfoStandard, &da)) return true;
+    if (sa.nFileSizeHigh != da.nFileSizeHigh || sa.nFileSizeLow != da.nFileSizeLow) return true;
     return CompareFileTime(&sa.ftLastWriteTime, &da.ftLastWriteTime) > 0;
+}
+
+inline bool FileSizeMatches(const std::wstring& a, const std::wstring& b) {
+    WIN32_FILE_ATTRIBUTE_DATA sa{}, sb{};
+    if (!GetFileAttributesExW(a.c_str(), GetFileExInfoStandard, &sa)) return false;
+    if (!GetFileAttributesExW(b.c_str(), GetFileExInfoStandard, &sb)) return false;
+    return sa.nFileSizeHigh == sb.nFileSizeHigh && sa.nFileSizeLow == sb.nFileSizeLow;
+}
+
+inline void SyncStagedDir(const std::wstring& srcDir, const std::wstring& dstDir, const wchar_t* pattern) {
+    if (!IsDir(srcDir)) return;
+    MkDirs(dstDir);
+    WIN32_FIND_DATAW fd{};
+    HANDLE h = FindFirstFileW((srcDir + L"\\" + pattern).c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        std::wstring s = srcDir + L"\\" + fd.cFileName;
+        std::wstring d = dstDir + L"\\" + fd.cFileName;
+        if (NeedsStageCopy(s, d)) CopyFileW(s.c_str(), d.c_str(), FALSE);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+inline void SyncStagedTools(const std::wstring& base) {
+    if (base.size() < 4) return;
+    std::wstring toolsDir = base + L"\\kozmos\\tools";
+    if (!IsDir(toolsDir)) return;
+    std::wstring modsDir = base + L"\\mods";
+    bool onlineActive = Exists(modsDir + L"\\sixm.dll");
+
+    // Online istemci dosyalari
+    SyncStagedDir(toolsDir + L"\\online_client", base + L"\\kozmos\\online\\client", L"*");
+    // KozmosKeys / KozmosCoop UI gorselleri
+    SyncStagedDir(toolsDir + L"\\ui_keys", modsDir + L"\\KozmosKeys\\ui", L"*.png");
+    SyncStagedDir(toolsDir + L"\\ui_coop", modsDir + L"\\KozmosCoop\\ui", L"*.png");
+    // MFG dosyalari
+    {
+        std::wstring mfgSrc = toolsDir + L"\\mfg";
+        if (IsDir(mfgSrc)) {
+            std::wstring sDll = mfgSrc + L"\\MFGUnlocker.dll";
+            std::wstring dDll = base + L"\\vodka\\mfg\\MFGUnlocker.dll";
+            if (Exists(sDll) && NeedsStageCopy(sDll, dDll)) { MkDirs(Parent(dDll)); CopyFileW(sDll.c_str(), dDll.c_str(), FALSE); }
+            std::wstring sIni = mfgSrc + L"\\RTX40MFG-UI.ini";
+            std::wstring dIni = base + L"\\vodka\\RTX40MFG-UI.ini";
+            if (Exists(sIni) && NeedsStageCopy(sIni, dIni)) { MkDirs(Parent(dIni)); CopyFileW(sIni.c_str(), dIni.c_str(), FALSE); }
+        }
+    }
+    // Kozmos Menu temasi
+    {
+        std::wstring sTheme = toolsDir + L"\\menu_theme\\kozmos_theme.cfg";
+        std::wstring dTheme = modsDir + L"\\KozmosMenu\\themes\\kozmos.ini";
+        if (Exists(sTheme) && NeedsStageCopy(sTheme, dTheme)) { MkDirs(Parent(dTheme)); CopyFileW(sTheme.c_str(), dTheme.c_str(), FALSE); }
+    }
+    // KozmosRpfMods.dll (aktif online oturumunda dokunma)
+    if (!onlineActive) {
+        std::wstring sRpf = toolsDir + L"\\rpf_bridge\\rpf_bridge.dll";
+        if (Exists(sRpf)) {
+            std::wstring on = modsDir + L"\\KozmosRpfMods.dll", off = on + L".off", hold = on + L".online_hold";
+            if (Exists(hold) && !FileSizeMatches(sRpf, hold)) DeleteFileW(hold.c_str());
+            std::wstring target = (!Exists(on) && Exists(off)) ? off : on;
+            if (NeedsStageCopy(sRpf, target)) { MkDirs(Parent(target)); CopyFileW(sRpf.c_str(), target.c_str(), FALSE); }
+        }
+    }
 }
 
 inline void SyncStagedPolisMod(const std::wstring& base) {
     if (base.size() < 4) return;
-    std::wstring stageDir = base + L"\\kozmos\\tools\\polis";
-    if (!IsDir(stageDir)) return;
     std::wstring modsDir = base + L"\\mods";
-    MkDirs(modsDir);
-    {
-        std::wstring src = stageDir + L"\\Florinida FR.dll";
-        if (Exists(src)) {
-            std::wstring on = modsDir + L"\\Florinida FR.dll", off = modsDir + L"\\Florinida FR.dll.off";
-            if (!Exists(on) && Exists(off)) MoveFileExW(off.c_str(), on.c_str(), MOVEFILE_REPLACE_EXISTING);
-            if (NeedsStageCopy(src, on)) CopyFileW(src.c_str(), on.c_str(), FALSE);
+    bool onlineActive = Exists(modsDir + L"\\sixm.dll");
+    std::wstring stageDir = base + L"\\kozmos\\tools\\polis";
+    if (IsDir(stageDir)) {
+        MkDirs(modsDir);
+        if (!onlineActive) {
+            std::wstring src = stageDir + L"\\Florinida FR.dll";
+            if (Exists(src)) {
+                std::wstring on = modsDir + L"\\Florinida FR.dll", off = on + L".off", hold = on + L".online_hold";
+                if (Exists(hold) && !FileSizeMatches(src, hold)) DeleteFileW(hold.c_str());
+                if (!Exists(on) && Exists(off)) MoveFileExW(off.c_str(), on.c_str(), MOVEFILE_REPLACE_EXISTING);
+                if (NeedsStageCopy(src, on)) CopyFileW(src.c_str(), on.c_str(), FALSE);
+            }
+        }
+        const bool policeOn = GetPrivateProfileIntW(L"Mods", L"police", 0, (base + L"\\kozmos\\state\\mod-toggles.ini").c_str()) != 0;
+        const wchar_t* const sharedFiles[] = {
+            L"FlorinidaHud.renderer",
+            L"Florinida FR-station.ini",
+            L"Florinida FR-streets.ini",
+        };
+        for (const wchar_t* fn : sharedFiles) {
+            std::wstring src = stageDir + L"\\" + fn;
+            std::wstring dst = modsDir + L"\\" + fn;
+            if (NeedsStageCopy(src, dst)) CopyFileW(src.c_str(), dst.c_str(), FALSE);
+        }
+        if (!onlineActive) {
+            std::wstring srcVb = stageDir + L"\\VIbrantFR.asi";
+            std::wstring vbOn = modsDir + L"\\VIbrantFR.asi", vbOff = vbOn + L".off";
+            if (policeOn) {
+                if (!Exists(vbOn) && Exists(vbOff)) MoveFileExW(vbOff.c_str(), vbOn.c_str(), MOVEFILE_REPLACE_EXISTING);
+                if (Exists(srcVb) && NeedsStageCopy(srcVb, vbOn)) CopyFileW(srcVb.c_str(), vbOn.c_str(), FALSE);
+            } else {
+                if (Exists(vbOn)) MoveFileExW(vbOn.c_str(), vbOff.c_str(), MOVEFILE_REPLACE_EXISTING);
+            }
+        }
+        {
+            std::wstring srcIni = stageDir + L"\\Florinida FR.ini";
+            std::wstring dstIni = modsDir + L"\\Florinida FR.ini";
+            if (Exists(srcIni) && !Exists(dstIni)) CopyFileW(srcIni.c_str(), dstIni.c_str(), TRUE);
         }
     }
-    const bool policeOn = GetPrivateProfileIntW(L"Mods", L"police", 0, (base + L"\\kozmos\\state\\mod-toggles.ini").c_str()) != 0;
-    const wchar_t* const sharedFiles[] = {
-        L"FlorinidaHud.renderer",
-        L"Florinida FR-station.ini",
-        L"Florinida FR-streets.ini",
-    };
-    for (const wchar_t* fn : sharedFiles) {
-        std::wstring src = stageDir + L"\\" + fn;
-        std::wstring dst = modsDir + L"\\" + fn;
-        if (NeedsStageCopy(src, dst)) CopyFileW(src.c_str(), dst.c_str(), FALSE);
-    }
-    {
-        std::wstring srcVb = stageDir + L"\\VIbrantFR.asi";
-        std::wstring vbOn = modsDir + L"\\VIbrantFR.asi", vbOff = vbOn + L".off";
-        if (policeOn) {
-            if (!Exists(vbOn) && Exists(vbOff)) MoveFileExW(vbOff.c_str(), vbOn.c_str(), MOVEFILE_REPLACE_EXISTING);
-            if (Exists(srcVb) && NeedsStageCopy(srcVb, vbOn)) CopyFileW(srcVb.c_str(), vbOn.c_str(), FALSE);
-        } else {
-            if (Exists(vbOn)) MoveFileExW(vbOn.c_str(), vbOff.c_str(), MOVEFILE_REPLACE_EXISTING);
-        }
-    }
-    {
-        std::wstring srcIni = stageDir + L"\\Florinida FR.ini";
-        std::wstring dstIni = modsDir + L"\\Florinida FR.ini";
-        if (Exists(srcIni) && !Exists(dstIni)) CopyFileW(srcIni.c_str(), dstIni.c_str(), TRUE);
-    }
+    SyncStagedTools(base);
 }
 
 inline bool SanitizeUserPs1(const std::wstring& base) {

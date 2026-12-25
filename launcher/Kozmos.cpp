@@ -1749,7 +1749,15 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_MOUSEWHEEL: {
-        if (g_uiState == UI_SETTINGS && kz::S.tab == kz::T_KONTROL) {
+        if (g_uiState == UI_SETTINGS && kz::S.bindCapture >= 0 && kz::S.bindCapture < (int)kz::S.binds.size()) {
+            int d = GET_WHEEL_DELTA_WPARAM(wp);
+            if (d != 0) {
+                kz::AssignCapturedKey(kz::S.bindCapture, d > 0 ? "WheelUp" : "WheelDown");
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        }
+        if (g_uiState == UI_SETTINGS && kz::S.tab == kz::T_KONTROL && kz::S.ctrlView == 0) {
             int d = GET_WHEEL_DELTA_WPARAM(wp);
             int totalRows = kz::S.bindTotalRows > 0 ? kz::S.bindTotalRows : static_cast<int>((kz::S.binds.size() + 1) / 2);
             int mx = std::max(0, totalRows - kz::S.bindVisRows);
@@ -1758,7 +1766,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
-        if (g_uiState == UI_SETTINGS && kz::S.tab != kz::T_KONTROL && kz::S.tabScrollMax > 0) {
+        if (g_uiState == UI_SETTINGS && kz::S.tabScrollMax > 0) {
             int d = GET_WHEEL_DELTA_WPARAM(wp);
             int step = (d < 0) ? 1 : -1;
             kz::S.tabScroll = std::max(0, std::min(kz::S.tabScrollMax, kz::S.tabScroll + step * 56));
@@ -1827,10 +1835,21 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             std::string mk = (msg == WM_RBUTTONDOWN) ? "Mouse2"
                            : (msg == WM_MBUTTONDOWN) ? "Mouse3"
                            : (GET_XBUTTON_WPARAM(wp) == XBUTTON1 ? "Mouse4" : "Mouse5");
-            kz::S.binds[kz::S.bindCapture].cur = mk;
-            kz::S.bindCapture = -1;
+            kz::AssignCapturedKey(kz::S.bindCapture, mk);
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
+        }
+        if (msg == WM_RBUTTONDOWN && g_uiState == UI_SETTINGS && kz::S.tab == kz::T_KONTROL && kz::S.ctrlView == 0) {
+            int hit = HitTestAt(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+            if (hit >= HIT_KZ_BIND_BASE && hit < HIT_KZ_MOD_BASE) {
+                int bi = hit - HIT_KZ_BIND_BASE;
+                if (bi >= 0 && bi < (int)kz::S.binds.size() && !kz::S.binds[bi].readOnly) {
+                    kz::ResetSingleBind(bi);
+                    ShowToast(T(L"Tu\u015F varsay\u0131lana d\u00F6nd\u00FCr\u00FCld\u00FC \u2014 KAYDET ile uygula"));
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                    return 0;
+                }
+            }
         }
         break;
     }
@@ -2227,8 +2246,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_uiState == UI_SETTINGS) {
             if (kz::S.bindCapture >= 0 && kz::S.bindCapture < (int)kz::S.binds.size() &&
                 act == HIT_KZ_BIND_BASE + kz::S.bindCapture) {
-                kz::S.binds[kz::S.bindCapture].cur = "Mouse1";
-                kz::S.bindCapture = -1;
+                kz::AssignCapturedKey(kz::S.bindCapture, "Mouse1");
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
@@ -2411,11 +2429,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (g_uiState == UI_SETTINGS && kz::S.bindCapture >= 0 && kz::S.bindCapture < (int)kz::S.binds.size()) {
             if (wp == VK_ESCAPE) {
                 kz::S.bindCapture = -1;
+            } else if (wp == VK_DELETE) {
+                kz::AssignCapturedKey(kz::S.bindCapture, "CLEAR");
             } else {
                 std::string k = kz::VkToVodkaKey(wp, lp);
                 if (!k.empty()) {
-                    kz::S.binds[kz::S.bindCapture].cur = k;
-                    kz::S.bindCapture = -1;
+                    kz::AssignCapturedKey(kz::S.bindCapture, k);
                 }
             }
             InvalidateRect(hwnd, nullptr, FALSE);

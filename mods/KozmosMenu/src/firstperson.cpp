@@ -23,6 +23,7 @@
 //   - every read and write of game memory is under SEH; a fault turns the feature off for the session;
 //   - Off, Unload and a hot reload put the request back and the call site back.
 #include "kerosene.h"
+#include "../../KozmosKeys/KozmosModBus.h"
 
 #include <cstring>
 
@@ -343,6 +344,13 @@ void set(bool want) {
 
 void tick(double now) {
     loadSettings();
+    if (!kozmos_bus::isEnabled(kozmos_bus::MOD_MENU)) {
+        if (g_on) off();
+#if defined(_WIN32) && defined(_MSC_VER)
+        if (!g_faulted) finishRestore(now);
+#endif
+        return;
+    }
     if (ui::hotkeyPressed(ui::Hotkey::FirstPerson)) set(!g_on);
 #if defined(_WIN32) && defined(_MSC_VER)
     if (g_faulted) return;

@@ -100,7 +100,7 @@ if errorlevel 1 (
 if defined LAB_FLAG (echo Building Kerosene.asi WITH THE DEVELOPER LAB ^(not for release^)...) else echo Building Kerosene.asi...
 rem /Brepro: the same source always builds the same Kerosene.asi, byte for byte (no time stamps), so a build checked
 rem (or sent to an antivirus vendor) before a release is the very file the release ships.
-cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /Brepro /D_CRT_SECURE_NO_WARNINGS %LAB_FLAG% /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\ src\*.cpp %RES% /link /Brepro /LIBPATH:"%VHLIBDIR%" ViceHook.lib user32.lib gdi32.lib /OUT:build\Kerosene.asi
+cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /Brepro /D_CRT_SECURE_NO_WARNINGS %LAB_FLAG% /I"%VICEHOOK_SDK%\inc" /Isrc /Fobuild\ src\*.cpp %RES% /link /Brepro /PDBALTPATH:KozmosMenu.pdb /LIBPATH:"%VHLIBDIR%" ViceHook.lib user32.lib gdi32.lib /OUT:build\Kerosene.asi
 if errorlevel 1 goto fail
 
 echo.

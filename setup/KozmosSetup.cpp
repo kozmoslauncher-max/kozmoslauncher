@@ -35,7 +35,7 @@
 #include "KozmosSafe.h"   // 8 GB VRAM / AMD guvenli profil (launcher ile ortak)
 #include "KozmosClean.h"  // kayitlara dokunmadan cakisim / eski shader temizligi
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.1.4"
+#define KOZMOS_VERSION L"1.1.5"
 #endif
 #include "kz_fx.h"
 
@@ -1007,10 +1007,14 @@ static void WriteConfigs() {
     MkDirs(d + L"\\kozmos\\state");
     {
         std::wstring mtIni = d + L"\\kozmos\\state\\mod-toggles.ini";
+        std::wstring polisMig = d + L"\\kozmos\\state\\polis-opsiyon-v113.ok";
         if (!Exists(mtIni)) {
             WriteText(mtIni, "[Mods]\r\npolice=0\r\nvehicles=0\r\ndublaj=1\r\naltyazi=1\r\nmenu=1\r\nspotify=1\r\ncoop=1\r\nkeys=1\r\n");
+        } else if (!Exists(polisMig)) {
+            WritePrivateProfileStringW(L"Mods", L"police", L"0", mtIni.c_str());
+            WritePrivateProfileStringW(L"Mods", L"vehicles", L"0", mtIni.c_str());
         }
-        WriteIfMissing(d + L"\\kozmos\\state\\polis-opsiyon-v113.ok", "ok\r\n");
+        WriteIfMissing(polisMig, "ok\r\n");
         WriteIfMissing(d + L"\\kozmos\\state\\fg-clean-v113.ok", "ok\r\n");
     }
 
@@ -1024,6 +1028,7 @@ static void WriteConfigs() {
             WriteText(mfgIni, "ToggleKey=254\r\n");
         }
     }
+    kzcln::SyncStagedPolisMod(d);
 }
 
 static void PatchMfgUnlockerNoBackspace(const std::wstring& mfgPath) {

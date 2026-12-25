@@ -3803,7 +3803,9 @@ static void ScriptMain() {
 
     while (!g_stopping.load(std::memory_order_relaxed)) {
         try {
-            if (g_menuOpen.load() && g_blockGameInput) {
+            const bool coopMenuOpen = g_menuOpen.load();
+            kozmos_bus::setOverlayOpen(kozmos_bus::OVL_COOP, coopMenuOpen);
+            if (coopMenuOpen && g_blockGameInput) {
                 g_blockGameInput(1); // VH_BLOCK_KEYBOARD
             }
 
@@ -4343,6 +4345,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID) {
         if (hNet) CloseHandle(hNet);
     } else if (reason == DLL_PROCESS_DETACH) {
         g_stopping.store(true);
+        kozmos_bus::setOverlayOpen(kozmos_bus::OVL_COOP, false);
         if (g_keyboardUnregister) {
             g_keyboardUnregister(OnKeyEvent);
             g_keyboardUnregister = nullptr;

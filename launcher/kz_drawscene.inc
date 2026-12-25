@@ -446,23 +446,23 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                 ui::GlassCard(g, px, py, leftW, ph, 11.0f * s);
                 REAL pad = 26.0f * s;
                 REAL ly = py + pad;
-                ui::Text(g, T(L"Kozmos v1.1.4 Yenilikler"), titleF, px + pad, ly - 2.0f * s, textBr);
+                ui::Text(g, T(L"Kozmos v1.1.5 Yenilikler"), titleF, px + pad, ly - 2.0f * s, textBr);
                 ui::Text(g, T(L"G\u00FCncelleme notlar\u0131 ve son geli\u015Ftirmeler"), subF, px + pad, ly + 33.0f * s, subBr);
                 ly += 66.0f * s;
 
                 struct Note { const wchar_t* tag; const wchar_t* head; const wchar_t* desc; Color col; };
                 const Note notes[4] = {
+                    {L"KURULUM & G\u00DCNCELLEME", L"Windows 10/11 Kurulum & Tek T\u0131k G\u00FCncelleme",
+                     L"Kurulum ar\u015Fivi art\u0131k do\u011Frudan bellekten a\u00E7\u0131l\u0131r (tar.exe gerektirmez). Eski s\u00FCr\u00FCmlerden tek t\u0131kla g\u00FCncelleme d\u00FCzeltildi.",
+                     th.bright},
+                    {L"POL\u0130S MODU", L"T Tu\u015Fu ve Men\u00FC Korumas\u0131",
+                     L"Polis Modu kapal\u0131yken ve ESC/oyun men\u00FCs\u00FC, F10, F4, F3 veya F2 a\u00E7\u0131kken T tu\u015Fu art\u0131k telsizi a\u00E7maz.",
+                     ui::kGreen},
                     {L"\u00C7EV\u0130R\u0130 & F10", L"8 Dilde Tam Aray\u00FCz ve A\u00E7\u0131klamalar",
                      L"Oyun i\u00E7i F10 Grafik, Ekran, Kontroller ve Geli\u015Fmi\u015F sekmelerindeki t\u00FCm sa\u011F panel a\u00E7\u0131klamalar\u0131 8 dile tamamland\u0131.",
-                     th.bright},
+                     Color(255, 108, 172, 255)},
                     {L"\u00C7EK\u0130RDEK", L"Kozmos \u00C7ekirdek 0.9.2-kozmos1",
                      L"184 g\u00FCncel shader-replace dosyas\u0131yla yol, \u0131\u015F\u0131k, g\u00F6lge ve teker/ara\u00E7 yan y\u00FCzey kaymas\u0131 d\u00FCzeltildi (2X kare olu\u015Fturma, VRS kapal\u0131).",
-                     Color(255, 108, 172, 255)},
-                    {L"POL\u0130S MODU", L"Opsiyonel & Varsay\u0131lan Kapal\u0131 (F3)",
-                     L"Polis Modu art\u0131k varsay\u0131lan kapal\u0131 gelir; oyun i\u00E7inde F3'ten canl\u0131 a\u00E7\u0131l\u0131r. Kapal\u0131yken Taksi & Polis arac\u0131 da kapan\u0131r.",
-                     ui::kGreen},
-                    {L"ONLINE & ARAY\u00DCZ", L"Yeni ONLINE Ekran\u0131, 3B Telefon & FasterMP",
-                     L"Yeni ONLINE ekran\u0131, FasterMP istemci paketi, Linux --online deste\u011Fi ve yak\u0131nda a\u00E7\u0131lacak Kozmos TR RP \u00F6nizlemesi.",
                      ui::kGold}
                 };
                 for (int i = 0; i < 4; ++i) {

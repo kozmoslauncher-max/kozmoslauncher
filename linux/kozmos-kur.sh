@@ -46,8 +46,8 @@ PY
 }
 
 echo "============================================================"
-echo "  KOZMOS LINUX KURULUM SIHIRBAZI v1.1.4 (CachyOS / Arch / SteamOS)"
-echo "  Altyapi: Kozmos Cekirdek 0.9.2-kozmos1 (VODKA v0.9.2, GPL-3.0)"
+echo "  KOZMOS LINUX KURULUM SIHIRBAZI v1.1.5 (CachyOS / Arch / SteamOS)"
+echo "  Altyapi: Kozmos Cekirdek 0.9.2-kozmos2 (VODKA v0.9.2, GPL-3.0)"
 echo "============================================================"
 echo ""
 

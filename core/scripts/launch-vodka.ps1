@@ -462,10 +462,14 @@ if (-not $kzOnlineActivated -and (Test-Path -LiteralPath $polisStage -PathType C
         if (Test-Path -LiteralPath $srcDll -PathType Leaf) {
             $dstOn = Join-Path $modsDir 'Florinida FR.dll'
             $dstOff = Join-Path $modsDir 'Florinida FR.dll.off'
+            $dstHold = Join-Path $modsDir 'Florinida FR.dll.online_hold'
+            $si = Get-Item -LiteralPath $srcDll
+            if ((Test-Path -LiteralPath $dstHold -PathType Leaf) -and ((Get-Item -LiteralPath $dstHold).Length -ne $si.Length)) {
+                Remove-Item -LiteralPath $dstHold -Force -ErrorAction SilentlyContinue
+            }
             if ((-not (Test-Path -LiteralPath $dstOn -PathType Leaf)) -and (Test-Path -LiteralPath $dstOff -PathType Leaf)) {
                 Move-Item -LiteralPath $dstOff -Destination $dstOn -Force -ErrorAction SilentlyContinue
             }
-            $si = Get-Item -LiteralPath $srcDll
             $need = -not (Test-Path -LiteralPath $dstOn -PathType Leaf)
             if (-not $need) {
                 $di = Get-Item -LiteralPath $dstOn
@@ -511,6 +515,84 @@ if (-not $kzOnlineActivated -and (Test-Path -LiteralPath $polisStage -PathType C
         $dIni = Join-Path $modsDir 'Florinida FR.ini'
         if ((Test-Path -LiteralPath $sIni -PathType Leaf) -and (-not (Test-Path -LiteralPath $dIni -PathType Leaf))) {
             Copy-Item -LiteralPath $sIni -Destination $dIni -ErrorAction SilentlyContinue
+        }
+    } catch {}
+}
+# Sync universal staged tools (online client, UI PNGs, MFG, menu theme, rpf bridge)
+$kzToolsDir = Join-Path $here 'kozmos\tools'
+if (Test-Path -LiteralPath $kzToolsDir -PathType Container) {
+    try {
+        $modsDir = Join-Path $here 'mods'
+        foreach ($pair in @(
+            @((Join-Path $kzToolsDir 'online_client'), (Join-Path $here 'kozmos\online\client'), '*'),
+            @((Join-Path $kzToolsDir 'ui_keys'), (Join-Path $modsDir 'KozmosKeys\ui'), '*.png'),
+            @((Join-Path $kzToolsDir 'ui_coop'), (Join-Path $modsDir 'KozmosCoop\ui'), '*.png')
+        )) {
+            $sd = $pair[0]; $dd = $pair[1]; $pat = $pair[2]
+            if (Test-Path -LiteralPath $sd -PathType Container) {
+                if (-not (Test-Path -LiteralPath $dd -PathType Container)) { New-Item -ItemType Directory -Path $dd -Force | Out-Null }
+                Get-ChildItem -LiteralPath $sd -Filter $pat -File -ErrorAction SilentlyContinue | ForEach-Object {
+                    $dst = Join-Path $dd $_.Name
+                    $need = -not (Test-Path -LiteralPath $dst -PathType Leaf)
+                    if (-not $need) {
+                        $di = Get-Item -LiteralPath $dst
+                        if ($di.Length -ne $_.Length -or $_.LastWriteTimeUtc -gt $di.LastWriteTimeUtc) { $need = $true }
+                    }
+                    if ($need) { Copy-Item -LiteralPath $_.FullName -Destination $dst -Force -ErrorAction SilentlyContinue }
+                }
+            }
+        }
+        $mfgStage = Join-Path $kzToolsDir 'mfg'
+        if (Test-Path -LiteralPath $mfgStage -PathType Container) {
+            foreach ($mp in @(
+                @('MFGUnlocker.dll', (Join-Path $here 'vodka\mfg\MFGUnlocker.dll')),
+                @('RTX40MFG-UI.ini', (Join-Path $here 'vodka\RTX40MFG-UI.ini'))
+            )) {
+                $sf = Join-Path $mfgStage $mp[0]; $df = $mp[1]
+                if (Test-Path -LiteralPath $sf -PathType Leaf) {
+                    $si = Get-Item -LiteralPath $sf
+                    $par = Split-Path -Parent $df
+                    if (-not (Test-Path -LiteralPath $par -PathType Container)) { New-Item -ItemType Directory -Path $par -Force | Out-Null }
+                    $need = -not (Test-Path -LiteralPath $df -PathType Leaf)
+                    if (-not $need) {
+                        $di = Get-Item -LiteralPath $df
+                        if ($di.Length -ne $si.Length -or $si.LastWriteTimeUtc -gt $di.LastWriteTimeUtc) { $need = $true }
+                    }
+                    if ($need) { Copy-Item -LiteralPath $sf -Destination $df -Force -ErrorAction SilentlyContinue }
+                }
+            }
+        }
+        $sTheme = Join-Path $kzToolsDir 'menu_theme\kozmos_theme.cfg'
+        $dTheme = Join-Path $modsDir 'KozmosMenu\themes\kozmos.ini'
+        if (Test-Path -LiteralPath $sTheme -PathType Leaf) {
+            $si = Get-Item -LiteralPath $sTheme
+            $par = Split-Path -Parent $dTheme
+            if (-not (Test-Path -LiteralPath $par -PathType Container)) { New-Item -ItemType Directory -Path $par -Force | Out-Null }
+            $need = -not (Test-Path -LiteralPath $dTheme -PathType Leaf)
+            if (-not $need) {
+                $di = Get-Item -LiteralPath $dTheme
+                if ($di.Length -ne $si.Length -or $si.LastWriteTimeUtc -gt $di.LastWriteTimeUtc) { $need = $true }
+            }
+            if ($need) { Copy-Item -LiteralPath $sTheme -Destination $dTheme -Force -ErrorAction SilentlyContinue }
+        }
+        if (-not $kzOnlineActivated) {
+            $sRpf = Join-Path $kzToolsDir 'rpf_bridge\rpf_bridge.dll'
+            if (Test-Path -LiteralPath $sRpf -PathType Leaf) {
+                $si = Get-Item -LiteralPath $sRpf
+                $rOn = Join-Path $modsDir 'KozmosRpfMods.dll'
+                $rOff = "$rOn.off"
+                $rHold = "$rOn.online_hold"
+                if ((Test-Path -LiteralPath $rHold -PathType Leaf) -and ((Get-Item -LiteralPath $rHold).Length -ne $si.Length)) {
+                    Remove-Item -LiteralPath $rHold -Force -ErrorAction SilentlyContinue
+                }
+                $rDst = if ((-not (Test-Path -LiteralPath $rOn -PathType Leaf)) -and (Test-Path -LiteralPath $rOff -PathType Leaf)) { $rOff } else { $rOn }
+                $need = -not (Test-Path -LiteralPath $rDst -PathType Leaf)
+                if (-not $need) {
+                    $di = Get-Item -LiteralPath $rDst
+                    if ($di.Length -ne $si.Length -or $si.LastWriteTimeUtc -gt $di.LastWriteTimeUtc) { $need = $true }
+                }
+                if ($need) { Copy-Item -LiteralPath $sRpf -Destination $rDst -Force -ErrorAction SilentlyContinue }
+            }
         }
     } catch {}
 }

@@ -231,6 +231,8 @@ struct Item {
     const char* newIn = nullptr;         // NEW tag (markNew()): shown while Kerosene is this version, until you've seen it
     const char* rememberAs = nullptr;    // Remember Options keeps it under this page's name (rememberUnder(): a row moved off it)
     uint32_t swatch = 0;                 // KOZMOS: a colour square before the label (RGBA; 0: none), for paints
+    uint64_t previewVehKey = 0;          // KOZMOS: 360 ghost vehicle preview model key (0: none)
+    std::string previewVehSetup;         // KOZMOS: optional preset setup for 360 ghost preview
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
 };
 

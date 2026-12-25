@@ -28,7 +28,7 @@
 #define WM_KZ_HS_DONE (WM_APP + 46)
 
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.1.4"
+#define KOZMOS_VERSION L"1.1.5"
 #endif
 
 namespace kz {
@@ -164,6 +164,9 @@ enum RowId {
     R_NR, R_NRSCALE, R_RR, R_FWARP, R_HDR, R_NVRT,
     R_RES, R_DISPLAY, R_CONSOLE, R_STREAM, R_INTRO, R_ACCENT,
     R_KEYS,
+    R_C_ENABLED, R_C_NATIVEAIM, R_C_MENUMOUSE, R_C_NATIVEACT, R_C_AUTOPAD, R_C_PROMPTS,
+    R_C_AIMSENS, R_C_STICKSENS, R_C_INVERTY, R_C_WHEELWEP, R_C_SPRINTMODE, R_C_WALKSCALE,
+    R_C_KBDRIVE, R_C_AUTOCENTER, R_C_GASRAMP, R_C_GASFALL, R_C_AIRBUMPER, R_C_AIRTKL,
     R_COOP, R_NICK, R_HOST, R_PORT, R_PVP, R_TRAFFIC,
     R_UI_SFX, R_GAMEDIR, R_RPF, R_MODS, R_HOMESTEAD, R_SAVES,
     R_UPD_DISCORD, R_UPD_PKG, R_UPD_INFO, R_UPD_AUTO, R_UPD_CHANNEL,
@@ -186,6 +189,9 @@ struct KeyBind {
     const wchar_t* label;
     std::string cur;
     std::string loaded;
+    bool multiCapable = true;
+    bool readOnly = false;
+    int specialKind = 0;  // 0=bindings.ini, 1=menu_key/ayar_tusu (F10), 2=panel_key (F9), 3=read-only Kozmos
 };
 
 struct Opt { std::wstring label; std::string value; };
@@ -275,13 +281,29 @@ static const char* kKozmosDefaultBindings =
     "Menu = Esc, P\r\nView = M\r\nDpadUp = Up, T\r\nDpadDown = Down\r\nDpadLeft = Mouse3, Left\r\n"
     "DpadRight = Right\r\nLookUp = I\r\nLookDown = K\r\nLookLeft = J\r\nLookRight = L\r\n";
 
+static const char* kVodkaStockBindings =
+    "# Cekirdek stok varsayilan tus duzeni\r\n"
+    "Sensitivity = 0.135\r\nNativeAim = 1\r\nAimSensitivity = 0.0015\r\nInvertY = 0\r\nMenuMouse = 1\r\n"
+    "Prompts = auto\r\nAutoPadLayout = 1\r\nKeyboardDriving = 1\r\nVehicleAutoCenter = auto\r\n"
+    "GasRiseMs = 0\r\nGasFallMs = 250\r\nNativeActions = 1\r\nAircraftTenkeyless = 0\r\n"
+    "WheelWeaponSwitch = 1\r\nHeadlights = H\r\nQuickThrow = G\r\nSwitchShoulder = X\r\nDive = Ctrl\r\n"
+    "VehicleAim = Mouse2\r\nHorn = N\r\nHandbrake = Space\r\nAircraftYawLeft = Q\r\nAircraftYawRight = E\r\n"
+    "AircraftPitchForward = Shift\r\nAircraftPitchBack = Ctrl\r\nAircraftGear = G\r\nFocus = CapsLock, Mouse4\r\n"
+    "RightStickMouse = Alt\r\nMoveUp = W\r\nMoveDown = S\r\nMoveLeft = A\r\nMoveRight = D\r\nSprint = none\r\n"
+    "SprintMode = tap\r\nRT = Mouse1\r\nLT = Mouse2\r\nA = Shift, Enter\r\nB = R, Backspace\r\nX = Space, X\r\n"
+    "Y = F\r\nLB = Tab\r\nRB = Q, Mouse5\r\nLS = Ctrl\r\nRS = C, Mouse3\r\nMenu = Esc\r\nView = V\r\n"
+    "DpadUp = Up\r\nDpadDown = Down\r\nDpadLeft = Left\r\nDpadRight = E, Right\r\n"
+    "LookUp = I\r\nLookDown = K\r\nLookLeft = J\r\nLookRight = L\r\n";
+
 struct State {
     Paths p;
     std::vector<Row> rows;
     Tab tab = T_GRAFIK;
     int focusRow = -1;
+    int ctrlView = 0;  // 0=tus atamalari, 1=etkinlestirme & hassasiyet
     std::vector<KeyBind> binds;
     int bindCapture = -1;
+    bool bindAppendMode = false;
     int bindScroll = 0;
     int bindVisRows = 6;
     int bindTotalRows = 0;
@@ -1153,8 +1175,60 @@ static void Build() {
         {{T(L"Kozmos Turuncu"), "turuncu"}, {T(L"Vice Alt\u0131n"), "altin"}, {T(L"Polis Mavi"), "mavi"}, {T(L"Z\u00FCmr\u00FCt Ye\u015Fil"), "yesil"}}));
 
     Row keys = MkChoice(R_KEYS, T_KONTROL, T(L"Tu\u015F D\u00FCzeni"), T(L"De\u011Fi\u015Fim kaydedince uygulan\u0131r; oyun i\u00E7inde F10 ile de canl\u0131 d\u00FCzenlenebilir"),
-        {{T(L"Kozmos \u00D6zel"), "kozmos-ozel"}, {T(L"GTA V Klasik"), "gta5-klasik"}});
+        {{T(L"Kozmos \u00D6zel"), "kozmos-ozel"}, {T(L"GTA V Klasik"), "gta5-klasik"}, {T(L"Varsay\u0131lan (Stok)"), "vodka-stok"}});
     S.rows.push_back(keys);
+
+    const std::vector<Opt> cOnOff = {{T(L"Kapal\u0131"), "0"}, {T(L"A\u00E7\u0131k"), "1"}};
+    S.rows.push_back(MkChoice(R_C_ENABLED, T_KONTROL, T(L"Klavye ve Fare Kontrolleri"),
+        T(L"bindings.ini ana anahtar\u0131 (bir sonraki a\u00E7\u0131l\u0131\u015Fta ge\u00E7erli)"), cOnOff));
+    S.rows.push_back(MkChoice(R_C_NATIVEAIM, T_KONTROL, T(L"Do\u011Frudan Fare Ni\u015Fan\u0131 (1:1)"),
+        T(L"Sa\u011F analog yerine do\u011Frudan PC fare ni\u015Fan\u0131 (sonraki a\u00E7\u0131l\u0131\u015Fta ge\u00E7erli)"), cOnOff));
+    S.rows.push_back(MkChoice(R_C_MENUMOUSE, T_KONTROL, T(L"Men\u00FC ve Harita \u0130mleci"),
+        T(L"Duraklatma men\u00FClerinde ve haritada fare imleci (sonraki a\u00E7\u0131l\u0131\u015Fta ge\u00E7erli)"), cOnOff));
+    S.rows.push_back(MkChoice(R_C_NATIVEACT, T_KONTROL, T(L"Ekstra PC Tu\u015Flar\u0131"),
+        T(L"Far, dal\u0131\u015F, h\u0131zl\u0131 bomba, omuz de\u011Fi\u015Ftirme ve ara\u00E7 ni\u015Fan\u0131 i\u00E7in ayr\u0131 tu\u015Flar"), cOnOff));
+    S.rows.push_back(MkChoice(R_C_AUTOPAD, T_KONTROL, T(L"Oyun Kolu D\u00FCzenine Uydur"),
+        T(L"Yaya tu\u015Flar\u0131n\u0131 oyundaki kontrolc\u00FC d\u00FCzeniyle e\u015Fle\u015Ftirir"), cOnOff));
+    S.rows.push_back(MkChoice(R_C_PROMPTS, T_KONTROL, T(L"Tu\u015F Simgeleri"),
+        T(L"Ekranda g\u00F6sterilen d\u00FC\u011Fme simgeleri (sonraki a\u00E7\u0131l\u0131\u015Fta ge\u00E7erli)"),
+        {{T(L"Otomatik"), "auto"}, {T(L"Klavye"), "keys"}, {L"Xbox", "xbox"}, {L"PlayStation", "playstation"}}));
+
+    S.rows.push_back(MkChoice(R_C_AIMSENS, T_KONTROL, T(L"Ni\u015Fan Hassasiyeti"),
+        T(L"Oyun i\u00E7inde [ ve ] tu\u015Flar\u0131yla da canl\u0131 de\u011Fi\u015Fir"),
+        {{L"0.0004", "0.0004"}, {L"0.0006", "0.0006"}, {L"0.0008", "0.0008"}, {L"0.0010", "0.0010"},
+         {L"0.0012", "0.0012"}, {L"0.0015", "0.0015"}, {L"0.0018", "0.0018"}, {L"0.0020", "0.0020"},
+         {L"0.0022", "0.0022"}, {L"0.0026", "0.0026"}, {L"0.0030", "0.0030"}, {L"0.0040", "0.0040"},
+         {L"0.0050", "0.0050"}, {L"0.0060", "0.0060"}}));
+    S.rows.push_back(MkChoice(R_C_STICKSENS, T_KONTROL, T(L"Silah \u00C7ark\u0131 / Sa\u011F \u00C7ubuk H\u0131z\u0131"),
+        T(L"Silah \u00E7ark\u0131nda ve fare sa\u011F \u00E7ubuk modunda hassasiyet"),
+        {{L"0.045", "0.045"}, {L"0.075", "0.075"}, {L"0.100", "0.100"}, {L"0.135", "0.135"},
+         {L"0.175", "0.175"}, {L"0.220", "0.220"}, {L"0.280", "0.280"}, {L"0.350", "0.350"}}));
+    S.rows.push_back(MkChoice(R_C_INVERTY, T_KONTROL, T(L"Y Eksenini Ters \u00C7evir"),
+        T(L"Fareyi yukar\u0131 \u00E7evirmek a\u015Fa\u011F\u0131 bakmay\u0131 sa\u011Flar"), cOnOff));
+    S.rows.push_back(MkChoice(R_C_WHEELWEP, T_KONTROL, T(L"Fare Tekeriyle Silah De\u011Fi\u015Ftir"),
+        T(L"Silah \u00E7ark\u0131 i\u00E7inde de \u00E7al\u0131\u015F\u0131r (Ekstra PC tu\u015Flar\u0131 gerekir)"), cOnOff));
+    S.rows.push_back(MkChoice(R_C_SPRINTMODE, T_KONTROL, T(L"Ko\u015Fma Giri\u015F Modu"),
+        T(L"Opsiyonel otomatik ko\u015Fma tu\u015Funun \u00E7al\u0131\u015Fma bi\u00E7imi"),
+        {{T(L"Dokun"), "tap"}, {T(L"A Bas\u0131l\u0131"), "holda"}, {T(L"T\u0131kla"), "click"}, {T(L"Bas\u0131l\u0131 Tut"), "hold"}}));
+    S.rows.push_back(MkChoice(R_C_WALKSCALE, T_KONTROL, T(L"Yava\u015F Y\u00FCr\u00FCme H\u0131z\u0131"),
+        T(L"Yaya iken Yava\u015F Y\u00FCr\u00FC tu\u015Funa bas\u0131l\u0131yken hareket h\u0131z\u0131"),
+        {{L"%20", "0.20"}, {L"%30", "0.30"}, {L"%45", "0.45"}, {L"%60", "0.60"}, {L"%80", "0.80"}}));
+
+    S.rows.push_back(MkChoice(R_C_KBDRIVE, T_KONTROL, T(L"Klavye Ara\u00E7 Kontrolleri"),
+        T(L"S\u00FCr\u00FC\u015F ve u\u00E7u\u015F i\u00E7in PC tarz\u0131 ara\u00E7 kontrolleri"), cOnOff));
+    S.rows.push_back(MkChoice(R_C_AUTOCENTER, T_KONTROL, T(L"Ara\u00E7 Kamera Ortalama"),
+        T(L"Ara\u00E7 kameras\u0131n\u0131n arkaya otomatik d\u00F6nme davran\u0131\u015F\u0131"),
+        {{T(L"Kapal\u0131"), "off"}, {T(L"Otomatik"), "auto"}, {T(L"Orijinal"), "on"}}));
+    S.rows.push_back(MkChoice(R_C_GASRAMP, T_KONTROL, T(L"Klavye Gaz Rampas\u0131"),
+        T(L"W tu\u015Funun tam gaza ula\u015Fma s\u00FCresi (analog tetik gibi)"),
+        {{T(L"Kapal\u0131"), "0"}, {L"300 ms", "300"}, {L"500 ms", "500"}, {L"700 ms", "700"}, {L"1000 ms", "1000"}, {L"1500 ms", "1500"}}));
+    S.rows.push_back(MkChoice(R_C_GASFALL, T_KONTROL, T(L"Gaz B\u0131rakma Yumu\u015Fatma"),
+        T(L"W tu\u015Funu b\u0131rakt\u0131ktan sonra gaz\u0131n yumu\u015Fak d\u00FC\u015Fme s\u00FCresi"),
+        {{T(L"Kapal\u0131"), "0"}, {L"100 ms", "100"}, {L"250 ms", "250"}, {L"400 ms", "400"}, {L"600 ms", "600"}}));
+    S.rows.push_back(MkChoice(R_C_AIRBUMPER, T_KONTROL, T(L"U\u00E7ak Omuz Sapma (LB/RB)"),
+        T(L"Klasik PC u\u00E7u\u015F d\u00FCzeni: L1/R1 sapma, Kare silah \u00E7ark\u0131, Cross ate\u015F"), cOnOff));
+    S.rows.push_back(MkChoice(R_C_AIRTKL, T_KONTROL, T(L"Say\u0131sal Tu\u015Fsuz U\u00E7u\u015F"),
+        T(L"Omuz sapma a\u00E7\u0131kken I/K ve J/L ile yunuslama ve yat\u0131\u015F"), cOnOff));
 
     S.rows.push_back(MkChoice(R_COOP, T_COOP, L"Co-op (KozmosCoop)", T(L"Kapal\u0131yken eklenti hi\u00E7 y\u00FCklenmez"), {{T(L"A\u00E7\u0131k"), "1"}, {T(L"Kapal\u0131"), "0"}}));
     S.rows.push_back(MkText(R_NICK, T_COOP, T(L"Oyuncu Ad\u0131"), T(L"Di\u011F" L"er oyuncular\u0131n g\u00F6rece\u011Fi isim"), 31, 0));
@@ -1218,10 +1292,18 @@ static void SetLoadedText(RowId id, const std::wstring& t) {
 static void EnsureBindingProfiles() {
     std::wstring ozel = S.p.bindDir + L"\\kozmos-ozel.ini";
     std::wstring gta5 = S.p.bindDir + L"\\gta5-klasik.ini";
+    std::wstring stok = S.p.bindDir + L"\\vodka-stok.ini";
     EnsureDirTree(S.p.bindDir);
     if (!Exists(ozel) && Exists(S.p.bindLive)) CopyFileW(S.p.bindLive.c_str(), ozel.c_str(), TRUE);
     if (!Exists(ozel)) WriteAll(ozel, kKozmosDefaultBindings);
     if (!Exists(gta5)) WriteAll(gta5, kGta5Bindings);
+    if (!Exists(stok)) WriteAll(stok, kVodkaStockBindings);
+}
+
+static const char* PresetDefaultData(const std::string& profile) {
+    if (profile == "gta5-klasik") return kGta5Bindings;
+    if (profile == "vodka-stok") return kVodkaStockBindings;
+    return kKozmosDefaultBindings;
 }
 
 static void InitBindRows() {
@@ -1231,62 +1313,167 @@ static void InitBindRows() {
     static const wchar_t* cAir    = L"HAVA ARA\u00C7LARI (U\u00C7AK / HEL\u0130KOPTER)";
     static const wchar_t* cInter  = L"ETK\u0130LE\u015E\u0130M, RADYO & D-PAD";
     static const wchar_t* cCam    = L"KAMERA, MEN\u00DC & BAKI\u015E";
+    static const wchar_t* cKozmos = L"KOZMOS & S\u0130STEM KISAYOLLARI";
     S.binds = {
-        {"MoveUp",               cMove,   L"\u0130leri / Gaz", "", ""},
-        {"MoveDown",             cMove,   L"Geri / Fren", "", ""},
-        {"MoveLeft",             cMove,   L"Sola Git / Direksiyon", "", ""},
-        {"MoveRight",            cMove,   L"Sa\u011Fa Git / Direksiyon", "", ""},
-        {"A",                    cMove,   L"Ko\u015F / Z\u0131pla / Onayla (A)", "", ""},
-        {"Sprint",               cMove,   L"Otomatik Ko\u015Fma (Sprint)", "", ""},
-        {"B",                    cMove,   L"B\u0131rak / Geri Koy / \u0130ptal (B)", "", ""},
-        {"LS",                   cMove,   L"Gizlilik / Korna (LS)", "", ""},
-        {"Dive",                 cMove,   L"Su Alt\u0131 Dal\u0131\u015F", "", ""},
+        {"MoveUp",               cMove,   L"\u0130leri / Gaz", "", "", true, false, 0},
+        {"MoveDown",             cMove,   L"Geri / Fren", "", "", true, false, 0},
+        {"MoveLeft",             cMove,   L"Sola Git / Direksiyon", "", "", true, false, 0},
+        {"MoveRight",            cMove,   L"Sa\u011Fa Git / Direksiyon", "", "", true, false, 0},
+        {"A",                    cMove,   L"Ko\u015F / Z\u0131pla / Onayla (A)", "", "", true, false, 0},
+        {"Sprint",               cMove,   L"Otomatik Ko\u015Fma (Sprint)", "", "", true, false, 0},
+        {"Walk",                 cMove,   L"Yava\u015F Y\u00FCr\u00FC (Walk)", "", "", false, false, 0},
+        {"B",                    cMove,   L"B\u0131rak / Geri Koy / \u0130ptal (B)", "", "", true, false, 0},
+        {"LS",                   cMove,   L"Gizlilik / Korna (LS)", "", "", true, false, 0},
+        {"Dive",                 cMove,   L"Su Alt\u0131 Dal\u0131\u015F", "", "", false, false, 0},
 
-        {"RT",                   cCombat, L"Ate\u015F Et / Gaz (RT)", "", ""},
-        {"LT",                   cCombat, L"Ni\u015Fan Al / Fren (LT)", "", ""},
-        {"X",                    cCombat, L"Bagaja / Yerine Koy / \u015Earj\u00F6r (X)", "", ""},
-        {"LB",                   cCombat, L"Silah \u00C7ark\u0131 (LB)", "", ""},
-        {"RB",                   cCombat, L"Siper Al / El Freni (RB)", "", ""},
-        {"QuickThrow",           cCombat, L"H\u0131zl\u0131 Bomba / Patlat", "", ""},
-        {"SwitchShoulder",       cCombat, L"Omuz Kameras\u0131 De\u011Fi\u015Ftir", "", ""},
-        {"Focus",                cCombat, L"Odak / \u00D6zel Yetenek", "", ""},
+        {"RT",                   cCombat, L"Ate\u015F Et / Gaz (RT)", "", "", true, false, 0},
+        {"LT",                   cCombat, L"Ni\u015Fan Al / Fren (LT)", "", "", true, false, 0},
+        {"X",                    cCombat, L"Z\u0131pla / T\u0131rman / \u015Earj\u00F6r (X)", "", "", true, false, 0},
+        {"LB",                   cCombat, L"Silah \u00C7ark\u0131 (LB)", "", "", true, false, 0},
+        {"RB",                   cCombat, L"Siper Al / El Freni (RB)", "", "", true, false, 0},
+        {"QuickThrow",           cCombat, L"H\u0131zl\u0131 Bomba / Patlat", "", "", false, false, 0},
+        {"SwitchShoulder",       cCombat, L"Omuz Kameras\u0131 De\u011Fi\u015Ftir", "", "", false, false, 0},
+        {"Focus",                cCombat, L"Odak / \u00D6zel Yetenek", "", "", true, false, 0},
 
-        {"Y",                    cVeh,    L"Araca Bin / \u0130n / \u00C7al (Y)", "", ""},
-        {"Handbrake",            cVeh,    L"El Freni", "", ""},
-        {"VehicleAim",           cVeh,    L"Ara\u00E7 \u0130\u00E7i Ni\u015Fan", "", ""},
-        {"Headlights",           cVeh,    L"Farlar", "", ""},
-        {"Horn",                 cVeh,    L"Korna", "", ""},
-        {"RightStickMouse",      cVeh,    L"Sa\u011F Analog Fare (Ara\u00E7 \u00C7alma)", "", ""},
+        {"Y",                    cVeh,    L"Araca Bin / \u0130n / \u00C7al (Y)", "", "", true, false, 0},
+        {"Handbrake",            cVeh,    L"El Freni", "", "", false, false, 0},
+        {"VehicleAim",           cVeh,    L"Ara\u00E7 \u0130\u00E7i Ni\u015Fan", "", "", false, false, 0},
+        {"Headlights",           cVeh,    L"Farlar", "", "", false, false, 0},
+        {"Horn",                 cVeh,    L"Korna", "", "", false, false, 0},
+        {"RightStickMouse",      cVeh,    L"Sa\u011F Analog Fare (Ara\u00E7 \u00C7alma)", "", "", false, false, 0},
 
-        {"AircraftYawLeft",      cAir,    L"U\u00E7ak Sola Sapma (Yaw)", "", ""},
-        {"AircraftYawRight",     cAir,    L"U\u00E7ak Sa\u011Fa Sapma (Yaw)", "", ""},
-        {"AircraftPitchForward", cAir,    L"U\u00E7ak Burun A\u015Fa\u011F\u0131 (Pitch)", "", ""},
-        {"AircraftPitchBack",    cAir,    L"U\u00E7ak Burun Yukar\u0131 (Pitch)", "", ""},
-        {"AircraftGear",         cAir,    L"\u0130ni\u015F Tak\u0131m\u0131 A\u00E7 / Kapat", "", ""},
+        {"AircraftYawLeft",      cAir,    L"U\u00E7ak Sola Sapma (Yaw)", "", "", false, false, 0},
+        {"AircraftYawRight",     cAir,    L"U\u00E7ak Sa\u011Fa Sapma (Yaw)", "", "", false, false, 0},
+        {"AircraftPitchForward", cAir,    L"U\u00E7ak Burun A\u015Fa\u011F\u0131 (Pitch)", "", "", true, false, 0},
+        {"AircraftPitchBack",    cAir,    L"U\u00E7ak Burun Yukar\u0131 (Pitch)", "", "", true, false, 0},
+        {"AircraftRollLeft",     cAir,    L"U\u00E7ak Sola Yat\u0131\u015F (Roll)", "", "", true, false, 0},
+        {"AircraftRollRight",    cAir,    L"U\u00E7ak Sa\u011Fa Yat\u0131\u015F (Roll)", "", "", true, false, 0},
+        {"AircraftGear",         cAir,    L"\u0130ni\u015F Tak\u0131m\u0131 A\u00E7 / Kapat", "", "", false, false, 0},
+        {"AircraftFire",         cAir,    L"U\u00E7ak Ayr\u0131 Ate\u015F Tu\u015Fu", "", "", false, false, 0},
 
-        {"DpadLeft",             cInter,  L"Radyo / Ara\u00E7 Men\u00FCs\u00FC (Sol)", "", ""},
-        {"DpadRight",            cInter,  L"Bagaj / Kap\u0131 / Etkile\u015Fim (Sa\u011F)", "", ""},
-        {"DpadUp",               cInter,  L"Telefon / Yukar\u0131 (\u00DCst)", "", ""},
-        {"DpadDown",             cInter,  L"Karakter / Harita (Alt)", "", ""},
+        {"DpadLeft",             cInter,  L"Radyo / Ara\u00E7 Men\u00FCs\u00FC (Sol)", "", "", true, false, 0},
+        {"DpadRight",            cInter,  L"Bagaj / Kap\u0131 / Etkile\u015Fim (Sa\u011F)", "", "", true, false, 0},
+        {"DpadUp",               cInter,  L"Telefon / Yukar\u0131 (\u00DCst)", "", "", true, false, 0},
+        {"DpadDown",             cInter,  L"Karakter / Harita (Alt)", "", "", true, false, 0},
 
-        {"RS",                   cCam,    L"Arkaya Bak / Yak\u0131nla\u015Ft\u0131r (RS)", "", ""},
-        {"View",                 cCam,    L"Kamera A\u00E7\u0131s\u0131 / Harita (View)", "", ""},
-        {"Menu",                 cCam,    L"Duraklatma Men\u00FCs\u00FC (Menu)", "", ""},
-        {"LookUp",               cCam,    L"Kameray\u0131 Yukar\u0131 \u00C7evir", "", ""},
-        {"LookDown",             cCam,    L"Kameray\u0131 A\u015Fa\u011F\u0131 \u00C7evir", "", ""},
-        {"LookLeft",             cCam,    L"Kameray\u0131 Sola \u00C7evir", "", ""},
-        {"LookRight",            cCam,    L"Kameray\u0131 Sa\u011Fa \u00C7evir", "", ""},
+        {"RS",                   cCam,    L"Arkaya Bak / Yak\u0131nla\u015Ft\u0131r (RS)", "", "", true, false, 0},
+        {"View",                 cCam,    L"Kamera A\u00E7\u0131s\u0131 / Harita (View)", "", "", true, false, 0},
+        {"Menu",                 cCam,    L"Duraklatma Men\u00FCs\u00FC (Menu)", "", "", true, false, 0},
+        {"LookUp",               cCam,    L"Kameray\u0131 Yukar\u0131 \u00C7evir", "", "", true, false, 0},
+        {"LookDown",             cCam,    L"Kameray\u0131 A\u015Fa\u011F\u0131 \u00C7evir", "", "", true, false, 0},
+        {"LookLeft",             cCam,    L"Kameray\u0131 Sola \u00C7evir", "", "", true, false, 0},
+        {"LookRight",            cCam,    L"Kameray\u0131 Sa\u011Fa \u00C7evir", "", "", true, false, 0},
+
+        {"menu_key",             cKozmos, L"Ayarlar Men\u00FCs\u00FC (F10)", "F10", "F10", false, false, 1},
+        {"panel_key",            cKozmos, L"Performans G\u00F6stergesi (F9)", "F9", "F9", false, false, 2},
+        {"",                     cKozmos, L"1. \u015Eah\u0131s Kamera (Yaya & Ara\u00E7)", "V", "V", false, true, 3},
+        {"",                     cKozmos, L"Sol / Sa\u011F Sinyal & D\u00F6rtl\u00FC", "1 / 2 / 3", "1 / 2 / 3", false, true, 3},
+        {"",                     cKozmos, L"HUD Gizle / G\u00F6ster", "4", "4", false, true, 3},
+        {"",                     cKozmos, L"Kozmos Mod Y\u00F6neticisi (Canl\u0131)", "F3", "F3", false, true, 3},
+        {"",                     cKozmos, L"Kozmos Mod Men\u00FCs\u00FC", "F4", "F4", false, true, 3},
+        {"",                     cKozmos, L"Kozmos M\u00FCzik (Spotify)", "Home", "Home", false, true, 3},
+        {"",                     cKozmos, L"Kozmos Co-op Paneli", "F2", "F2", false, true, 3},
+        {"",                     cKozmos, L"Polis Modu (Telsiz / MDT / Radar)", "T / Y / 9", "T / Y / 9", false, true, 3},
+        {"",                     cKozmos, L"Canl\u0131 Ni\u015Fan Hassasiyeti", "[ / ]", "[ / ]", false, true, 3},
     };
+}
+
+static void LoadControlSettingsFromData(const std::string& iniData, bool resetLoaded) {
+    auto flagStr = [&](const char* k, const char* def) {
+        std::string v = Lower(Trim(IniGet(iniData, k, def)));
+        return (v == "0" || v == "off" || v == "false" || v == "no") ? std::string("0") : std::string("1");
+    };
+    auto setRowStr = [&](RowId id, const std::string& val) {
+        Row* r = FindRow(id);
+        if (!r) return;
+        int idx = OptIndex(*r, val);
+        if (idx >= 0) { r->sel = idx; if (resetLoaded) r->loadedSel = idx; }
+    };
+    auto setRowNum = [&](RowId id, double val) {
+        Row* r = FindRow(id);
+        if (!r || r->opts.empty()) return;
+        int best = 0; double bestD = 1e18;
+        for (size_t i = 0; i < r->opts.size(); ++i) {
+            double d = fabs(atof(r->opts[i].value.c_str()) - val);
+            if (d < bestD) { bestD = d; best = static_cast<int>(i); }
+        }
+        r->sel = best;
+        if (resetLoaded) r->loadedSel = best;
+    };
+
+    setRowStr(R_C_ENABLED, flagStr("Enabled", "1"));
+    setRowStr(R_C_NATIVEAIM, flagStr("NativeAim", "1"));
+    setRowStr(R_C_MENUMOUSE, flagStr("MenuMouse", "1"));
+    setRowStr(R_C_NATIVEACT, flagStr("NativeActions", "1"));
+    setRowStr(R_C_AUTOPAD, flagStr("AutoPadLayout", "1"));
+    {
+        std::string pr = Lower(Trim(IniGet(iniData, "Prompts", "keys")));
+        if (pr == "ps" || pr == "dualsense") pr = "playstation";
+        else if (pr == "keycaps" || pr == "keyboard" || pr == "kb") pr = "keys";
+        else if (pr != "auto" && pr != "keys" && pr != "xbox" && pr != "playstation") pr = "auto";
+        setRowStr(R_C_PROMPTS, pr);
+    }
+    setRowNum(R_C_AIMSENS, atof(IniGet(iniData, "AimSensitivity", "0.0015").c_str()));
+    setRowNum(R_C_STICKSENS, atof(IniGet(iniData, "Sensitivity", "0.135").c_str()));
+    setRowStr(R_C_INVERTY, flagStr("InvertY", "0"));
+    setRowStr(R_C_WHEELWEP, flagStr("WheelWeaponSwitch", "1"));
+    {
+        std::string sm = Lower(Trim(IniGet(iniData, "SprintMode", "tap")));
+        if (sm == "hold_a" || sm == "hold-a") sm = "holda";
+        if (sm != "tap" && sm != "holda" && sm != "click" && sm != "hold") sm = "tap";
+        setRowStr(R_C_SPRINTMODE, sm);
+    }
+    {
+        std::string ws = Trim(IniGet(iniData, "WalkScale", "0.30"));
+        double wv = atof(ws.c_str());
+        if (!ws.empty() && ws.back() == '%') wv /= 100.0;
+        if (wv <= 0.05) wv = 0.30;
+        setRowNum(R_C_WALKSCALE, wv);
+    }
+    setRowStr(R_C_KBDRIVE, flagStr("KeyboardDriving", "1"));
+    {
+        std::string ac = Lower(Trim(IniGet(iniData, "VehicleAutoCenter", "off")));
+        if (ac == "1" || ac == "original" || ac == "true") ac = "on";
+        else if (ac == "0" || ac == "false") ac = "off";
+        else if (ac != "on" && ac != "off" && ac != "auto") ac = "auto";
+        setRowStr(R_C_AUTOCENTER, ac);
+    }
+    setRowNum(R_C_GASRAMP, atof(IniGet(iniData, "GasRiseMs", "0").c_str()));
+    setRowNum(R_C_GASFALL, atof(IniGet(iniData, "GasFallMs", "250").c_str()));
+    setRowStr(R_C_AIRBUMPER, flagStr("AircraftBumperYaw", "0"));
+    setRowStr(R_C_AIRTKL, flagStr("AircraftTenkeyless", "0"));
 }
 
 static void LoadBindsFromData(const std::string& iniData, bool resetLoaded, const char* fallbackIni = nullptr) {
     if (S.binds.empty()) InitBindRows();
     const std::string fb = fallbackIni ? fallbackIni : kGta5Bindings;
     for (auto& b : S.binds) {
-        std::string v = IniGet(iniData, b.iniKey, "");
-        if (v.empty()) v = IniGet(fb, b.iniKey, "none");
-        b.cur = v.empty() ? "none" : v;
-        if (resetLoaded) b.loaded = b.cur;
+        if (b.specialKind == 0) {
+            std::string v = IniGet(iniData, b.iniKey, "");
+            if (v.empty()) v = IniGet(fb, b.iniKey, "none");
+            b.cur = v.empty() ? "none" : v;
+            if (resetLoaded) b.loaded = b.cur;
+        }
+    }
+    LoadControlSettingsFromData(iniData, resetLoaded);
+}
+
+static void LoadSpecialBindsFromFiles() {
+    std::string vs = ReadAll(S.p.vodkaSettings);
+    std::string koz = ReadAll(S.p.kozIni);
+    for (auto& b : S.binds) {
+        if (b.specialKind == 1) {
+            std::string mk = IniGet(vs, "menu_key", "");
+            if (mk.empty() || Lower(mk) == "default") mk = IniGet(koz, "ayar_tusu", "F10");
+            if (mk.empty()) mk = "F10";
+            if (mk[0] >= 'a' && mk[0] <= 'z') mk[0] = (char)(mk[0] - 32);
+            b.cur = b.loaded = mk;
+        } else if (b.specialKind == 2) {
+            std::string pk = IniGet(vs, "panel_key", "");
+            if (pk.empty() || Lower(pk) == "default") pk = "F9";
+            if (pk[0] >= 'a' && pk[0] <= 'z') pk[0] = (char)(pk[0] - 32);
+            b.cur = b.loaded = pk;
+        }
     }
 }
 
@@ -1295,14 +1482,97 @@ static void LoadBindsFromProfile(const std::string& profile, bool resetLoaded) {
     std::string data;
     if (resetLoaded && Exists(S.p.bindLive)) data = ReadAll(S.p.bindLive);
     if (data.empty()) data = ReadAll(S.p.bindDir + L"\\" + W(profile) + L".ini");
-    const char* defIni = (profile == "gta5-klasik") ? kGta5Bindings : kKozmosDefaultBindings;
+    const char* defIni = PresetDefaultData(profile);
     if (data.empty()) data = defIni;
     LoadBindsFromData(data, resetLoaded, defIni);
+    if (resetLoaded) LoadSpecialBindsFromFiles();
 }
 
 static void ResetBindsToDefault(const std::string& profile) {
-    const char* defData = (profile == "gta5-klasik") ? kGta5Bindings : kKozmosDefaultBindings;
+    const char* defData = PresetDefaultData(profile);
     LoadBindsFromData(defData, false, defData);
+    for (auto& b : S.binds) {
+        if (b.specialKind == 1) b.cur = "F10";
+        else if (b.specialKind == 2) b.cur = "F9";
+    }
+    S.bindCapture = -1;
+}
+
+static void ResetSingleBind(int bi) {
+    if (bi < 0 || bi >= static_cast<int>(S.binds.size())) return;
+    auto& b = S.binds[bi];
+    if (b.readOnly) return;
+    if (b.specialKind == 1) { b.cur = "F10"; return; }
+    if (b.specialKind == 2) { b.cur = "F9"; return; }
+    std::string curProf = SelVal(R_KEYS);
+    if (curProf.empty()) curProf = "kozmos-ozel";
+    std::string def = IniGet(PresetDefaultData(curProf), b.iniKey, "none");
+    b.cur = def.empty() ? "none" : def;
+}
+
+static void RepairBindsInLauncher() {
+    std::string curProf = SelVal(R_KEYS);
+    if (curProf.empty()) curProf = "kozmos-ozel";
+    const std::string refIni = PresetDefaultData(curProf);
+    static const char* kEssential[] = {
+        "MoveUp", "MoveDown", "MoveLeft", "MoveRight", "RT", "LT", "A", "B", "X", "Y",
+        "LB", "RB", "LS", "RS", "Menu", "View", "DpadUp", "DpadDown", "DpadLeft",
+        "DpadRight", "Handbrake", "Horn"
+    };
+    for (auto& b : S.binds) {
+        if (b.specialKind != 0) continue;
+        bool ess = false;
+        for (const char* k : kEssential) if (!strcmp(b.iniKey, k)) { ess = true; break; }
+        if (ess && (b.cur.empty() || Lower(Trim(b.cur)) == "none")) {
+            std::string fb = IniGet(refIni, b.iniKey, "none");
+            if (!fb.empty() && Lower(fb) != "none") b.cur = fb;
+        }
+        if (!strcmp(b.iniKey, "Menu")) {
+            std::string low = Lower(b.cur);
+            if (low.find("esc") == std::string::npos) {
+                b.cur = (b.cur.empty() || low == "none") ? "Esc" : ("Esc, " + b.cur);
+            }
+        }
+    }
+    if (Row* r = FindRow(R_C_ENABLED)) r->sel = OptIndex(*r, "1");
+    if (Row* r = FindRow(R_C_NATIVEACT)) r->sel = OptIndex(*r, "1");
+    if (Row* r = FindRow(R_C_KBDRIVE)) r->sel = OptIndex(*r, "1");
+    S.bindCapture = -1;
+}
+
+static void AssignCapturedKey(int bi, const std::string& key) {
+    if (bi < 0 || bi >= static_cast<int>(S.binds.size())) return;
+    auto& kb = S.binds[bi];
+    if (kb.readOnly) { S.bindCapture = -1; return; }
+    if (key == "CLEAR") {
+        if (kb.specialKind == 0) kb.cur = "none";
+        else if (kb.specialKind == 2) kb.cur = "off";
+        S.bindCapture = -1;
+        return;
+    }
+    bool wantAppend = (S.bindAppendMode || ((GetKeyState(VK_SHIFT) & 0x8000) != 0 && key != "Shift"));
+    if (wantAppend && kb.multiCapable && kb.specialKind == 0 && !kb.cur.empty() && Lower(Trim(kb.cur)) != "none") {
+        std::vector<std::string> parts;
+        size_t a = 0;
+        while (a < kb.cur.size()) {
+            size_t c = kb.cur.find(',', a);
+            std::string tok = Trim(kb.cur.substr(a, c == std::string::npos ? std::string::npos : c - a));
+            if (!tok.empty() && Lower(tok) != "none") parts.push_back(tok);
+            if (c == std::string::npos) break;
+            a = c + 1;
+        }
+        bool dup = false;
+        for (const auto& p : parts) if (Lower(p) == Lower(key)) { dup = true; break; }
+        if (!dup) {
+            if (parts.size() >= 3) parts.resize(2);
+            parts.push_back(key);
+        }
+        std::string joined;
+        for (size_t i = 0; i < parts.size(); ++i) joined += (i ? ", " : "") + parts[i];
+        kb.cur = joined.empty() ? key : joined;
+    } else {
+        kb.cur = key;
+    }
     S.bindCapture = -1;
 }
 
@@ -1310,7 +1580,7 @@ static std::string VkToVodkaKey(WPARAM vk, LPARAM /*lp*/) {
     if (vk >= 'A' && vk <= 'Z') return std::string(1, static_cast<char>(vk));
     if (vk >= '0' && vk <= '9') return std::string(1, static_cast<char>(vk));
     if (vk >= VK_F1 && vk <= VK_F12) return "F" + std::to_string((int)(vk - VK_F1 + 1));
-    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return "Numpad" + std::to_string((int)(vk - VK_NUMPAD0));
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return "Num" + std::to_string((int)(vk - VK_NUMPAD0));
     switch (vk) {
     case VK_SPACE: return "Space";
     case VK_SHIFT: case VK_LSHIFT: case VK_RSHIFT: return "Shift";
@@ -1330,6 +1600,17 @@ static std::string VkToVodkaKey(WPARAM vk, LPARAM /*lp*/) {
     case VK_END: return "End";
     case VK_PRIOR: return "PageUp";
     case VK_NEXT: return "PageDown";
+    case VK_OEM_1: return "Semicolon";
+    case VK_OEM_PLUS: return "Equals";
+    case VK_OEM_COMMA: return "Comma";
+    case VK_OEM_MINUS: return "Minus";
+    case VK_OEM_PERIOD: return "Period";
+    case VK_OEM_2: return "Slash";
+    case VK_OEM_3: return "Grave";
+    case VK_OEM_4: return "LBracket";
+    case VK_OEM_5: return "Backslash";
+    case VK_OEM_6: return "RBracket";
+    case VK_OEM_7: return "Quote";
     default: return "";
     }
 }
@@ -1666,7 +1947,7 @@ static int Save(std::wstring& err) {
         ui::SetAccentByName(SelVal(R_ACCENT));
     }
     // 3b) RPF/Dublaj durumu kullanicinin MODLAR secimine birakilir (dil degisimi dublaji ezmez)
-    // 4) tus profili ve ozel tus atamalari
+    // 4) tus profili, kontrol ayarlari ve ozel tus atamalari
     if (Changed(R_KEYS)) {
         Row* r = FindRow(R_KEYS);
         std::string from = (r->loadedSel >= 0) ? r->opts[r->loadedSel].value : "kozmos-ozel";
@@ -1674,23 +1955,59 @@ static int Save(std::wstring& err) {
         ++wrote;
     }
     {
+        static const std::pair<RowId, const char*> kCtrlKeys[] = {
+            {R_C_ENABLED, "Enabled"}, {R_C_NATIVEAIM, "NativeAim"}, {R_C_MENUMOUSE, "MenuMouse"},
+            {R_C_NATIVEACT, "NativeActions"}, {R_C_AUTOPAD, "AutoPadLayout"}, {R_C_PROMPTS, "Prompts"},
+            {R_C_AIMSENS, "AimSensitivity"}, {R_C_STICKSENS, "Sensitivity"}, {R_C_INVERTY, "InvertY"},
+            {R_C_WHEELWEP, "WheelWeaponSwitch"}, {R_C_SPRINTMODE, "SprintMode"}, {R_C_WALKSCALE, "WalkScale"},
+            {R_C_KBDRIVE, "KeyboardDriving"}, {R_C_AUTOCENTER, "VehicleAutoCenter"},
+            {R_C_GASRAMP, "GasRiseMs"}, {R_C_GASFALL, "GasFallMs"},
+            {R_C_AIRBUMPER, "AircraftBumperYaw"}, {R_C_AIRTKL, "AircraftTenkeyless"},
+        };
         bool bindsChanged = false;
-        for (const auto& b : S.binds) if (b.cur != b.loaded) { bindsChanged = true; break; }
-        if (bindsChanged) {
+        bool ctrlChanged = false;
+        bool specialChanged = false;
+        for (const auto& b : S.binds) {
+            if (b.specialKind == 0 && b.cur != b.loaded) bindsChanged = true;
+            if ((b.specialKind == 1 || b.specialKind == 2) && b.cur != b.loaded) specialChanged = true;
+        }
+        for (const auto& ck : kCtrlKeys) if (Changed(ck.first)) { ctrlChanged = true; break; }
+        if (bindsChanged || ctrlChanged) {
             EnsureBindingProfiles();
             std::string curProf = SelVal(R_KEYS);
             if (curProf.empty()) curProf = "kozmos-ozel";
             std::wstring profFile = S.p.bindDir + L"\\" + W(curProf) + L".ini";
             auto applyTo = [&](const std::wstring& path) {
                 std::string data = ReadAll(path);
-                if (data.empty()) data = (curProf == "gta5-klasik") ? kGta5Bindings : kKozmosDefaultBindings;
+                if (data.empty()) data = PresetDefaultData(curProf);
                 for (const auto& b : S.binds) {
-                    if (b.cur != b.loaded) IniSet(data, b.iniKey, b.cur, "", true);
+                    if (b.specialKind == 0 && b.cur != b.loaded) IniSet(data, b.iniKey, b.cur, "", true);
+                }
+                for (const auto& ck : kCtrlKeys) {
+                    if (Changed(ck.first)) IniSet(data, ck.second, SelVal(ck.first), "", true);
                 }
                 return WriteAll(path, data);
             };
             if (!applyTo(S.p.bindLive)) { err = T(L"bindings.ini yaz\u0131lamad\u0131"); return -1; }
             applyTo(profFile);
+            ++wrote;
+        }
+        if (specialChanged) {
+            std::string vs = ReadAll(S.p.vodkaSettings);
+            std::string origVs = vs;
+            std::string koz = ReadAll(S.p.kozIni);
+            std::string origKoz = koz;
+            for (const auto& b : S.binds) {
+                if (b.specialKind == 1 && b.cur != b.loaded) {
+                    std::string lv = Lower(b.cur);
+                    if (!vs.empty()) IniSet(vs, "menu_key", lv, "picture", true);
+                    if (!koz.empty()) IniSet(koz, "ayar_tusu", lv, "genel", false);
+                } else if (b.specialKind == 2 && b.cur != b.loaded) {
+                    if (!vs.empty()) IniSet(vs, "panel_key", Lower(b.cur), "picture", true);
+                }
+            }
+            if (vs != origVs && !vs.empty()) WriteAll(S.p.vodkaSettings, vs);
+            if (koz != origKoz && !koz.empty()) WriteAll(S.p.kozIni, koz);
             ++wrote;
         }
     }
@@ -2271,15 +2588,16 @@ enum KzHit {
     HIT_KZ_SAVE = 30,
     HIT_KZ_BACK = 31,
     HIT_KZ_BIND_RESET = 32,
+    HIT_KZ_BIND_REPAIR = 33,
+    HIT_KZ_BIND_APPEND = 34,
     HIT_KZ_TAB_BASE = 200,
     HIT_KZ_FIELD_BASE = 500,
-    HIT_KZ_OPT_BASE = 1000,    // + row*20 + opt
-    HIT_KZ_ACTION_BASE = 2000, // + row*8 + action
     HIT_KZ_SYS_LEVEL = 3000,   // + seviye (0..3)
     HIT_KZ_SYS_MODE = 3050,    // + akicilik modu (0..1)
     HIT_KZ_SYS_APPLY = 3100,
     HIT_KZ_DIAG_RECHECK = 3200,
     HIT_KZ_SYS_VIEW = 3210,    // + 0 puan, 1 tanilama
+    HIT_KZ_CTRL_VIEW = 3220,   // + 0 tus atamalari, 1 etkinlestirme & hassasiyet
     HIT_KZ_DIAG_BTN = 3300,    // + madde*4 + dugme
     HIT_KZ_PRESET_TILE = 3400, // + 0..4 (En Yuksek FPS .. Ozel)
     HIT_KZ_STEP_PREV = 3500,   // + row idx
@@ -2288,7 +2606,9 @@ enum KzHit {
     HIT_KZ_QUICK_QUAL = 3701,
     HIT_KZ_RESET_GRAPHICS = 3702,
     HIT_KZ_BIND_BASE = 4000,   // + bind idx
-    HIT_KZ_MOD_BASE = 5000     // + toggleable mod idx
+    HIT_KZ_MOD_BASE = 5000,    // + toggleable mod idx
+    HIT_KZ_OPT_BASE = 10000,   // + row*20 + opt (room for 500 rows)
+    HIT_KZ_ACTION_BASE = 20000 // + row*8 + action
 };
 
 // SISTEM sekmesi: sistem puani, donanim, onerilen ayarlar; seviye artirilip dusurulebilir, UYGULA Grafik'e yazar
@@ -3235,8 +3555,39 @@ static void DrawSettings(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REAL s
     bool hasLiveSim = false;
     bool isStudioGfx = (S.tab == T_GRAFIK);
     bool isStudioScr = (S.tab == T_EKRAN);
-    bool useModernCtrl = (S.tab == T_GRAFIK || S.tab == T_EKRAN || S.tab == T_COOP || S.tab == T_GUNCEL);
+    bool isStudioCtrlOpts = (S.tab == T_KONTROL && S.ctrlView == 1);
+    bool useModernCtrl = (S.tab == T_GRAFIK || S.tab == T_EKRAN || isStudioCtrlOpts || S.tab == T_COOP || S.tab == T_GUNCEL);
     REAL gfxListRight = contentRight;
+    if (S.tab == T_KONTROL) {
+        const ui::AccentTheme& th = ui::Theme();
+        REAL pH = 34.0f * s, pW1 = 232.0f * s, pW2 = 250.0f * s, gap = 8.0f * s;
+        for (int vi = 0; vi < 2; ++vi) {
+            REAL vx = cx + (vi == 0 ? 0.0f : pW1 + gap);
+            REAL vw = (vi == 0 ? pW1 : pW2);
+            bool act = (S.ctrlView == vi);
+            int hid = HIT_KZ_CTRL_VIEW + vi;
+            float hv = g_animUi.GetHover(hid);
+            std::wstring lbl = vi == 0 ? T(L"TU\u015E ATAMALARI (T\u00DC" L"M TU\u015ELAR)") : T(L"ETK\u0130NLE\u015ET\u0130RME & HASSAS\u0130YET");
+            if (act) {
+                LinearGradientBrush ab(PointF(vx, cy), PointF(vx, cy + pH), th.top, th.bot);
+                Pen ap(th.rim, 1.0f);
+                DrawRoundFilled(g, vx, cy, vw, pH, 7.0f * s, ab, &ap);
+                g.DrawString(lbl.c_str(), -1, &optFont, RectF(vx, cy, vw, pH), &sfCenter, &whiteBr);
+            } else {
+                SolidBrush ib(Color(255, static_cast<BYTE>(24 + 10 * hv), static_cast<BYTE>(28 + 11 * hv), static_cast<BYTE>(38 + 14 * hv)));
+                Pen ip(Color(255, static_cast<BYTE>(44 + 20 * hv), static_cast<BYTE>(50 + 22 * hv), static_cast<BYTE>(64 + 24 * hv)), 1.0f);
+                DrawRoundFilled(g, vx, cy, vw, pH, 7.0f * s, ib, &ip);
+                g.DrawString(lbl.c_str(), -1, &optFont, RectF(vx, cy, vw, pH), &sfCenter, &mutedBr);
+            }
+            g_hitZones.push_back({hid, RectF(vx, cy, vw, pH)});
+        }
+        bool kmOn = SelVal(R_C_ENABLED) != "0";
+        bool extOn = SelVal(R_C_NATIVEACT) != "0";
+        std::wstring stTxt = std::wstring(T(L"Klavye & Fare: ")) + (kmOn ? T(L"A\u00C7IK") : T(L"KAPALI"))
+            + L"  \u2022  " + T(L"Ekstra PC Tu\u015Flar\u0131: ") + (extOn ? T(L"A\u00C7IK") : T(L"KAPALI"));
+        g.DrawString(stTxt.c_str(), -1, &infoFont, RectF(cx + pW1 + pW2 + gap + 12.0f * s, cy, contentRight - (cx + pW1 + pW2 + gap + 12.0f * s), pH), &sfRightMid, &cyanBr);
+        cy += pH + 10.0f * s;
+    }
     if (isStudioGfx) {
         const ui::AccentTheme& th = ui::Theme();
         kzsf::Safe sfBar = kzsf::Profile(S.hw);
@@ -3380,6 +3731,13 @@ static void DrawSettings(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REAL s
         default: return 1;
         }
     };
+    auto ctrlSectionFor = [](RowId id) -> int {
+        switch (id) {
+        case R_C_ENABLED: case R_C_NATIVEAIM: case R_C_MENUMOUSE: case R_C_NATIVEACT: case R_C_AUTOPAD: case R_C_PROMPTS: return 0;
+        case R_C_AIMSENS: case R_C_STICKSENS: case R_C_INVERTY: case R_C_WHEELWEP: case R_C_SPRINTMODE: case R_C_WALKSCALE: return 1;
+        default: return 2;
+        }
+    };
     static const wchar_t* kGfxSecTitle[4] = {
         L"G\u00D6R\u00DCNT\u00DC KAL\u0130TES\u0130 & \u00D6L\u00C7EKLEME",
         L"KARE OLU\u015ETURMA & GEC\u0130KME",
@@ -3389,6 +3747,11 @@ static void DrawSettings(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REAL s
     static const wchar_t* kScrSecTitle[2] = {
         L"EKRAN & \u00C7\u00D6Z\u00DCN\u00DCRL\u00DCK",
         L"BA\u015ELATICI & TEMA"
+    };
+    static const wchar_t* kCtrlSecTitle[3] = {
+        L"ETK\u0130NLE\u015ET\u0130RME & GENEL KONTROLLER",
+        L"FARE, N\u0130\u015EAN & YAYA HAREKET\u0130",
+        L"ARA\u00C7 S\u00DCR\u00DC\u015E\u00DC & HAVA ARA\u00C7LARI"
     };
     auto isBoolToggleRow = [](const Row& r) -> bool {
         if (r.kind != K_CHOICE || r.opts.size() != 2) return false;
@@ -3402,7 +3765,7 @@ static void DrawSettings(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REAL s
         return v == "on" || v == "1";
     };
 
-    bool useRowScroll = (S.tab != T_SISTEM && S.tab != T_DESTEK && S.tab != T_KONTROL);
+    bool useRowScroll = (S.tab != T_SISTEM && S.tab != T_DESTEK && (S.tab != T_KONTROL || S.ctrlView == 1));
     REAL listTop = cy, listBottom = by - 14.0f * s;
     REAL listH = std::max(100.0f * s, listBottom - listTop);
     struct ModPill { int slot; REAL rx, ry, w, h; std::wstring label; bool on; };
@@ -3431,12 +3794,17 @@ static void DrawSettings(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REAL s
             const Row& r = S.rows[ri];
             if (r.tab != S.tab) continue;
             if (isStudioGfx && (r.id == R_SIMPLE_MODE || r.id == R_PRESET)) continue;
+            if (S.tab == T_KONTROL && S.ctrlView == 0 && r.id != R_KEYS) continue;
+            if (S.tab == T_KONTROL && S.ctrlView == 1 && r.id == R_KEYS) continue;
             if ((r.id == R_UPD_AUTO || r.id == R_UPD_CHANNEL) && IsKozmosCore()) continue;
             if (isStudioGfx && r.kind != K_INFO) {
                 int sc = gfxSectionFor(r.id);
                 if (sc != lastSec) { totalRowH += 30.0f * s; lastSec = sc; }
             } else if (isStudioScr && r.kind != K_INFO) {
                 int sc = scrSectionFor(r.id);
+                if (sc != lastSec) { totalRowH += 30.0f * s; lastSec = sc; }
+            } else if (isStudioCtrlOpts && r.kind != K_INFO) {
+                int sc = ctrlSectionFor(r.id);
                 if (sc != lastSec) { totalRowH += 30.0f * s; lastSec = sc; }
             }
             if (r.kind == K_INFO) {
@@ -3476,6 +3844,8 @@ static void DrawSettings(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REAL s
         Row& r = S.rows[ri];
         if (r.tab != S.tab) continue;
         if (isStudioGfx && (r.id == R_SIMPLE_MODE || r.id == R_PRESET)) continue;
+        if (S.tab == T_KONTROL && S.ctrlView == 0 && r.id != R_KEYS) continue;
+        if (S.tab == T_KONTROL && S.ctrlView == 1 && r.id == R_KEYS) continue;
         if ((r.id == R_UPD_AUTO || r.id == R_UPD_CHANNEL) && IsKozmosCore()) continue;
         if (isStudioGfx && r.kind != K_INFO) {
             int sc = gfxSectionFor(r.id);
@@ -3492,6 +3862,15 @@ static void DrawSettings(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REAL s
                 curGfxSec = sc;
                 if (cy + 26.0f * s >= listTop - 4.0f && cy <= listBottom + 4.0f) {
                     ui::Text(g, T(kScrSecTitle[sc]), secHeadF, cx + 4.0f * s, cy + 8.0f * s, cyanBr);
+                }
+                cy += 30.0f * s;
+            }
+        } else if (isStudioCtrlOpts && r.kind != K_INFO) {
+            int sc = ctrlSectionFor(r.id);
+            if (sc != curGfxSec) {
+                curGfxSec = sc;
+                if (cy + 26.0f * s >= listTop - 4.0f && cy <= listBottom + 4.0f) {
+                    ui::Text(g, T(kCtrlSecTitle[sc]), secHeadF, cx + 4.0f * s, cy + 8.0f * s, cyanBr);
                 }
                 cy += 30.0f * s;
             }
@@ -3618,7 +3997,7 @@ static void DrawSettings(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REAL s
                 hintText = T(L"Do\u011Frudan hedef kare h\u0131z\u0131 (Kare Olu\u015Fturma kapal\u0131)");
             }
         }
-        if (!hintText.empty()) {
+        if (!hintText.empty() && r.id != R_KEYS) {
             REAL hwMax = std::max(80.0f * s, rowOptX - rTextX - 14.0f * s);
             StringFormat sfH; sfH.SetTrimming(StringTrimmingEllipsisCharacter);
             g.DrawString(hintText.c_str(), -1, &hintFont, RectF(rTextX, cy + 31.0f * s, hwMax, 24.0f * s), &sfH, hintBr);
@@ -3708,12 +4087,12 @@ static void DrawSettings(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REAL s
                 pushRowHit(hidN, RectF(stX + stW - arrW, stY, arrW, stH));
             }
         } else if (r.kind == K_CHOICE) {
-            REAL ox = optX, oh = 34.0f * s;
+            REAL ox = (r.id == R_KEYS) ? (cx + 150.0f * s) : optX, oh = 34.0f * s;
             REAL pyPill = cy + 13.0f * s;
             for (size_t oi = 0; oi < r.opts.size(); ++oi) {
                 RectF m;
                 g.MeasureString(r.opts[oi].label.c_str(), -1, &optFont, PointF(0, 0), &m);
-                REAL ow = std::max(m.Width + 24.0f * s, 52.0f * s);
+                REAL ow = std::max(m.Width + (r.id == R_KEYS ? 16.0f * s : 24.0f * s), r.id == R_KEYS ? 48.0f * s : 52.0f * s);
                 if (ox + ow > ctrlRight) break;
                 int hid = HIT_KZ_OPT_BASE + (int)ri * 20 + (int)oi;
                 bool sel = (r.sel == (int)oi);
@@ -3735,10 +4114,32 @@ static void DrawSettings(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REAL s
                 ox += ow + 7.0f * s;
             }
             if (r.id == R_KEYS) {
-                std::wstring rst = T(L"Varsay\u0131lana S\u0131" L"f\u0131rla");
-                REAL rw = std::max(166.0f * s, ui::TextW(g, rst, optFont) + 30.0f * s);
+                std::wstring rst = T(L"Varsay\u0131lana S\u0131f\u0131rla");
+                std::wstring fix = T(L"Tu\u015Flar\u0131 D\u00FCzelt");
+                std::wstring app = S.bindAppendMode ? T(L"2. Tu\u015F: A\u00C7IK") : T(L"2. Tu\u015F Ekle");
+                REAL rw = std::max(126.0f * s, ui::TextW(g, rst, optFont) + 18.0f * s);
+                REAL fw = std::max(106.0f * s, ui::TextW(g, fix, optFont) + 18.0f * s);
+                REAL aw = std::max(104.0f * s, ui::TextW(g, app, optFont) + 18.0f * s);
+                REAL rx = ctrlRight - rw;
                 if (ox + rw <= ctrlRight) {
-                    ui::GhostBtn(g, HIT_KZ_BIND_RESET, ctrlRight - rw, pyPill, rw, oh, rst, s);
+                    ui::GhostBtn(g, HIT_KZ_BIND_RESET, rx, pyPill, rw, oh, rst, s);
+                    rx -= (fw + 6.0f * s);
+                }
+                if (rx >= ox) {
+                    ui::GhostBtn(g, HIT_KZ_BIND_REPAIR, rx, pyPill, fw, oh, fix, s);
+                    rx -= (aw + 6.0f * s);
+                }
+                if (rx >= ox) {
+                    if (S.bindAppendMode) {
+                        const ui::AccentTheme& th = ui::Theme();
+                        SolidBrush sb(th.top); Pen sp(th.rim, 1.0f);
+                        DrawRoundFilled(g, rx, pyPill, aw, oh, 6.0f * s, sb, &sp);
+                        SolidBrush dt(Color(255, 255, 255, 255));
+                        g.DrawString(app.c_str(), -1, &optFont, RectF(rx, pyPill, aw, oh), &sfCenter, &dt);
+                        g_hitZones.push_back({HIT_KZ_BIND_APPEND, RectF(rx, pyPill, aw, oh)});
+                    } else {
+                        ui::GhostBtn(g, HIT_KZ_BIND_APPEND, rx, pyPill, aw, oh, app, s);
+                    }
                 }
             }
         } else if (r.kind == K_TEXT) {
@@ -3767,7 +4168,7 @@ static void DrawSettings(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REAL s
         }
     }
 
-    if (S.tab == T_KONTROL) {
+    if (S.tab == T_KONTROL && S.ctrlView == 0) {
         struct BindVisRow {
             bool isHeader = false;
             const wchar_t* title = nullptr;
@@ -3824,20 +4225,21 @@ static void DrawSettings(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REAL s
                 const KeyBind& kb = S.binds[bi];
                 REAL bx = gridX + pad + cIdx * (colW + colGap);
                 int hid = HIT_KZ_BIND_BASE + bi;
-                bool cap = (S.bindCapture == bi);
-                bool hov = (g_hoverId == hid);
-                bool mod = (kb.cur != kb.loaded);
+                bool cap = (!kb.readOnly && S.bindCapture == bi);
+                bool hov = (!kb.readOnly && g_hoverId == hid);
+                bool mod = (!kb.readOnly && kb.cur != kb.loaded);
 
-                SolidBrush cBg(cap ? Color(255, 38, 32, 24) : (hov ? ui::kSurfaceHi : Color(255, 22, 25, 32)));
+                SolidBrush cBg(cap ? Color(255, 38, 32, 24) : (hov ? ui::kSurfaceHi : Color(255, kb.readOnly ? 17 : 22, kb.readOnly ? 20 : 25, kb.readOnly ? 26 : 32)));
                 Pen cBd(cap ? ui::kGold : (hov ? Color(255, 62, 68, 84) : (mod ? ui::kGoldDim : Color(255, 37, 41, 52))), (cap ? 1.4f : 1.0f));
                 ui::FillRound(g, bx, rowY, colW, cellH, 6.0f * s, cBg);
                 ui::StrokeRound(g, bx, rowY, colW, cellH, 6.0f * s, cBd);
 
-                std::wstring actLab = ui::Ellipsize(g, T(kb.label), optFont, colW * 0.54f);
-                g.DrawString(actLab.c_str(), -1, &optFont, RectF(bx + 12.0f * s, rowY, colW * 0.54f, cellH), &sfLeftMid, &whiteBr);
+                std::wstring actLab = ui::Ellipsize(g, T(kb.label), optFont, colW * 0.56f);
+                g.DrawString(actLab.c_str(), -1, &optFont, RectF(bx + 12.0f * s, rowY, colW * 0.56f, cellH), &sfLeftMid, kb.readOnly ? &mutedBr : &whiteBr);
 
-                std::wstring keyText = cap ? T(L"TU\u015E" L"A BASIN...") : W(kb.cur);
-                REAL pillW = std::max(92.0f * s, std::min(colW * 0.42f, ui::TextW(g, keyText, optFont) + 20.0f * s));
+                bool isNone = (Lower(Trim(kb.cur)) == "none" || kb.cur.empty());
+                std::wstring keyText = cap ? T(L"TU\u015EA BASIN...") : (isNone ? std::wstring(T(L"Yok")) : W(kb.cur));
+                REAL pillW = std::max(88.0f * s, std::min(colW * 0.42f, ui::TextW(g, keyText, optFont) + 20.0f * s));
                 REAL pillX = bx + colW - pillW - 7.0f * s, pillY = rowY + 4.0f * s, pillH = cellH - 8.0f * s;
                 if (cap) {
                     SolidBrush kBg(Color(42, 223, 170, 98));
@@ -3850,8 +4252,8 @@ static void DrawSettings(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REAL s
                     ui::FillRound(g, pillX, pillY, pillW, pillH, 5.0f * s, kBg);
                     ui::StrokeRound(g, pillX, pillY, pillW, pillH, 5.0f * s, kBd);
                 }
-                g.DrawString(keyText.c_str(), -1, &optFont, RectF(pillX, pillY, pillW, pillH), &sfCenter, cap ? &cyanBr : &whiteBr);
-                g_hitZones.push_back({hid, RectF(bx, rowY, colW, cellH)});
+                g.DrawString(keyText.c_str(), -1, &optFont, RectF(pillX, pillY, pillW, pillH), &sfCenter, cap ? &cyanBr : ((kb.readOnly || isNone) ? &mutedBr : &whiteBr));
+                if (!kb.readOnly) g_hitZones.push_back({hid, RectF(bx, rowY, colW, cellH)});
             }
         }
         if (totalRows > visRows) {
@@ -3863,8 +4265,8 @@ static void DrawSettings(Graphics& g, REAL px, REAL py, REAL pw, REAL ph, REAL s
             ui::FillRound(g, sbX, thumbY, 4.0f * s, thumbH, 2.0f * s, thm);
         }
         std::wstring hintBar = (S.bindCapture >= 0)
-            ? T(L"Klavye tu\u015Funa veya fare d\u00FC\u011Fmesine bas (Sol T\u0131k i\u00E7in bu kutuya tekrar t\u0131kla)  \u2022  ESC: \u0130ptal")
-            : T(L"Tu\u015Fu de\u011Fi\u015Ftirmek i\u00E7in t\u0131kla, kayd\u0131rmak i\u00E7in fare tekerini kullan  \u2022  1/2/3: Sinyal  \u2022  4: HUD  \u2022  F4: Kozmos Men\u00FC");
+            ? T(L"Tu\u015Fa veya fare tekerine bas  \u2022  Delete: Temizle  \u2022  Shift+Tu\u015F: 2. Tu\u015F Ekle  \u2022  ESC: \u0130ptal")
+            : T(L"Sol t\u0131k: De\u011Fi\u015Ftir  \u2022  Sa\u011F t\u0131k: Varsay\u0131lana d\u00F6n  \u2022  Tekerlek: Listeyi kayd\u0131r  \u2022  F10: Oyun i\u00E7inde canl\u0131 d\u00FCzenle");
         g.DrawString(hintBar.c_str(), -1, &infoFont, PointF(cx, gridY + gridH + 8.0f * s), S.bindCapture >= 0 ? &cyanBr : &mutedBr);
     }
 
@@ -3882,13 +4284,33 @@ static bool SettingsClick(HWND hwnd, int act) {
         S.focusRow = -1;
         return false;
     }
-    if (act >= HIT_KZ_BIND_BASE) {
+    if (act >= HIT_KZ_BIND_BASE && act < HIT_KZ_MOD_BASE) {
         int bi = act - HIT_KZ_BIND_BASE;
-        if (bi >= 0 && bi < (int)S.binds.size()) S.bindCapture = (S.bindCapture == bi) ? -1 : bi;
+        if (bi >= 0 && bi < (int)S.binds.size() && !S.binds[bi].readOnly) {
+            S.bindCapture = (S.bindCapture == bi) ? -1 : bi;
+        }
         S.focusRow = -1;
         return false;
     }
     S.bindCapture = -1;
+    if (act >= HIT_KZ_CTRL_VIEW && act < HIT_KZ_CTRL_VIEW + 2) {
+        S.ctrlView = act - HIT_KZ_CTRL_VIEW;
+        S.tabScroll = 0;
+        S.tabScrollMax = 0;
+        return false;
+    }
+    if (act == HIT_KZ_BIND_APPEND) {
+        S.bindAppendMode = !S.bindAppendMode;
+        ShowToast(S.bindAppendMode
+            ? T(L"2. Tu\u015F Ekle modu a\u00E7\u0131k: yeni tu\u015F mevcut tu\u015Fun yan\u0131na eklenir")
+            : T(L"Tu\u015F De\u011Fi\u015Ftir modu: yeni tu\u015F eskisinin yerini al\u0131r"));
+        return false;
+    }
+    if (act == HIT_KZ_BIND_REPAIR) {
+        RepairBindsInLauncher();
+        ShowToast(T(L"Eksik ve bozuk tu\u015Flar d\u00FCzeltildi \u2014 KAYDET ile uygula"));
+        return false;
+    }
     if (act == HIT_KZ_BIND_RESET) {
         std::string curProf = SelVal(R_KEYS);
         if (curProf.empty()) curProf = "kozmos-ozel";

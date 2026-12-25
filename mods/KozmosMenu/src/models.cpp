@@ -7,6 +7,7 @@
 // your game build. Checking starts only after a known-good model passes, so a check made while the game
 // is still loading can't reject everything.
 #include "kerosene.h"
+#include "../../KozmosKeys/KozmosModBus.h"
 
 #include <algorithm>
 
@@ -155,6 +156,20 @@ void validateSome(int budget) {
 }
 
 std::string vehicleName(const Model& m) {
+    const bool vehMod = kozmos_bus::isVehiclesEnabled();
+    const bool polMod = kozmos_bus::isEffectivePoliceActive();
+    if (m.name == "lowline") {
+        if (vehMod || polMod) return "Ford Focus Polis (Lowline)";
+    } else if (m.name == "greta") {
+        if (vehMod || polMod) return "Fiat Egea Taksi (Greta)";
+    } else if (vehMod) {
+        if (m.name == "feroci") return "Renault Megane IV (Feroci)";
+        if (m.name == "chavosxs") return "Volkswagen Passat (Chavos XS)";
+        if (m.name == "schafters") return "BMW 320i G20 (Schafter S)";
+        if (m.name == "sugoi") return "SEAT Leon FR (Sugoi)";
+        if (m.name == "cypher") return "Volkswagen Golf 7.5 R (Cypher)";
+        if (m.name == "blista2") return "Honda Civic EK9 (Blista)";
+    }
     return i18n::name("vehicle", m.name, m.title.empty() ? prettyName(m.name) : m.title);
 }
 std::string vehicleName(uint64_t key) {

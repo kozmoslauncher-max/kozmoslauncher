@@ -122,8 +122,12 @@ pub(super) fn poll_at(s: &mut State, held: u32, anything: bool, raw_vks: &[u8], 
     }
 
     if s.menu.rebind.is_some() {
-        let down = pointer::take().is_some_and(|p| p.down);
-        let changed = capture(s, escape_pressed, held & CONFIRM != 0 || down, raw_vks);
+        let ptr = pointer::take();
+        let down = ptr.is_some_and(|p| p.down);
+        let wheel_vk = ptr.and_then(|p| {
+            if p.wheel < 0 { Some(0x0Eu8) } else if p.wheel > 0 { Some(0x0Fu8) } else { None }
+        });
+        let changed = capture(s, escape_pressed, held & CONFIRM != 0 || down, raw_vks, wheel_vk);
         view::refresh(s, now, changed);
         return true;
     }
@@ -220,7 +224,7 @@ fn navigation(menu: &Menu, keys: u32) -> Option<Action> {
     (keys & CONFIRM != 0).then_some(Action::Press)
 }
 
-fn capture(s: &mut State, escape: bool, confirming: bool, raw_vks: &[u8]) -> bool {
+fn capture(s: &mut State, escape: bool, confirming: bool, raw_vks: &[u8], wheel_vk: Option<u8>) -> bool {
     let rb = s.menu.rebind.as_mut().unwrap();
     let mouse = mnk::take_rebind_mouse_vk();
     // A fresh Escape cancels even on the poll that releases Enter/A. Never
@@ -234,14 +238,14 @@ fn capture(s: &mut State, escape: bool, confirming: bool, raw_vks: &[u8]) -> boo
         }
         return false;
     }
-    let key = if escape { Some(0x1b) } else { mouse.or_else(|| rb.next_key(raw_vks)) };
+    let key = if escape { Some(0x1b) } else { mouse.or(wheel_vk).or_else(|| rb.next_key(raw_vks)) };
     let Some(vk) = key else { return false };
     mnk::set_capturing_rebind(false);
     let index = rb.control_idx;
     s.menu.rebind = None;
     s.menu.repeat = None;
     if vk == 0x1b {
-        s.menu.report(Ok(()), "Rebind cancelled.");
+        s.menu.report(Ok(()), tr::ui("Rebind cancelled."));
     } else if vk != 0x2e && crate::modules::gameinput::shortcut(vk) {
         s.menu.report(
             Err(format!("{} is used by a shortcut.", mnk::vk_name(vk))),
@@ -249,7 +253,7 @@ fn capture(s: &mut State, escape: bool, confirming: bool, raw_vks: &[u8]) -> boo
         );
     } else {
         let binding = (vk != 0x2e).then_some(vk);
-        let message = if binding.is_some() { "Key bound." } else { "Binding cleared." };
+        let message = tr::ui(if binding.is_some() { "Key bound." } else { "Binding cleared." });
         s.menu.report(controls::bind(index, binding), message);
     }
     true

@@ -97,12 +97,18 @@ inline SharedState* state() {
         }
         auto* s = reinterpret_cast<SharedState*>(view);
         if (InterlockedCompareExchange(&s->initialized, 1, 0) == 0) {
-            s->magic = kMagic;
             s->version = kVersion;
             for (int i = 0; i < MOD_COUNT; ++i) s->enabled[i] = slotDefault(i);
             s->panelOpen = 0;
             s->seq = 1;
             loadFromIni(s);
+            s->magic = kMagic;
+            InterlockedExchange(&s->initialized, 2);
+        } else {
+            for (int i = 0; i < 300 && InterlockedCompareExchange(&s->initialized, 0, 0) == 1; ++i) {
+                SwitchToThread();
+                Sleep(1);
+            }
         }
         return s;
     }();
@@ -123,29 +129,97 @@ inline bool isEnabled(ModSlot slot) {
     if (slot < 0 || slot >= MOD_COUNT) return true;
     if ((slot == MOD_POLICE || slot == MOD_MENU || slot == MOD_COOP) && isOnline()) return false;
     SharedState* s = state();
-    if (!s || s->magic != kMagic) return true;
+    if (!s || InterlockedCompareExchange(&s->initialized, 0, 0) != 2 || s->magic != kMagic) {
+        return slotDefault(slot) != 0;
+    }
     return InterlockedCompareExchange(&s->enabled[slot], 0, 0) != 0;
 }
 
 inline void setEnabled(ModSlot slot, bool on) {
     if (slot < 0 || slot >= MOD_COUNT) return;
     SharedState* s = state();
-    if (!s || s->magic != kMagic) return;
+    if (!s || InterlockedCompareExchange(&s->initialized, 0, 0) != 2 || s->magic != kMagic) return;
     InterlockedExchange(&s->enabled[slot], on ? 1 : 0);
     InterlockedIncrement(&s->seq);
     saveToIni(s);
 }
 
+// Separate ABI-safe overlay open bitmask so global-hook mods (e.g. Florinida FR WH_KEYBOARD_LL)
+// stay silent while F3/F4/Home/F2 overlays are open.
+enum OverlayBit : LONG {
+    OVL_KEYS    = 1 << 0, // F3
+    OVL_MENU    = 1 << 1, // F4
+    OVL_SPOTIFY = 1 << 2, // Home
+    OVL_COOP    = 1 << 3, // F2
+};
+
+struct OverlaySharedState {
+    uint32_t magic;
+    volatile LONG mask;
+    volatile LONG initialized;
+};
+
+inline constexpr uint32_t kOverlayMagic = 0x4B5A4F56u;
+
+inline OverlaySharedState* overlayState() {
+    static OverlaySharedState* cached = []() -> OverlaySharedState* {
+        HANDLE hMap = CreateFileMappingW(
+            INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
+            static_cast<DWORD>(sizeof(OverlaySharedState)), L"Local\\KozmosOverlayMask_v1");
+        if (!hMap) return nullptr;
+        void* view = MapViewOfFile(hMap, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(OverlaySharedState));
+        if (!view) {
+            CloseHandle(hMap);
+            return nullptr;
+        }
+        auto* s = reinterpret_cast<OverlaySharedState*>(view);
+        if (InterlockedCompareExchange(&s->initialized, 1, 0) == 0) {
+            s->mask = 0;
+            s->magic = kOverlayMagic;
+            InterlockedExchange(&s->initialized, 2);
+        } else {
+            for (int i = 0; i < 300 && InterlockedCompareExchange(&s->initialized, 0, 0) == 1; ++i) {
+                SwitchToThread();
+                Sleep(1);
+            }
+        }
+        return s;
+    }();
+    return cached;
+}
+
+inline void setOverlayOpen(OverlayBit bit, bool open) {
+    OverlaySharedState* s = overlayState();
+    if (!s || InterlockedCompareExchange(&s->initialized, 0, 0) != 2 || s->magic != kOverlayMagic) return;
+    if (open) {
+        InterlockedOr(&s->mask, static_cast<LONG>(bit));
+    } else {
+        InterlockedAnd(&s->mask, ~static_cast<LONG>(bit));
+    }
+}
+
+inline LONG overlayMask() {
+    OverlaySharedState* s = overlayState();
+    if (!s || InterlockedCompareExchange(&s->initialized, 0, 0) != 2 || s->magic != kOverlayMagic) return 0;
+    return InterlockedCompareExchange(&s->mask, 0, 0);
+}
+
 inline bool isPanelOpen() {
     SharedState* s = state();
-    if (!s || s->magic != kMagic) return false;
+    if (!s || InterlockedCompareExchange(&s->initialized, 0, 0) != 2 || s->magic != kMagic) return false;
     return InterlockedCompareExchange(&s->panelOpen, 0, 0) != 0;
+}
+
+inline bool isAnyOverlayOpen() {
+    return isPanelOpen() || (overlayMask() != 0);
 }
 
 inline void setPanelOpen(bool open) {
     SharedState* s = state();
-    if (!s || s->magic != kMagic) return;
-    InterlockedExchange(&s->panelOpen, open ? 1 : 0);
+    if (s && InterlockedCompareExchange(&s->initialized, 0, 0) == 2 && s->magic == kMagic) {
+        InterlockedExchange(&s->panelOpen, open ? 1 : 0);
+    }
+    setOverlayOpen(OVL_KEYS, open);
 }
 
 // Separate ABI-safe mapping for vehicle mod toggle (default 0 = OFF).

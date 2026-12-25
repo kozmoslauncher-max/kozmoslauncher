@@ -7,6 +7,7 @@
 // Translations (0.10.0): vehicle, version and category names in the selected language, by xuanwoa (github.com/xuanwoa,
 // pull request #15).
 #include "kerosene.h"
+#include "../../KozmosKeys/KozmosModBus.h"
 
 #include <map>
 
@@ -50,6 +51,14 @@ void rememberPreset(const Vehicle& v, uint32_t preset) {
 
 std::vector<Request> g_requests;
 bool g_spawnJob = false;
+
+// ---- 360 ghost vehicle preview ----
+Vehicle g_ghostVeh{};
+uint64_t g_ghostWantKey = 0, g_ghostActiveKey = 0;
+std::string g_ghostWantSetup, g_ghostActiveSetup;
+double g_ghostChangedAt = 0.0, g_ghostLastSpinAt = 0.0;
+float g_ghostAngle = 0.0f;
+bool g_ghostBusy = false;
 
 // ---- options state ----
 bool g_god = false, g_autoRepair = false;
@@ -249,8 +258,14 @@ std::string modelDesc(const models::Model& m) {
     const char* st = m.state > 0 ? "accepted by the game" : m.state < 0 ? "REJECTED by this game build" : "not checked yet";
     const std::string category = i18n::name("category", m.category, m.category);
     const std::string status = i18n::tr(st);
+    std::string extra;
+    const bool isCivMod = (m.name == "feroci" || m.name == "chavosxs" || m.name == "schafters" ||
+                           m.name == "sugoi" || m.name == "cypher" || m.name == "blista2");
+    if (isCivMod && !kozmos_bus::isVehiclesEnabled()) {
+        extra = reinterpret_cast<const char*>(u8"  |  [Sivil Ara\u00E7 Modu Kapal\u0131: F3 / Launcher'dan a\u00E7\u0131p yeniden ba\u015Flat\u0131nca T\xC3\xBCrk ara\u00E7 paketi aktif olur.]");
+    }
     return util::fmt("%s  |  model \"%s\", key 0x%016llX, %s.", category.c_str(), m.name.c_str(),
-                     (unsigned long long)m.key, status.c_str());
+                     (unsigned long long)m.key, status.c_str()) + extra;
 }
 
 // ---- where a new vehicle goes ----------------------------------------------------------------------------------
@@ -640,6 +655,7 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup,
 // label: what to show (the typed text for typed spawns, the pretty name for list entries).
 void spawn(uint64_t key, const std::string& label, const std::string& setup = std::string(),
            std::function<void(const Vehicle&)> then = {}) {
+    clearGhost();
     if (g_despawnPrev) g_requests.clear();  // one at a time: the newest request replaces one still waiting
     if (g_requests.size() >= 8) return util::notify("Still spawning: wait for the vehicles already on their way");
     g_requests.push_back({key, label, setup, std::move(then)});
@@ -762,7 +778,11 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
         const std::string setup = m.setup;
         if (!setup.empty()) {  // a version: its name ("Police Lowline")
             const vpresets::Setup s = vpresets::decode(setup);
-            pretty = !s.name.empty() && m.category != "Captured" ? variantName(m.name, s, s.name) : s.name.empty() ? util::fmt("%s (captured version)", pretty.c_str()) : s.name;
+            if (m.name == "lowline" && s.name == "Police Lowline" && (kozmos_bus::isVehiclesEnabled() || kozmos_bus::isEffectivePoliceActive())) {
+                pretty = "Ford Focus Trafik Polisi";
+            } else {
+                pretty = !s.name.empty() && m.category != "Captured" ? variantName(m.name, s, s.name) : s.name.empty() ? util::fmt("%s (captured version)", pretty.c_str()) : s.name;
+            }
         }
         menu.action(pretty, modelDesc(m) + "  " + i18n::tr("Right: every version of it."), [key, pretty, setup] { spawn(key, pretty, setup); })
             .right([key] {
@@ -770,6 +790,10 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
                 ui::push(g_versionsMenu);
             }, "Versions");
         if (m.state < 0) menu.na();
+        else if (!menu.items.empty()) {
+            menu.items.back().previewVehKey = key;
+            menu.items.back().previewVehSetup = setup;
+        }
     }
 }
 
@@ -902,6 +926,7 @@ int buildSpawner() {
         const std::string modelName = mm->name;
         m.action(util::fmt(i18n::tr("%s (as the game makes it)").c_str(), title.c_str()), "The plain vehicle: the game picks its "
                  "paint and trim.", [key, title] { spawn(key, title); });
+        if (!m.items.empty()) m.items.back().previewVehKey = key;
         const std::vector<vshop::Kit>& kits = vshop::kitsOf(modelName);
         int total = 0;
         for (size_t k = 0; k < kits.size(); ++k) {
@@ -914,6 +939,10 @@ int buildSpawner() {
                 const std::string setup = vpresets::encode([&] { vpresets::Setup s; s.name = label; s.preset = kit.presets[p]; return s; }());
                 m.action(label, util::fmt(i18n::tr("Preset %d of %d on this version's kit (%08X): the game's own paint, trim, livery and "
                          "parts for it.").c_str(), int(p) + 1, int(kit.presets.size()), kit.kit), [key, label, setup] { spawn(key, label, setup); });
+                if (!m.items.empty()) {
+                    m.items.back().previewVehKey = key;
+                    m.items.back().previewVehSetup = setup;
+                }
                 ++total;
             }
         }
@@ -1169,7 +1198,105 @@ int buildOptions() {
     return id;
 }
 
+void tickGhost(double now) {
+    if (!ui::isOpen()) {
+        if (g_ghostVeh.valid() || g_ghostWantKey != 0) clearGhost();
+        return;
+    }
+    if (g_ghostVeh.valid() && game::exists(g_ghostVeh)) {
+        float dt = (g_ghostLastSpinAt > 0.0 && now > g_ghostLastSpinAt)
+            ? float(std::min(0.1, now - g_ghostLastSpinAt)) : 0.016f;
+        g_ghostLastSpinAt = now;
+        g_ghostAngle += dt * 0.85f;
+        if (g_ghostAngle > 6.2831853f) g_ghostAngle -= 6.2831853f;
+        ENTITY::SET_ENTITY_HEADING(g_ghostVeh, g_ghostAngle);
+    }
+    if (g_ghostWantKey == 0 || g_ghostBusy || g_spawnJob) return;
+    const bool needNew = (g_ghostWantKey != g_ghostActiveKey) || (g_ghostWantSetup != g_ghostActiveSetup) ||
+                         !g_ghostVeh.valid() || !game::exists(g_ghostVeh);
+    if (!needNew || (now - g_ghostChangedAt) < 0.22) return;
+
+    const uint64_t key = g_ghostWantKey;
+    const std::string setup = g_ghostWantSetup;
+    g_ghostBusy = true;
+    if (!jobs::post("Ghost preview", [key, setup] {
+        if (g_ghostVeh.valid()) game::deleteEntity(g_ghostVeh);
+        g_ghostVeh = Vehicle{};
+        g_ghostActiveKey = 0;
+        g_ghostActiveSetup.clear();
+
+        const Ped me = game::me();
+        if (ui::isOpen() && key == g_ghostWantKey && game::exists(me) &&
+            (game::modelIsVehicle(key) || game::modelValid(key))) {
+            game::loadModel(key, 3000);
+            if (ui::isOpen() && key == g_ghostWantKey && game::exists(me)) {
+                const Vector3 mp = game::coords(me);
+                Vector3 fwd = game::rotToDir(CAM::GET_FINAL_RENDERED_CAM_ROT(2));
+                const float flen = std::hypot(fwd.x, fwd.y);
+                if (flen > 0.001f) { fwd.x /= flen; fwd.y /= flen; }
+                else { fwd.x = 0.0f; fwd.y = 1.0f; }
+                const float rgtX = -fwd.y, rgtY = fwd.x;
+                Vector3 sp = game::vec(mp.x + fwd.x * 7.2f + rgtX * 1.4f,
+                                       mp.y + fwd.y * 7.2f + rgtY * 1.4f,
+                                       mp.z + 0.4f);
+                float gz = mp.z;
+                if (game::groundZ(sp, &gz)) sp.z = gz + 0.55f;
+
+                Vehicle v{};
+                if (game::createVehicle(key, sp, g_ghostAngle, &v) && v.valid()) {
+                    if (!ui::isOpen() || key != g_ghostWantKey) {
+                        game::deleteEntity(v);
+                    } else {
+                        if (!setup.empty()) applySetup(v, key, setup, "preview");
+                        if (!ui::isOpen() || key != g_ghostWantKey) {
+                            game::deleteEntity(v);
+                        } else {
+                            ENTITY::FREEZE_ENTITY_POSITION(v, TRUE);
+                            ENTITY::SET_ENTITY_ALPHA(v, 210, FALSE);
+                            ENTITY::SET_ENTITY_INVINCIBLE(v, TRUE);
+                            ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(v, me, FALSE);
+                            ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(me, v, FALSE);
+                            VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(v, FALSE, 0, FALSE);
+                            g_ghostVeh = v;
+                            g_ghostActiveKey = key;
+                            g_ghostActiveSetup = setup;
+                            g_ghostLastSpinAt = util::now();
+                        }
+                    }
+                }
+            }
+            game::releaseModel(key);
+        }
+        g_ghostBusy = false;
+    })) {
+        g_ghostBusy = false;
+    }
+}
+
+void clearGhost() {
+    g_ghostWantKey = 0;
+    g_ghostWantSetup.clear();
+    g_ghostActiveKey = 0;
+    g_ghostActiveSetup.clear();
+    if (g_ghostVeh.valid()) {
+        game::deleteEntity(g_ghostVeh);
+        g_ghostVeh = Vehicle{};
+    }
+}
+
+void setGhostHover(uint64_t key, const std::string& setup) {
+    if (key == 0) {
+        if (g_ghostVeh.valid() || g_ghostWantKey != 0) clearGhost();
+        return;
+    }
+    if (key == g_ghostWantKey && setup == g_ghostWantSetup) return;
+    g_ghostWantKey = key;
+    g_ghostWantSetup = setup;
+    g_ghostChangedAt = util::now();
+}
+
 void tick(double now) {
+    tickGhost(now);
     vtrackers::tick(now);
     vnokey::tick(now);
     vfuel::tick(now);

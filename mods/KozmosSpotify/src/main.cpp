@@ -7,6 +7,7 @@
 #include <string>
 
 #include "../../KozmosMenu/sdk/vicehook/inc/main.h"
+#include "../../KozmosKeys/KozmosModBus.h"
 #include "audio_engine.h"
 #include "game_bridge.h"
 #include "spotify_ui.h"
@@ -194,6 +195,7 @@ static void EnsureInitialized() {
 static void OnKeyboard(DWORD key, WORD /*repeats*/, BYTE scanCode, BOOL /*isExtended*/,
                        BOOL isWithAlt, BOOL wasDownBefore, BOOL isUpNow) {
     if (isWithAlt || g_stopping.load() || !g_initialized.load()) return;
+    if (!kozmos_bus::isEnabled(kozmos_bus::MOD_SPOTIFY) || kozmos_bus::isPanelOpen()) return;
     g_ui.OnKeyEvent(key, scanCode, wasDownBefore, isUpNow);
 }
 
@@ -201,10 +203,15 @@ static void ScriptMain() {
     EnsureInitialized();
     while (!g_stopping.load()) {
         g_audio.NotifyScriptTick();
-        if (kzmusic::GameInViewSafe()) {
-            g_bridge.Update();
-            g_ui.TickAndDraw();
+        if (kozmos_bus::isEnabled(kozmos_bus::MOD_SPOTIFY)) {
+            if (kzmusic::GameInViewSafe()) {
+                g_bridge.Update();
+                g_ui.TickAndDraw();
+            }
+        } else if (g_ui.IsOpen()) {
+            g_ui.SetOpen(false);
         }
+        kozmos_bus::setOverlayOpen(kozmos_bus::OVL_SPOTIFY, g_ui.IsOpen());
         WAIT(0);
     }
 }
@@ -219,6 +226,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID /*reserved*/) {
         keyboardHandlerRegister(OnKeyboard);
     } else if (reason == DLL_PROCESS_DETACH) {
         g_stopping.store(true);
+        kozmos_bus::setOverlayOpen(kozmos_bus::OVL_SPOTIFY, false);
         keyboardHandlerUnregister(OnKeyboard);
         scriptUnregister(hModule);
         g_ui.Shutdown();

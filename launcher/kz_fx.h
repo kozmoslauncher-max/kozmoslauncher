@@ -29,23 +29,196 @@ static inline float EaseOutQuint(float x) {
     float t = 1.0f - Clamp01(x);
     return 1.0f - t * t * t * t * t;
 }
+static inline float EaseOutQuart(float x) {
+    float t = 1.0f - Clamp01(x);
+    return 1.0f - t * t * t * t;
+}
+static inline float EaseOutExpo(float x) {
+    float t = Clamp01(x);
+    return t >= 1.0f ? 1.0f : 1.0f - std::pow(2.0f, -10.0f * t);
+}
 static inline float EaseOutBack(float x, float c1 = 1.55f) {
     float t = Clamp01(x) - 1.0f;
     float c3 = c1 + 1.0f;
     return 1.0f + c3 * t * t * t + c1 * t * t;
 }
 
-// ------------------------------------------------------------------ stereo 44.1 kHz soft velvet PlayStation-style audio
+// ------------------------------------------------------------------ stereo 44.1 kHz polyphonic waveOut mixer (zero pops/cuts)
 static bool g_audioEnabled = true;
 static bool g_audioReady = false;
 static ULONGLONG g_lastHoverSfxTick = 0;
-static std::vector<BYTE> g_wavHover;
-static std::vector<BYTE> g_wavClick;
-static std::vector<BYTE> g_wavConfirm;
-static std::vector<BYTE> g_wavIntro;
+static std::vector<int16_t> g_pcmHover;
+static std::vector<int16_t> g_pcmClick;
+static std::vector<int16_t> g_pcmConfirm;
+static std::vector<int16_t> g_pcmClose;
+static std::vector<int16_t> g_pcmIntro;
+
+struct MixerState {
+    static constexpr int kRate = 44100;
+    static constexpr int kCh = 2;
+    static constexpr int kMaxVoices = 8;
+    static constexpr int kBufCount = 4;
+    static constexpr int kBufFrames = 2048;
+
+    struct Voice {
+        const int16_t* pcm = nullptr;
+        size_t frames = 0;
+        size_t pos = 0;
+        float gain = 1.0f;
+        bool active = false;
+    };
+
+    CRITICAL_SECTION cs{};
+    bool csInit = false;
+    HWAVEOUT hwo = nullptr;
+    HANDLE hEvt = nullptr;
+    HANDLE hThread = nullptr;
+    volatile LONG running = 0;
+    volatile LONG drainingClose = 0;
+    Voice voices[kMaxVoices]{};
+    WAVEHDR hdrs[kBufCount]{};
+    int16_t bufs[kBufCount][kBufFrames * kCh]{};
+
+    static DWORD WINAPI ThreadProc(LPVOID param) {
+        MixerState* self = static_cast<MixerState*>(param);
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+        float mixL[kBufFrames];
+        float mixR[kBufFrames];
+        while (InterlockedCompareExchange(&self->running, 0, 0) != 0) {
+            bool anyQueued = false;
+            for (int b = 0; b < kBufCount; ++b) {
+                WAVEHDR& h = self->hdrs[b];
+                if (h.dwFlags & WHDR_DONE) {
+                    std::memset(mixL, 0, sizeof(mixL));
+                    std::memset(mixR, 0, sizeof(mixR));
+                    EnterCriticalSection(&self->cs);
+                    for (int v = 0; v < kMaxVoices; ++v) {
+                        Voice& vc = self->voices[v];
+                        if (!vc.active || !vc.pcm) continue;
+                        size_t rem = vc.frames - vc.pos;
+                        size_t n = rem < static_cast<size_t>(kBufFrames) ? rem : static_cast<size_t>(kBufFrames);
+                        const float inv = vc.gain / 32767.0f;
+                        for (size_t i = 0; i < n; ++i) {
+                            mixL[i] += static_cast<float>(vc.pcm[(vc.pos + i) * 2 + 0]) * inv;
+                            mixR[i] += static_cast<float>(vc.pcm[(vc.pos + i) * 2 + 1]) * inv;
+                        }
+                        vc.pos += n;
+                        if (vc.pos >= vc.frames) {
+                            vc.active = false;
+                            vc.pcm = nullptr;
+                        }
+                    }
+                    LeaveCriticalSection(&self->cs);
+                    int16_t* dst = self->bufs[b];
+                    const bool fadeStop = (InterlockedCompareExchange(&self->drainingClose, 0, 0) != 0);
+                    for (int i = 0; i < kBufFrames; ++i) {
+                        float gFade = fadeStop ? (i < 128 ? (1.0f - static_cast<float>(i) / 128.0f) : 0.0f) : 1.0f;
+                        float l = std::tanh(mixL[i] * 0.72f) * gFade;
+                        float r = std::tanh(mixR[i] * 0.72f) * gFade;
+                        dst[i * 2 + 0] = static_cast<int16_t>(std::max(-0.92f, std::min(0.92f, l)) * 32767.0f);
+                        dst[i * 2 + 1] = static_cast<int16_t>(std::max(-0.92f, std::min(0.92f, r)) * 32767.0f);
+                    }
+                    h.dwFlags &= ~WHDR_DONE;
+                    waveOutWrite(self->hwo, &h, sizeof(WAVEHDR));
+                    anyQueued = true;
+                }
+            }
+            if (!anyQueued && self->hEvt) {
+                WaitForSingleObject(self->hEvt, 8);
+            }
+        }
+        return 0;
+    }
+
+    void Start() {
+        if (!csInit) {
+            InitializeCriticalSection(&cs);
+            csInit = true;
+        }
+        if (hwo) return;
+        WAVEFORMATEX wfx{};
+        wfx.wFormatTag = WAVE_FORMAT_PCM;
+        wfx.nChannels = kCh;
+        wfx.nSamplesPerSec = kRate;
+        wfx.wBitsPerSample = 16;
+        wfx.nBlockAlign = (wfx.nChannels * wfx.wBitsPerSample) / 8;
+        wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
+        hEvt = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        if (!hEvt) return;
+        if (waveOutOpen(&hwo, WAVE_MAPPER, &wfx, reinterpret_cast<DWORD_PTR>(hEvt), 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) {
+            CloseHandle(hEvt);
+            hEvt = nullptr;
+            hwo = nullptr;
+            return;
+        }
+        InterlockedExchange(&running, 1);
+        for (int b = 0; b < kBufCount; ++b) {
+            std::memset(&bufs[b], 0, sizeof(bufs[b]));
+            std::memset(&hdrs[b], 0, sizeof(hdrs[b]));
+            hdrs[b].lpData = reinterpret_cast<LPSTR>(bufs[b]);
+            hdrs[b].dwBufferLength = sizeof(bufs[b]);
+            waveOutPrepareHeader(hwo, &hdrs[b], sizeof(WAVEHDR));
+            waveOutWrite(hwo, &hdrs[b], sizeof(WAVEHDR));
+        }
+        hThread = CreateThread(nullptr, 0, ThreadProc, this, 0, nullptr);
+    }
+
+    void Play(const std::vector<int16_t>& pcm, float gain) {
+        if (!g_audioEnabled || pcm.size() < 2 || !hwo) return;
+        const size_t frames = pcm.size() / 2;
+        EnterCriticalSection(&cs);
+        int slot = -1;
+        size_t bestPos = 0;
+        for (int v = 0; v < kMaxVoices; ++v) {
+            if (!voices[v].active) { slot = v; break; }
+            if (voices[v].pos >= bestPos) { bestPos = voices[v].pos; slot = v; }
+        }
+        if (slot >= 0) {
+            voices[slot].pcm = pcm.data();
+            voices[slot].frames = frames;
+            voices[slot].pos = 0;
+            voices[slot].gain = gain;
+            voices[slot].active = true;
+        }
+        LeaveCriticalSection(&cs);
+        if (hEvt) SetEvent(hEvt);
+    }
+
+    void Stop(bool drainCloseMs) {
+        if (!hwo) {
+            if (hEvt) { CloseHandle(hEvt); hEvt = nullptr; }
+            return;
+        }
+        if (drainCloseMs && g_audioEnabled) {
+            Sleep(190);
+        }
+        InterlockedExchange(&drainingClose, 1);
+        if (hEvt) SetEvent(hEvt);
+        Sleep(48);
+        InterlockedExchange(&running, 0);
+        if (hEvt) SetEvent(hEvt);
+        if (hThread) {
+            WaitForSingleObject(hThread, 400);
+            CloseHandle(hThread);
+            hThread = nullptr;
+        }
+        waveOutReset(hwo);
+        for (int b = 0; b < kBufCount; ++b) {
+            waveOutUnprepareHeader(hwo, &hdrs[b], sizeof(WAVEHDR));
+        }
+        waveOutClose(hwo);
+        hwo = nullptr;
+        if (hEvt) {
+            CloseHandle(hEvt);
+            hEvt = nullptr;
+        }
+    }
+};
+
+static MixerState g_mixer;
 
 template <typename GenFn>
-static void BuildStereoWav(std::vector<BYTE>& out, int durMs, float reverbMix, float lpStartHz, float lpEndHz, GenFn gen) {
+static void BuildStereoPcm(std::vector<int16_t>& out, int durMs, float reverbMix, float lpStartHz, float lpEndHz, GenFn gen) {
     constexpr int rate = 44100;
     constexpr int ch = 2;
     const int n = std::max(128, (rate * durMs) / 1000);
@@ -77,53 +250,53 @@ static void BuildStereoWav(std::vector<BYTE>& out, int durMs, float reverbMix, f
         dryR[i] = lp3R;
     }
 
-    // Subtle soft stereo room reverb
+    // Subtle soft stereo room reverb + DC-blocking high-pass + raised-cosine 6ms fade-in / 18ms fade-out
     std::vector<float> outL(n, 0.0f), outR(n, 0.0f);
     const int tapsL[3] = {static_cast<int>(0.018f * rate), static_cast<int>(0.036f * rate), static_cast<int>(0.061f * rate)};
     const int tapsR[3] = {static_cast<int>(0.023f * rate), static_cast<int>(0.043f * rate), static_cast<int>(0.071f * rate)};
-    const float gTap[3] = {0.38f, 0.24f, 0.14f};
+    const float gTap[3] = {0.34f, 0.22f, 0.12f};
+    const int fadeInN = std::max(1, std::min(n / 4, (rate * 6) / 1000));
+    const int fadeOutN = std::max(1, std::min(n / 3, (rate * 18) / 1000));
 
     float revLpL = 0.0f, revLpR = 0.0f;
+    float hpPrevXL = 0.0f, hpPrevYL = 0.0f;
+    float hpPrevXR = 0.0f, hpPrevYR = 0.0f;
     for (int i = 0; i < n; ++i) {
         float rl = 0.0f, rr = 0.0f;
         for (int k = 0; k < 3; ++k) {
-            if (i >= tapsL[k]) rl += dryL[i - tapsL[k]] * gTap[k] + outR[i - tapsL[k]] * (0.12f * gTap[k]);
-            if (i >= tapsR[k]) rr += dryR[i - tapsR[k]] * gTap[k] + outL[i - tapsR[k]] * (0.12f * gTap[k]);
+            if (i >= tapsL[k]) rl += dryL[i - tapsL[k]] * gTap[k] + outR[i - tapsL[k]] * (0.10f * gTap[k]);
+            if (i >= tapsR[k]) rr += dryR[i - tapsR[k]] * gTap[k] + outL[i - tapsR[k]] * (0.10f * gTap[k]);
         }
         revLpL += 0.16f * (rl - revLpL);
         revLpR += 0.16f * (rr - revLpR);
 
-        float tail = 1.0f;
-        int tailN = std::min(n / 3, static_cast<int>(0.045f * rate));
-        if (i > n - tailN) tail = static_cast<float>(n - i) / static_cast<float>(std::max(1, tailN));
+        float xL = dryL[i] + revLpL * reverbMix;
+        float xR = dryR[i] + revLpR * reverbMix;
+        float yL = xL - hpPrevXL + 0.995f * hpPrevYL;
+        float yR = xR - hpPrevXR + 0.995f * hpPrevYR;
+        hpPrevXL = xL; hpPrevYL = yL;
+        hpPrevXR = xR; hpPrevYR = yR;
 
-        outL[i] = (dryL[i] + revLpL * reverbMix) * tail;
-        outR[i] = (dryR[i] + revLpR * reverbMix) * tail;
+        float env = 1.0f;
+        if (i < fadeInN) {
+            float u = static_cast<float>(i) / static_cast<float>(fadeInN);
+            env *= 0.5f - 0.5f * std::cos(3.14159265f * u);
+        }
+        if (i >= n - fadeOutN) {
+            float u = static_cast<float>(n - 1 - i) / static_cast<float>(fadeOutN);
+            env *= 0.5f - 0.5f * std::cos(3.14159265f * u);
+        }
+
+        outL[i] = yL * env * 0.55f;
+        outR[i] = yR * env * 0.55f;
     }
 
-    const uint32_t dataBytes = static_cast<uint32_t>(n * ch * 2);
-    out.resize(44 + dataBytes);
-    auto w32 = [&](size_t off, uint32_t v) { std::memcpy(&out[off], &v, 4); };
-    auto w16 = [&](size_t off, uint16_t v) { std::memcpy(&out[off], &v, 2); };
-    std::memcpy(&out[0], "RIFF", 4);
-    w32(4, 36 + dataBytes);
-    std::memcpy(&out[8], "WAVEfmt ", 8);
-    w32(16, 16);
-    w16(20, 1);
-    w16(22, ch);
-    w32(24, rate);
-    w32(28, rate * ch * 2);
-    w16(32, ch * 2);
-    w16(34, 16);
-    std::memcpy(&out[36], "data", 4);
-    w32(40, dataBytes);
-
-    int16_t* pcm = reinterpret_cast<int16_t*>(&out[44]);
+    out.resize(static_cast<size_t>(n) * ch);
     for (int i = 0; i < n; ++i) {
         float l = std::tanh(outL[i]);
         float r = std::tanh(outR[i]);
-        pcm[i * 2 + 0] = static_cast<int16_t>(std::max(-0.95f, std::min(0.95f, l)) * 32767.0f);
-        pcm[i * 2 + 1] = static_cast<int16_t>(std::max(-0.95f, std::min(0.95f, r)) * 32767.0f);
+        out[i * 2 + 0] = static_cast<int16_t>(std::max(-0.92f, std::min(0.92f, l)) * 32767.0f);
+        out[i * 2 + 1] = static_cast<int16_t>(std::max(-0.92f, std::min(0.92f, r)) * 32767.0f);
     }
 }
 
@@ -132,49 +305,59 @@ static void InitAudio() {
     g_audioReady = true;
     const float k2Pi = 6.2831853f;
 
-    // Hover: whisper-soft muted felt touch (zero click/beep)
-    BuildStereoWav(g_wavHover, 64, 0.25f, 420.0f, 260.0f, [&](float t, float /*dur*/, float& l, float& r) {
-        float env = SmoothStep(0.0f, 0.008f, t) * std::exp(-t * 95.0f);
-        float tone = std::sin(k2Pi * (155.0f - 30.0f * Clamp01(t / 0.025f)) * t);
-        float s = 0.060f * env * tone;
+    // Hover: whisper-soft muted felt touch
+    BuildStereoPcm(g_pcmHover, 70, 0.25f, 440.0f, 260.0f, [&](float t, float /*dur*/, float& l, float& r) {
+        float env = SmoothStep(0.0f, 0.008f, t) * std::exp(-t * 92.0f);
+        float tone = std::sin(k2Pi * (162.0f - 28.0f * Clamp01(t / 0.025f)) * t);
+        float s = 0.068f * env * tone;
         l = s * 0.96f;
         r = s * 1.04f;
     });
 
-    // Click: soft warm muted water-drop / cushion press
-    BuildStereoWav(g_wavClick, 165, 0.40f, 620.0f, 340.0f, [&](float t, float /*dur*/, float& l, float& r) {
+    // Click: warm muted cushion press
+    BuildStereoPcm(g_pcmClick, 165, 0.38f, 640.0f, 340.0f, [&](float t, float /*dur*/, float& l, float& r) {
         float att = SmoothStep(0.0f, 0.009f, t);
-        float f1 = std::sin(k2Pi * 220.0f * t) * std::exp(-t * 22.0f);
-        float f2 = std::sin(k2Pi * 330.0f * t) * std::exp(-t * 38.0f) * 0.14f;
-        float s = 0.105f * att * (f1 + f2);
+        float f1 = std::sin(k2Pi * 226.0f * t) * std::exp(-t * 22.0f);
+        float f2 = std::sin(k2Pi * 339.0f * t) * std::exp(-t * 36.0f) * 0.14f;
+        float s = 0.12f * att * (f1 + f2);
         l = s * 0.95f;
         r = s * 1.05f;
     });
 
-    // Confirm: velvety muted major bloom (G3 - B3 - D4)
-    BuildStereoWav(g_wavConfirm, 480, 0.48f, 720.0f, 380.0f, [&](float t, float /*dur*/, float& l, float& r) {
+    // Confirm: velvety major bloom (G3 - B3 - D4)
+    BuildStereoPcm(g_pcmConfirm, 480, 0.46f, 740.0f, 380.0f, [&](float t, float /*dur*/, float& l, float& r) {
         struct Note { float hz, delay, pan, amp; };
         const Note notes[3] = {
             {196.00f, 0.000f, 0.42f, 0.40f},
-            {246.94f, 0.042f, 0.56f, 0.34f},
-            {293.66f, 0.084f, 0.48f, 0.32f},
+            {246.94f, 0.040f, 0.56f, 0.34f},
+            {293.66f, 0.080f, 0.48f, 0.32f},
         };
         float sl = 0.0f, sr = 0.0f;
         for (const Note& n : notes) {
             if (t < n.delay) continue;
             float nt = t - n.delay;
-            float env = SmoothStep(0.0f, 0.022f, nt) * std::exp(-nt * 5.8f);
+            float env = SmoothStep(0.0f, 0.020f, nt) * std::exp(-nt * 5.8f);
             float tone = std::sin(k2Pi * n.hz * nt) + 0.10f * std::sin(k2Pi * n.hz * 2.0f * nt) * std::exp(-nt * 10.0f);
             float v = n.amp * env * tone;
             sl += v * (1.0f - n.pan * 0.30f);
             sr += v * (0.70f + n.pan * 0.30f);
         }
-        l = 0.115f * sl;
-        r = 0.115f * sr;
+        l = 0.125f * sl;
+        r = 0.125f * sr;
     });
 
-    // Intro: gentle warm ambient pad + soft lock-in harmonic chime synced to 2.4s K+Star reveal
-    BuildStereoWav(g_wavIntro, 2200, 0.52f, 660.0f, 320.0f, [&](float t, float dur, float& l, float& r) {
+    // Close: soft descending two-note farewell chime (D4 -> G3, 150ms)
+    BuildStereoPcm(g_pcmClose, 150, 0.36f, 580.0f, 280.0f, [&](float t, float /*dur*/, float& l, float& r) {
+        float n1 = SmoothStep(0.0f, 0.008f, t) * std::exp(-t * 28.0f) * std::sin(k2Pi * 293.66f * t);
+        float nt = t - 0.042f;
+        float n2 = (nt >= 0.0f) ? SmoothStep(0.0f, 0.010f, nt) * std::exp(-nt * 19.0f) * std::sin(k2Pi * 196.00f * nt) : 0.0f;
+        float s = 0.12f * (n1 * 0.55f + n2 * 0.72f);
+        l = s * 0.96f;
+        r = s * 1.04f;
+    });
+
+    // Intro: gentle warm ambient pad + soft lock-in harmonic chime synced to K+Star reveal
+    BuildStereoPcm(g_pcmIntro, 2200, 0.50f, 660.0f, 320.0f, [&](float t, float dur, float& l, float& r) {
         float u = Clamp01(t / dur);
         float swell = SmoothStep(0.0f, 0.14f, u) * (1.0f - SmoothStep(0.68f, 1.0f, u));
         float sub = (std::sin(k2Pi * 98.0f * t) * 0.42f + std::sin(k2Pi * 196.0f * t) * 0.30f) * swell;
@@ -199,26 +382,48 @@ static void InitAudio() {
         l = 0.105f * (sub + swell * padL + cl);
         r = 0.105f * (sub + swell * padR + cr);
     });
+
+    g_mixer.Start();
 }
 
-static inline void PlayWav(const std::vector<BYTE>& wav) {
-    if (!g_audioEnabled || wav.empty()) return;
-    PlaySoundW(reinterpret_cast<LPCWSTR>(wav.data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+static inline void PlayPcm(const std::vector<int16_t>& pcm, float gain = 1.0f) {
+    if (!g_audioEnabled || pcm.empty()) return;
+    g_mixer.Play(pcm, gain);
 }
 static inline void SfxHover() {
     if (!g_audioEnabled) return;
     ULONGLONG now = GetTickCount64();
-    if (now - g_lastHoverSfxTick < 68) return;
+    if (now - g_lastHoverSfxTick < 95) return;
     g_lastHoverSfxTick = now;
-    PlayWav(g_wavHover);
+    PlayPcm(g_pcmHover, 0.90f);
 }
-static inline void SfxClick() { PlayWav(g_wavClick); }
-static inline void SfxConfirm() { PlayWav(g_wavConfirm); }
-static inline void SfxIntro() { PlayWav(g_wavIntro); }
+static inline void SfxClick() { PlayPcm(g_pcmClick, 1.0f); }
+static inline void SfxConfirm() { PlayPcm(g_pcmConfirm, 1.0f); }
+static inline void SfxClose() { PlayPcm(g_pcmClose, 1.0f); }
+static inline void SfxIntro() { PlayPcm(g_pcmIntro, 1.0f); }
+static inline void ShutdownAudio(bool drainCloseMs) { g_mixer.Stop(drainCloseMs); }
 
-// ------------------------------------------------------------------ 60 FPS hover/focus state
+// ------------------------------------------------------------------ 60 FPS hover / toggle / nav / page / popover state
 struct AnimState {
     std::unordered_map<int, float> hover;
+    std::unordered_map<int, float> toggles;
+    std::unordered_map<int, bool> toggleTargets;
+    float navX = -1.0f;
+    float navW = 0.0f;
+    float navTargetX = -1.0f;
+    float navTargetW = 0.0f;
+    float setTabX = -1.0f;
+    float setTabW = 0.0f;
+    float setTabTargetX = -1.0f;
+    float setTabTargetW = 0.0f;
+    float presetX = -1.0f;
+    float presetW = 0.0f;
+    float presetTargetX = -1.0f;
+    float presetTargetW = 0.0f;
+    float pageAnim = 1.0f;
+    float playMenuAnim = 0.0f;
+    float updPopAnim = 0.0f;
+    float prepBarAnim = 0.0f;
 
     float GetHover(int id) const {
         if (id == 0) return 0.0f;
@@ -226,11 +431,55 @@ struct AnimState {
         return (it == hover.end()) ? 0.0f : it->second;
     }
 
+    float GetToggle(int id, bool on) {
+        toggleTargets[id] = on;
+        auto it = toggles.find(id);
+        if (it == toggles.end()) {
+            float v = on ? 1.0f : 0.0f;
+            toggles[id] = v;
+            return v;
+        }
+        return it->second;
+    }
+
+    void SetNavTarget(float x, float w) {
+        if (navX < 0.0f || navW <= 1.0f) {
+            navX = x;
+            navW = w;
+        }
+        navTargetX = x;
+        navTargetW = w;
+    }
+
+    void SetSettingsTabTarget(float x, float w) {
+        if (setTabX < 0.0f || setTabW <= 1.0f) {
+            setTabX = x;
+            setTabW = w;
+        }
+        setTabTargetX = x;
+        setTabTargetW = w;
+    }
+
+    void SetPresetTarget(float x, float w) {
+        if (presetX < 0.0f || presetW <= 1.0f) {
+            presetX = x;
+            presetW = w;
+        }
+        presetTargetX = x;
+        presetTargetW = w;
+    }
+
+    void TriggerPageTransition() { pageAnim = 0.0f; }
+
     bool StepHover(int activeId, float dt = 0.016f) {
+        return StepAll(activeId, false, false, false, dt);
+    }
+
+    bool StepAll(int activeId, bool playMenuOpen, bool updPopOpen, bool prepBarOpen, float dt = 0.016f) {
         if (activeId != 0 && hover.find(activeId) == hover.end()) hover[activeId] = 0.01f;
         bool moving = false;
-        const float rise = 1.0f - std::exp(-14.0f * dt);
-        const float fall = 1.0f - std::exp(-9.0f * dt);
+        const float rise = 1.0f - std::exp(-18.0f * dt);
+        const float fall = 1.0f - std::exp(-12.0f * dt);
         for (auto it = hover.begin(); it != hover.end();) {
             float target = (it->first == activeId) ? 1.0f : 0.0f;
             float diff = target - it->second;
@@ -244,6 +493,54 @@ struct AnimState {
                 ++it;
             }
         }
+        const float togK = 1.0f - std::exp(-18.0f * dt);
+        for (auto& kv : toggleTargets) {
+            float target = kv.second ? 1.0f : 0.0f;
+            float& cur = toggles[kv.first];
+            float diff = target - cur;
+            if (std::fabs(diff) < 0.004f) {
+                cur = target;
+            } else {
+                cur += diff * togK;
+                moving = true;
+            }
+        }
+        if (navTargetX >= 0.0f && navTargetW > 1.0f) {
+            const float navK = 1.0f - std::exp(-18.0f * dt);
+            float dx = navTargetX - navX;
+            float dw = navTargetW - navW;
+            if (std::fabs(dx) < 0.35f) navX = navTargetX; else { navX += dx * navK; moving = true; }
+            if (std::fabs(dw) < 0.35f) navW = navTargetW; else { navW += dw * navK; moving = true; }
+        }
+        const float tabK = 1.0f - std::exp(-22.0f * dt);
+        if (setTabTargetX >= 0.0f && setTabTargetW > 1.0f) {
+            float dx = setTabTargetX - setTabX;
+            float dw = setTabTargetW - setTabW;
+            if (std::fabs(dx) < 0.35f) setTabX = setTabTargetX; else { setTabX += dx * tabK; moving = true; }
+            if (std::fabs(dw) < 0.35f) setTabW = setTabTargetW; else { setTabW += dw * tabK; moving = true; }
+        }
+        if (presetTargetX >= 0.0f && presetTargetW > 1.0f) {
+            float dx = presetTargetX - presetX;
+            float dw = presetTargetW - presetW;
+            if (std::fabs(dx) < 0.35f) presetX = presetTargetX; else { presetX += dx * tabK; moving = true; }
+            if (std::fabs(dw) < 0.35f) presetW = presetTargetW; else { presetW += dw * tabK; moving = true; }
+        }
+        if (pageAnim < 1.0f) {
+            pageAnim = std::min(1.0f, pageAnim + dt / 0.22f);
+            if (pageAnim < 1.0f) moving = true;
+        }
+        const float pK = 1.0f - std::exp((playMenuOpen ? -20.0f : -26.0f) * dt);
+        float pTarget = playMenuOpen ? 1.0f : 0.0f;
+        if (std::fabs(pTarget - playMenuAnim) < 0.003f) playMenuAnim = pTarget;
+        else { playMenuAnim += (pTarget - playMenuAnim) * pK; moving = true; }
+        const float uK = 1.0f - std::exp((updPopOpen ? -20.0f : -26.0f) * dt);
+        float uTarget = updPopOpen ? 1.0f : 0.0f;
+        if (std::fabs(uTarget - updPopAnim) < 0.003f) updPopAnim = uTarget;
+        else { updPopAnim += (uTarget - updPopAnim) * uK; moving = true; }
+        const float prepK = 1.0f - std::exp(-16.0f * dt);
+        float prTarget = prepBarOpen ? 1.0f : 0.0f;
+        if (std::fabs(prTarget - prepBarAnim) < 0.004f) prepBarAnim = prTarget;
+        else { prepBarAnim += (prTarget - prepBarAnim) * prepK; moving = true; }
         return moving;
     }
 };
@@ -540,7 +837,7 @@ static inline void DrawIntroSplash(Gdiplus::Graphics& g, Gdiplus::Image* emblem,
     fillPill(barX, barY, barW * prog, barH, mkCol(uiAlpha, 229, 160, 36));
 
     if (skipHint && *skipHint && t > 0.22f) {
-        Font hintF(&bf, std::max(7.8f, 8.2f * s), FontStyleRegular, UnitPoint);
+        Font hintF(&bf, std::max(8.8f, 9.2f * s), FontStyleBold, UnitPoint);
         SolidBrush hb(mkCol(SmoothStep(0.22f, 0.40f, t) * fadeOut * 0.85f, 82, 89, 104));
         g.DrawString(skipHint, -1, &hintF, RectF(0.0f, sh - 34.0f * s, sw, 22.0f * s), &sfC, &hb);
     }

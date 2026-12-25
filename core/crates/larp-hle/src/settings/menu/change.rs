@@ -151,10 +151,12 @@ pub(super) fn edit(s: &mut State, item: Item, action: Action, now: Instant) -> b
         return edit_pad(s, at, action, now);
     }
     if let Item::Control(id) = item {
-        if controls::fixed(id).is_some() {
+        if controls::fixed(id).is_some() || matches!(id, Id::KozmosShortcut(_)) {
             return false;
         }
-        if let Err(why) = controls::active() {
+        if id != Id::MnkEnabled
+            && let Err(why) = controls::active()
+        {
             s.menu.report(Err(why.into()), "");
             return true;
         }
@@ -173,11 +175,19 @@ pub(super) fn edit(s: &mut State, item: Item, action: Action, now: Instant) -> b
                 return false;
             }
             if s.menu.armed {
-                s.menu.report(controls::reset(Id::ResetDefaults), "Mouse and keyboard reset.");
+                s.menu.report(controls::reset(Id::ResetDefaults), tr::ui("Mouse and keyboard reset."));
             }
             s.menu.armed = !s.menu.armed;
             return true;
         }
+        Item::Control(Id::RepairBindings) => {
+            if action != Action::Press {
+                return false;
+            }
+            s.menu.report(controls::repair(), tr::ui("Missing and conflicting keys fixed."));
+            return true;
+        }
+        Item::Control(Id::KozmosShortcut(_)) => return false,
         Item::Control(Id::Bind(i)) if action == Action::Press => {
             s.menu.rebind = Some(Rebind { control_idx: i, wait_release: true, ..Default::default() });
             s.menu.repeat = None;

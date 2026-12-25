@@ -8,6 +8,7 @@
 // Translations (0.10.0): menu text translated where items are made and drawn, wide-character widths and cuts,
 // non-Latin titles in the normal font, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
+#include "../../KozmosKeys/KozmosModBus.h"
 #include <cstring>
 #include <iterator>
 #include <sstream>
@@ -95,7 +96,8 @@ uint32_t g_acc = 0, g_acc2 = 0;
 struct ThemeLook {
     bool snow = false, candy = false, stripes = true, bannerLines = true, site = true, version = true,
          pageTitles = true, selBar = true;
-    int logo = -1, banner = -1, background = -1, selection = -1, description = -1, footer = -1;
+    int logo = -1, banner = -1, background = -1, selection = -1, description = -1, footer = -1,
+        toggleOn = -1, toggleOff = -1;
     float logoAspect = 1.f, logoScale = 1.f, bannerAlpha = 1.f, backgroundAlpha = 1.f, selectionAlpha = 1.f;
 };
 ThemeLook g_look;
@@ -228,6 +230,8 @@ void applyTheme() {
     g_look.selection = themeImage(ini, "selection_image");
     g_look.description = themeImage(ini, "description_image");
     g_look.footer = themeImage(ini, "footer_image");
+    g_look.toggleOn = themeImage(ini, "toggle_on_image");
+    g_look.toggleOff = themeImage(ini, "toggle_off_image");
     g_look.logoScale = std::max(0.2f, std::min(1.5f, ini.getf("logo_scale", 1.f)));
     g_look.bannerAlpha = std::max(0.f, std::min(1.f, ini.getf("banner_image_opacity", 1.f)));
     g_look.backgroundAlpha = std::max(0.f, std::min(1.f, ini.getf("background_image_opacity", 1.f)));
@@ -655,6 +659,7 @@ void open() {
     if (g_nav.empty()) push(0);
     else refresh();
     g_open = true;
+    kozmos_bus::setOverlayOpen(kozmos_bus::OVL_MENU, true);
     reloadThemes();  // pick up theme files added while the menu was closed
     g_snap = true;
 }
@@ -663,6 +668,7 @@ std::function<void(int, int)> g_pick;  // pickRow (Key Bindings): the next Enter
 }  // namespace
 void close() {
     g_open = false;
+    kozmos_bus::setOverlayOpen(kozmos_bus::OVL_MENU, false);
     g_blockLinger = true;
     if (g_pick) {
         g_pick = nullptr;
@@ -1140,6 +1146,10 @@ bool hotkeyPressed(Hotkey h) {
 // Keyboard handler (script thread). While a key is being captured, key presses go to the capture, not the menu.
 void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL wasDown, BOOL isUp) {
     if (key >= 256) return;
+    if (!kozmos_bus::isEnabled(kozmos_bus::MOD_MENU) || kozmos_bus::isPanelOpen()) {
+        if (isUp) g_down[key] = false;
+        return;
+    }
     if (kozmos::controlsOnKey(key, wasDown, isUp)) return;
     if (g_capturing && !isUp) {
         if (isPadKey(int(key)) || isModifier(int(key))) {  // pad buttons: held, for a combo (when only this handler sees
@@ -2091,14 +2101,23 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     switch (it.type) {
     case Type::Toggle: {
         bool on = *it.b;
-        float tw = PX(30), tht = PY(14), tx = right - tw, ty = cy - tht * 0.5f;
-        rect(tx, ty, tw, tht, on ? WithA(th::On, 0x48) : th::TrackOff);
-        rect(tx, ty, tw, PY(1), on ? WithA(th::On, 0x90) : 0xFFFFFF18);
-        float kw = PX(12), kh = PY(10);
-        rect(on ? tx + tw - kw - PX(2) : tx + PX(2), cy - kh * 0.5f, kw, kh, on ? th::On : th::Off);
-        const std::string state = i18n::tr(on ? "ON" : "OFF");
-        text(state, tx - PX(8), cy, th::TextSmall, on ? th::On : th::Off, 2);
-        end = tx - PX(8) - estW(state, th::TextSmall) - PX(8);
+        const int swTex = on ? g_look.toggleOn : g_look.toggleOff;
+        if (swTex >= 0) {
+            float tht = PY(17), tw = tht * 2.0f * (g_winH / g_winW), tx = right - tw, ty = cy - tht * 0.5f;
+            drawImage(swTex, SnapX(tx), SnapY(ty), tw, tht, g_alpha * (sel ? 1.f : 0.92f));
+            const std::string state = i18n::tr(on ? "ON" : "OFF");
+            text(state, tx - PX(8), cy, th::TextSmall, on ? th::On : th::Off, 2);
+            end = tx - PX(8) - estW(state, th::TextSmall) - PX(8);
+        } else {
+            float tw = PX(30), tht = PY(14), tx = right - tw, ty = cy - tht * 0.5f;
+            rect(tx, ty, tw, tht, on ? WithA(th::On, 0x48) : th::TrackOff);
+            rect(tx, ty, tw, PY(1), on ? WithA(th::On, 0x90) : 0xFFFFFF18);
+            float kw = PX(12), kh = PY(10);
+            rect(on ? tx + tw - kw - PX(2) : tx + PX(2), cy - kh * 0.5f, kw, kh, on ? th::On : th::Off);
+            const std::string state = i18n::tr(on ? "ON" : "OFF");
+            text(state, tx - PX(8), cy, th::TextSmall, on ? th::On : th::Off, 2);
+            end = tx - PX(8) - estW(state, th::TextSmall) - PX(8);
+        }
         break;
     }
     case Type::Int:
@@ -2405,7 +2424,7 @@ void drawMenu() {
     if (g_look.bannerLines)
         for (int i = 0; i < 3; ++i)
             rect(x, y + th::BannerH - PY(7.f + i * 6.f), w, PY(1), WithA(acc2, uint32_t(0x34 - i * 0x10)));
-    hgrad(x, y, w, PY(2), acc, acc2);
+    if (g_look.banner < 0 || g_look.bannerLines) hgrad(x, y, w, PY(2), acc, acc2);
     int logo = (g_look.logo >= 0 ? g_look.logo : logoTex());
     const float logoAspect = g_look.logo >= 0 && g_look.logoAspect > 0.f ? g_look.logoAspect : g_logoAspect;
     if (logo >= 0) {
@@ -2433,7 +2452,8 @@ void drawMenu() {
     else {
         if (fancySnow) drawImage(xmas::sprites().cap, x, y, w, 0.21f * th::BannerH, g_alpha);
         else if (snowOn) xmas::snowCap(x, y, w);
-        hgrad(x, y + th::BannerH - PY(2), w, PY(2), acc, acc2);
+        if (g_look.banner < 0 || g_look.bannerLines) hgrad(x, y + th::BannerH - PY(2), w, PY(2), acc, acc2);
+        else rect(x, y + th::BannerH - PY(1), w, PY(1), 0xFFFFFF16);
     }
     y += th::BannerH;
 
@@ -2564,9 +2584,13 @@ void drawMenu() {
     float lineH = descSize * 1.38f;
     float descH = PY(12) + lineH * float(std::max<size_t>(lines.size(), 1));
     rect(x, y, w, descH, th::DescBg);
-    if (g_look.description >= 0) drawImage(g_look.description, x, y, w, descH, g_alpha);
-    hgrad(x, y, w, PY(1), WithA(acc, 0xA0), WithA(acc2, 0x40));
-    rect(x, y + PY(6), PX(2), descH - PY(12), acc2);
+    if (g_look.description >= 0) {
+        drawImage(g_look.description, x, y, w, descH, g_alpha);
+        rect(x, y, w, PY(1), 0xFFFFFF12);
+    } else {
+        hgrad(x, y, w, PY(1), WithA(acc, 0xA0), WithA(acc2, 0x40));
+        rect(x, y + PY(6), PX(2), descH - PY(12), acc2);
+    }
     for (size_t i = 0; i < lines.size(); ++i)
         text(lines[i], x + th::PadX + PX(4), y + PY(6) + lineH * (float(i) + 0.5f), descSize, th::TextDim, 0);
     y += descH;
@@ -2580,8 +2604,12 @@ void drawMenu() {
         bool page = !adj && !alternate && n > th::MaxVisible;
         float fh = th::FooterRowH;
         rect(x, y, w, fh * 2.f + PY(4), th::FooterBg);
-        if (g_look.footer >= 0) drawImage(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
-        hgrad(x, y + fh * 2.f + PY(2), w, PY(2), acc, acc2);
+        if (g_look.footer >= 0) {
+            drawImage(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
+            rect(x, y, w, PY(1), 0xFFFFFF12);
+        } else {
+            hgrad(x, y + fh * 2.f + PY(2), w, PY(2), acc, acc2);
+        }
         float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
         if (!g_usingPad) {
             footerCell(i18n::tr("Up/Down: Navigate").c_str(), x, w * 0.5f, r1, true);
@@ -2689,6 +2717,13 @@ void hideFromCapture(bool on) {
 int captureState() { return g_capState; }
 
 void tick(double now, float dt) {
+    if (!kozmos_bus::isEnabled(kozmos_bus::MOD_MENU)) {
+        if (g_open) close();
+        kozmos_bus::setOverlayOpen(kozmos_bus::OVL_MENU, false);
+        g_fade = 0.f;
+        vehicles::setGhostHover(0, "");
+        return;
+    }
     displayCaptureTick(now);
     updateInput(now);
     captureTick(now);

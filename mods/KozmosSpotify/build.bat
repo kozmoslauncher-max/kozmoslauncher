@@ -6,7 +6,7 @@ echo Kozmos Muzik derleniyor...
 call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul
 if errorlevel 1 goto hata
 lib /nologo /machine:x64 /def:..\KozmosMenu\sdk\vicehook\ViceHook.def /out:obj\ViceHook.lib > obj\build.log 2>&1 || goto hata
-cl /nologo /std:c++17 /O2 /EHsc /MT /LD /W3 /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX /Fo:obj\ src\main.cpp src\spotify_ui.cpp src\audio_engine.cpp src\game_bridge.cpp /Fe:KozmosSpotify.asi /link obj\ViceHook.lib ole32.lib mfplat.lib mfuuid.lib mfreadwrite.lib avrt.lib user32.lib shell32.lib shlwapi.lib >> obj\build.log 2>&1 || goto hata
+cl /nologo /std:c++17 /O2 /EHsc /MT /LD /W3 /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX /Fo:obj\ src\main.cpp src\spotify_ui.cpp src\audio_engine.cpp src\game_bridge.cpp /Fe:KozmosSpotify.asi /link /PDBALTPATH:KozmosSpotify.pdb obj\ViceHook.lib ole32.lib mfplat.lib mfuuid.lib mfreadwrite.lib avrt.lib user32.lib shell32.lib shlwapi.lib >> obj\build.log 2>&1 || goto hata
 echo.
 echo TAMAM: KozmosSpotify.asi derlendi.
 set "KZMODS=%LOCALAPPDATA%\CNF-Larp-Community\mods"

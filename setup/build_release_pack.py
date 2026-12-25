@@ -125,16 +125,22 @@ def collect_sync_files(setup_dir: Path) -> tuple[dict[str, bytes], bool]:
         ("vodka/launch-vodka.ps1", core_out / "launch-vodka.ps1" if (core_out / "launch-vodka.ps1").exists() else live / "vodka" / "launch-vodka.ps1"),
         ("vodka/RTX40MFG-UI.ini", live / "vodka" / "RTX40MFG-UI.ini"),
         ("vodka/mfg/MFGUnlocker.dll", live / "vodka" / "mfg" / "MFGUnlocker.dll"),
-        ("mods/KozmosMenu.asi", live / "mods" / "KozmosMenu.asi"),
+        ("mods/KozmosMenu.asi", root / "KozmosMenu" / "build" / "Kerosene.asi" if (root / "KozmosMenu" / "build" / "Kerosene.asi").exists() else live / "mods" / "KozmosMenu.asi"),
         ("mods/KozmosMenu/themes/kozmos.ini", live / "mods" / "KozmosMenu" / "themes" / "kozmos.ini"),
-        ("mods/KozmosKeys.asi", live / "mods" / "KozmosKeys.asi"),
-        ("mods/KozmosCoop.asi", live / "mods" / "KozmosCoop.asi"),
-        ("mods/KozmosRpfMods.dll", live / "mods" / "KozmosRpfMods.dll"),
+        ("mods/KozmosKeys.asi", root / "KozmosKeys" / "KozmosKeys.asi" if (root / "KozmosKeys" / "KozmosKeys.asi").exists() else live / "mods" / "KozmosKeys.asi"),
+        ("mods/KozmosCoop.asi", root / "KozmosCoop" / "KozmosCoop.asi" if (root / "KozmosCoop" / "KozmosCoop.asi").exists() else live / "mods" / "KozmosCoop.asi"),
+        ("mods/KozmosSpotify.asi", root / "KozmosSpotify" / "KozmosSpotify.asi" if (root / "KozmosSpotify" / "KozmosSpotify.asi").exists() else live / "mods" / "KozmosSpotify.asi"),
+        ("mods/KozmosRpfMods.dll", root / "KozmosRpfMods" / "KozmosRpfMods.dll" if (root / "KozmosRpfMods" / "KozmosRpfMods.dll").exists() else live / "mods" / "KozmosRpfMods.dll"),
         ("mods/Florinida FR.dll", polis_dir / "out" / "Florinida FR.dll"),
-        ("mods/FlorinidaHud.renderer", live / "mods" / "FlorinidaHud.renderer"),
+        ("mods/FlorinidaHud.renderer", polis_dir / "out" / "FlorinidaHud.renderer" if (polis_dir / "out" / "FlorinidaHud.renderer").exists() else live / "mods" / "FlorinidaHud.renderer"),
         ("mods/Florinida FR.ini", polis_dir / "Florinida FR.ini"),
         ("mods/Florinida FR-station.ini", polis_dir / "Florinida FR-station.ini"),
         ("mods/Florinida FR-streets.ini", polis_dir / "Florinida FR-streets.ini"),
+        ("kozmos/tools/polis/Florinida FR.dll", polis_dir / "out" / "Florinida FR.dll"),
+        ("kozmos/tools/polis/FlorinidaHud.renderer", polis_dir / "out" / "FlorinidaHud.renderer" if (polis_dir / "out" / "FlorinidaHud.renderer").exists() else live / "mods" / "FlorinidaHud.renderer"),
+        ("kozmos/tools/polis/Florinida FR.ini", polis_dir / "Florinida FR.ini"),
+        ("kozmos/tools/polis/Florinida FR-station.ini", polis_dir / "Florinida FR-station.ini"),
+        ("kozmos/tools/polis/Florinida FR-streets.ini", polis_dir / "Florinida FR-streets.ini"),
         ("kozmos/online/client/sixm.dll", live / "kozmos" / "online" / "client" / "sixm.dll"),
         ("kozmos/online/client/sixm_host.dll", live / "kozmos" / "online" / "client" / "sixm_host.dll"),
         ("kozmos/online/client/LICENSE.txt", live / "kozmos" / "online" / "client" / "LICENSE.txt"),
@@ -268,8 +274,23 @@ def build_update_zip(payload_zip: Path, out_zip: Path, version: str, extra_dir: 
             if item.is_dir():
                 continue
             rel = item.filename.replace("\\", "/")
-            if rel.lower() in polis_stage_map:
-                rel = polis_stage_map[rel.lower()]
+            rl = rel.lower()
+            if rl in polis_stage_map:
+                rel = polis_stage_map[rl]
+            elif rl.startswith("kozmos/online/client/"):
+                rel = "kozmos/tools/online_client/" + rel[len("kozmos/online/client/") :]
+            elif rl.startswith("mods/kozmoskeys/ui/"):
+                rel = "kozmos/tools/ui_keys/" + rel[len("mods/kozmoskeys/ui/") :]
+            elif rl.startswith("mods/kozmoscoop/ui/"):
+                rel = "kozmos/tools/ui_coop/" + rel[len("mods/kozmoscoop/ui/") :]
+            elif rl == "mods/kozmosrpfmods.dll":
+                rel = "kozmos/tools/rpf_bridge/rpf_bridge.dll"
+            elif rl == "vodka/mfg/mfgunlocker.dll":
+                rel = "kozmos/tools/mfg/MFGUnlocker.dll"
+            elif rl == "vodka/rtx40mfg-ui.ini":
+                rel = "kozmos/tools/mfg/RTX40MFG-UI.ini"
+            elif rl == "mods/kozmosmenu/themes/kozmos.ini":
+                rel = "kozmos/tools/menu_theme/kozmos_theme.cfg"
             elif rel.startswith("tr/tr_yama/"):
                 rel = "vodka/tr_yama/" + rel[len("tr/tr_yama/") :]
             elif rel in ("KOZMOS-BENIOKU.txt", "tr/winmm.dll", "mods/ViceHook.dll", "mods/ViceHook.ini", "kozmos/protected.txt"):
@@ -288,9 +309,13 @@ def build_update_zip(payload_zip: Path, out_zip: Path, version: str, extra_dir: 
         entries["kozmos/tools/polis/Florinida FR-station.ini"] = (polis_root / "Florinida FR-station.ini").read_bytes()
     if (polis_root / "Florinida FR-streets.ini").exists():
         entries["kozmos/tools/polis/Florinida FR-streets.ini"] = (polis_root / "Florinida FR-streets.ini").read_bytes()
-    live_hud = Path(os.environ.get("LOCALAPPDATA", "")) / "CNF-Larp-Community" / "mods" / "FlorinidaHud.renderer"
-    if live_hud.exists():
-        entries["kozmos/tools/polis/FlorinidaHud.renderer"] = live_hud.read_bytes()
+    polis_hud_out = polis_root / "out" / "FlorinidaHud.renderer"
+    if polis_hud_out.exists():
+        entries["kozmos/tools/polis/FlorinidaHud.renderer"] = polis_hud_out.read_bytes()
+    else:
+        live_hud = Path(os.environ.get("LOCALAPPDATA", "")) / "CNF-Larp-Community" / "mods" / "FlorinidaHud.renderer"
+        if live_hud.exists():
+            entries["kozmos/tools/polis/FlorinidaHud.renderer"] = live_hud.read_bytes()
 
     if extra_dir and extra_dir.exists():
         for root, _, files in os.walk(extra_dir):
@@ -349,6 +374,7 @@ def main() -> None:
     ap.add_argument("--launcher", default=str(default_launcher), help="Path to compiled Kozmos.exe")
     ap.add_argument("--out", default=str(setup_dir / "KozmosUpdate.zip"), help="Output KozmosUpdate.zip path")
     ap.add_argument("--extra", default="", help="Optional overlay directory (e.g. new dublaj or ekstra mods)")
+    ap.add_argument("--with-xz", action="store_true", help="Also generate legacy payload.tar.xz")
     args = ap.parse_args()
 
     payload_zip = Path(args.payload)
@@ -357,11 +383,12 @@ def main() -> None:
     extra_dir = Path(args.extra) if args.extra else None
 
     update_payload_zip(payload_zip, launcher_exe)
-    out_xz = payload_zip.with_name("payload.tar.xz")
-    xz_count = build_payload_tar_xz(payload_zip, out_xz)
-    count = build_update_zip(payload_zip, out_zip, args.version, extra_dir)
     print(f"OK payload.zip updated with {launcher_exe.name} ({launcher_exe.stat().st_size} bytes)")
-    print(f"OK {out_xz.name} -> {xz_count} files, {out_xz.stat().st_size} bytes ({out_xz.stat().st_size/1048576:.2f} MB)")
+    if args.with_xz:
+        out_xz = payload_zip.with_name("payload.tar.xz")
+        xz_count = build_payload_tar_xz(payload_zip, out_xz)
+        print(f"OK {out_xz.name} -> {xz_count} files, {out_xz.stat().st_size} bytes ({out_xz.stat().st_size/1048576:.2f} MB)")
+    count = build_update_zip(payload_zip, out_zip, args.version, extra_dir)
     print(f"OK {out_zip.name} v{args.version} -> {count} files, {out_zip.stat().st_size} bytes")
 
 

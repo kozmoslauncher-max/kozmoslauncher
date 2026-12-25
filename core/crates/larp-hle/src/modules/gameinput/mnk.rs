@@ -53,6 +53,10 @@ static USER_UNLOCKED: AtomicBool = AtomicBool::new(false);
 static REBIND_CAPTURING: AtomicBool = AtomicBool::new(false);
 /// Captures a Mouse1..Mouse5 click (VK 1, 2, 4, 5, 6) during `REBIND_CAPTURING`.
 static REBIND_MOUSE_VK: AtomicU8 = AtomicU8::new(0);
+/// False = replace key on rebind, True = append a 2nd/3rd key when supported.
+static MULTI_BIND_APPEND: AtomicBool = AtomicBool::new(false);
+/// Tracks explicit `Enabled` toggle saved to `bindings.ini` for the next start (0=unset, 1=off, 2=on).
+static DISK_ENABLED_OVERRIDE: AtomicU8 = AtomicU8::new(0);
 /// Monotonic revision incremented on every live edit to `bindings.ini`.
 static CONFIG_REV: AtomicU64 = AtomicU64::new(1);
 
@@ -630,7 +634,121 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
     ControlMeta { key: "LookDown", aliases: &[], label: "Right Stick Down (Minigame)", about: "Keyboard Right Stick down fallback (hotwiring/lockpicking).", default_text: "K" },
     ControlMeta { key: "LookLeft", aliases: &[], label: "Right Stick Left (Minigame)", about: "Keyboard Right Stick left fallback (hotwiring/lockpicking).", default_text: "J" },
     ControlMeta { key: "LookRight", aliases: &[], label: "Right Stick Right (Minigame)", about: "Keyboard Right Stick right fallback (hotwiring/lockpicking).", default_text: "L" },
+    ControlMeta { key: "Walk", aliases: &[], label: "Walk Slowly", about: "Hold while moving on foot to walk at the chosen walk speed.", default_text: "none" },
 ];
+
+const KOZMOS_CUSTOM_BINDINGS_INI: &str = "\
+# Kozmos Ozel tus duzeni (canli duzenleme: F10 -> Kontroller)
+Sensitivity = 0.135
+NativeAim = 1
+AimSensitivity = 0.0020
+InvertY = 0
+MenuMouse = 1
+AutoPadLayout = 0
+WheelArrows = 1
+WheelRecenter = 400
+Prompts = keys
+KeyboardDriving = 1
+VehicleAutoCenter = off
+NativeActions = 1
+WheelWeaponSwitch = 0
+Headlights = H
+QuickThrow = none
+SwitchShoulder = X
+Dive = Ctrl
+VehicleAim = Mouse2
+Horn = N
+Handbrake = Space
+AircraftYawLeft = Q
+AircraftYawRight = E
+AircraftPitchForward = Shift
+AircraftPitchBack = Ctrl
+AircraftGear = G
+Focus = CapsLock, Mouse4
+RightStickMouse = Mouse5
+MoveUp = W
+MoveDown = S
+MoveLeft = A
+MoveRight = D
+Sprint = none
+SprintMode = tap
+RT = Mouse1
+LT = Mouse2
+A = Space, Enter
+B = Ctrl, Backspace
+X = R, G
+Y = F
+LB = Tab, Q
+RB = E
+LS = Shift
+RS = C
+Menu = Esc, P
+View = M
+DpadUp = Up, T
+DpadDown = Down
+DpadLeft = Mouse3, Left
+DpadRight = Right
+LookUp = I
+LookDown = K
+LookLeft = J
+LookRight = L
+";
+
+const GTA5_CLASSIC_BINDINGS_INI: &str = "\
+# Kozmos - GTA V PC Klasik tus duzeni (cekirdegin stok duzeni temel alindi)
+# Canli duzenleme: F10 -> Kontroller
+Sensitivity = 0.135
+NativeAim = 1
+AimSensitivity = 0.0015
+InvertY = 0
+MenuMouse = 1
+Prompts = keys
+AutoPadLayout = 1
+KeyboardDriving = 1
+VehicleAutoCenter = off
+NativeActions = 1
+WheelWeaponSwitch = 1
+Headlights = H
+QuickThrow = G
+SwitchShoulder = X
+Dive = Ctrl
+VehicleAim = Mouse2
+Horn = N
+Handbrake = Space
+AircraftYawLeft = Q
+AircraftYawRight = E
+AircraftPitchForward = Shift
+AircraftPitchBack = Ctrl
+AircraftGear = G
+Focus = CapsLock, Mouse4
+RightStickMouse = Alt
+MoveUp = W
+MoveDown = S
+MoveLeft = A
+MoveRight = D
+Sprint = none
+SprintMode = tap
+RT = Mouse1
+LT = Mouse2
+A = Shift, Enter
+B = R, Backspace
+X = Space, X
+Y = F
+LB = Tab
+RB = Q, Mouse5
+LS = Ctrl
+RS = C, Mouse3
+Menu = Esc
+View = V
+DpadUp = Up
+DpadDown = Down
+DpadLeft = Left
+DpadRight = E, Right
+LookUp = I
+LookDown = K
+LookLeft = J
+LookRight = L
+";
 
 // Native look's default when a live edit removes AimSensitivity.
 const DEFAULT_AIM_SENSITIVITY: f32 = 0.0015;
@@ -1987,6 +2105,277 @@ pub(crate) fn started_with() -> Option<(PromptMode, AutoCenterMode)> {
     store().map(|live| (live.started.prompts, live.started.vehicle.auto_center))
 }
 
+/// The native aim and menu cursor settings this run started with.
+pub(crate) fn started_aim() -> Option<(bool, bool)> {
+    store().map(|live| (live.started.aim.native, live.started.aim.menus))
+}
+
+/// Whether `bindings.ini` keeps keyboard & mouse enabled for the next start.
+pub(crate) fn mnk_file_enabled() -> bool {
+    match DISK_ENABLED_OVERRIDE.load(Acquire) {
+        1 => return false,
+        2 => return true,
+        _ => {}
+    }
+    if enabled() {
+        return true;
+    }
+    if std::env::var("LARP_MNK").ok().and_then(|v| flag(&v)) == Some(false) {
+        return false;
+    }
+    let (path, exists) = configured_path();
+    if !exists {
+        return false;
+    }
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| parse_at_startup(&text).ok())
+        .is_some_and(|b| b.enabled)
+}
+
+/// Saves `Enabled = 0/1` to `bindings.ini` without disabling the current F10 session.
+pub(crate) fn set_mnk_file_enabled(on: bool) -> Result<PathBuf, String> {
+    if std::env::var("LARP_MNK").ok().and_then(|v| flag(&v)) == Some(false) {
+        return Err("LARP_MNK environment variable disables keyboard and mouse.".to_owned());
+    }
+    let path = store().map(|l| l.path.clone()).unwrap_or_else(|| configured_path().0);
+    let previous = crate::settings::read_ini(&path).map_err(|e| e.to_string())?;
+    let base = previous.as_deref().unwrap_or(DEFAULT_BINDINGS_INI);
+    let updated = upsert_ini_key(base, "Enabled", &[], if on { "1" } else { "0" });
+    if previous.is_none() {
+        ensure_parent(&path).map_err(|e| e.to_string())?;
+    }
+    crate::settings::save_ini(&path, previous.as_deref(), &updated).map_err(|e| e.to_string())?;
+    DISK_ENABLED_OVERRIDE.store(if on { 2 } else { 1 }, Release);
+    Ok(path)
+}
+
+pub(crate) fn native_aim_setting() -> bool {
+    load_bindings().is_none_or(|b| b.aim.native)
+}
+
+pub(crate) fn set_native_aim(on: bool) -> Result<PathBuf, String> {
+    mutate_key("NativeAim", &[], if on { "1" } else { "0" })
+}
+
+pub(crate) fn menu_mouse_setting() -> bool {
+    load_bindings().is_none_or(|b| b.aim.menus)
+}
+
+pub(crate) fn set_menu_mouse(on: bool) -> Result<PathBuf, String> {
+    mutate_key("MenuMouse", &[], if on { "1" } else { "0" })
+}
+
+pub(crate) fn gas_fall_ms() -> u16 {
+    load_bindings().map_or(250, |b| b.vehicle.gas_fall_ms)
+}
+
+pub(crate) fn set_gas_fall_ms(ms: u16) -> Result<PathBuf, String> {
+    mutate_key("GasFallMs", &["gas_fall_ms"], &ms.min(GAS_RAMP_MAX_MS).to_string())
+}
+
+pub(crate) fn walk_scale() -> f32 {
+    load_bindings().map_or(0.3, |b| b.walk_scale)
+}
+
+pub(crate) fn set_walk_scale(scale: f32) -> Result<PathBuf, String> {
+    let clamped = if scale.is_finite() { scale } else { 0.3 }.clamp(0.1, 1.0);
+    mutate_key("WalkScale", &["walk_scale"], &format!("{clamped:.2}"))
+}
+
+pub(crate) fn multi_bind_mode() -> usize {
+    usize::from(MULTI_BIND_APPEND.load(Acquire))
+}
+
+pub(crate) fn set_multi_bind_mode(mode: usize) {
+    MULTI_BIND_APPEND.store(mode != 0, Release);
+}
+
+fn kozmos_root_from_bindings(path: &Path) -> Option<PathBuf> {
+    let parent = path.parent()?;
+    if parent.file_name().is_some_and(|n| n.eq_ignore_ascii_case("vodka")) {
+        return parent.parent().map(Path::to_path_buf);
+    }
+    if parent.join("kozmos").is_dir() {
+        return Some(parent.to_path_buf());
+    }
+    None
+}
+
+fn read_ini_value_ci(text: &str, key_name: &str) -> Option<String> {
+    for raw in text.trim_start_matches('\u{FEFF}').lines() {
+        let line = raw.split([';', '#']).next().unwrap_or("").trim();
+        if let Some((lhs, rhs)) = line.split_once('=')
+            && lhs.trim().eq_ignore_ascii_case(key_name)
+        {
+            return Some(rhs.trim().to_owned());
+        }
+    }
+    None
+}
+
+fn upsert_kozmos_profile(root: &Path, profile_name: &str) {
+    let ini = root.join("kozmos").join("kozmos.ini");
+    let Ok(text) = std::fs::read_to_string(&ini) else { return };
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines: Vec<String> = Vec::new();
+    let mut replaced = false;
+    for raw in text.trim_start_matches('\u{FEFF}').lines() {
+        let code = raw.split([';', '#']).next().unwrap_or("").trim();
+        if let Some((lhs, _)) = code.split_once('=')
+            && lhs.trim().eq_ignore_ascii_case("tus_profili")
+        {
+            if !replaced {
+                lines.push(format!("tus_profili={profile_name}"));
+                replaced = true;
+            }
+            continue;
+        }
+        lines.push(raw.to_owned());
+    }
+    if !replaced {
+        lines.push(format!("tus_profili={profile_name}"));
+    }
+    let mut out = lines.join(eol);
+    out.push_str(eol);
+    let _ = crate::settings::save_ini(&ini, Some(&text), &out);
+}
+
+/// Active layout preset: `0` = Kozmos Custom, `1` = GTA V Classic, `2` = Default (Stock).
+pub(crate) fn active_preset_index() -> usize {
+    if let Some(path) = bindings_path()
+        && let Some(root) = kozmos_root_from_bindings(&path)
+        && let Ok(koz) = std::fs::read_to_string(root.join("kozmos").join("kozmos.ini"))
+        && let Some(prof) = read_ini_value_ci(&koz, "tus_profili")
+    {
+        if prof.eq_ignore_ascii_case("kozmos-ozel") {
+            return 0;
+        }
+        if prof.eq_ignore_ascii_case("gta5-klasik") {
+            return 1;
+        }
+        if prof.eq_ignore_ascii_case("vodka-stok") {
+            return 2;
+        }
+    }
+    let Some(b) = load_bindings() else { return 2 };
+    if b.buttons.iter().any(|&(vk, bit)| bit == VIEW && vk == b'M')
+        || b.buttons.iter().any(|&(vk, bit)| bit == LEFT_STICK && vk == 0x10)
+    {
+        return 0;
+    }
+    if b.vehicle.auto_center == AutoCenterMode::Off && b.prompts == PromptMode::Keys {
+        return 1;
+    }
+    2
+}
+
+fn preset_template(index: usize) -> (String, Option<(PathBuf, &'static str)>) {
+    let explicit_name = match index {
+        0 => Some("kozmos-ozel"),
+        1 => Some("gta5-klasik"),
+        _ => None,
+    };
+    let root = bindings_path().and_then(|p| kozmos_root_from_bindings(&p));
+    if let (Some(r), Some(name)) = (root.as_ref(), explicit_name) {
+        let candidate = r.join("kozmos").join("bindings").join(format!("{name}.ini"));
+        if let Ok(text) = std::fs::read_to_string(&candidate)
+            && parse_bindings(&text, true).is_ok()
+        {
+            return (text, Some((r.clone(), name)));
+        }
+    }
+    let text = match index {
+        0 => KOZMOS_CUSTOM_BINDINGS_INI,
+        1 => GTA5_CLASSIC_BINDINGS_INI,
+        _ => DEFAULT_BINDINGS_INI,
+    };
+    (text.to_owned(), root.zip(explicit_name))
+}
+
+pub(crate) fn apply_preset(index: usize) -> Result<PathBuf, String> {
+    let (template, koz_target) = preset_template(index);
+    let path = save_edit(|current_text| {
+        let mut out = template.clone();
+        if let Ok(cur) = parse_bindings(current_text, true) {
+            if let Some(sens) = cur.aim.sensitivity {
+                out = upsert_ini_key(&out, "AimSensitivity", &["MouseSensitivity"], &sens.to_string());
+            }
+            out = upsert_ini_key(&out, "Sensitivity", &[], &format!("{:.3}", cur.sensitivity));
+            out = upsert_ini_key(&out, "InvertY", &[], if cur.aim.invert_y { "1" } else { "0" });
+            out = upsert_ini_key(&out, "NativeAim", &[], if cur.aim.native { "1" } else { "0" });
+            out = upsert_ini_key(&out, "MenuMouse", &[], if cur.aim.menus { "1" } else { "0" });
+            if PromptMode::from_env().is_some() {
+                out = upsert_ini_key(&out, "Prompts", &[], cur.prompts.as_str());
+            }
+        }
+        Ok(out)
+    })?;
+    if let Some((root, name)) = koz_target {
+        upsert_kozmos_profile(&root, name);
+    }
+    Ok(path)
+}
+
+/// Restores missing essential actions, guarantees Esc pauses the game, and re-enables core toggles.
+pub(crate) fn repair_bindings() -> Result<PathBuf, String> {
+    let preset_idx = active_preset_index();
+    let ref_ini = match preset_idx {
+        0 => KOZMOS_CUSTOM_BINDINGS_INI,
+        1 => GTA5_CLASSIC_BINDINGS_INI,
+        _ => DEFAULT_BINDINGS_INI,
+    };
+    let (ref_b, _, _) = decode_bindings(ref_ini)?;
+    let root = bindings_path().and_then(|p| kozmos_root_from_bindings(&p));
+    let mut repaired_text = String::new();
+    let path = save_edit(|text| {
+        let b = parse_bindings(text, true)?;
+        let mut out = text.to_owned();
+        const ESSENTIAL: &[&str] = &[
+            "MoveUp", "MoveDown", "MoveLeft", "MoveRight", "RT", "LT", "A", "B", "X", "Y",
+            "LB", "RB", "LS", "RS", "Menu", "View", "DpadUp", "DpadDown", "DpadLeft",
+            "DpadRight", "Handbrake", "Horn",
+        ];
+        for &k in ESSENTIAL {
+            if current_binding_vks(&b, k).is_empty() {
+                let fallback = format_binding_in(&ref_b, k);
+                if !fallback.is_empty() && fallback != "(unbound)" && fallback != "(unknown)" {
+                    out = upsert_ini_key(&out, k, &[], &fallback);
+                }
+            }
+        }
+        if !b.buttons.iter().any(|&(vk, bit)| bit == MENU && vk == 27) {
+            let mut menu_keys = current_binding_vks(&b, "Menu");
+            menu_keys.insert(0, 27);
+            let val = menu_keys.into_iter().map(vk_name).collect::<Vec<_>>().join(", ");
+            out = upsert_ini_key(&out, "Menu", &[], &val);
+        }
+        let n = &b.native_actions;
+        if [n.headlights, n.dive, n.switch_shoulder, n.vehicle_aim, n.quick_throw].iter().any(|&v| v != 0) {
+            out = upsert_ini_key(&out, "NativeActions", &["native_actions"], "1");
+        }
+        if b.handbrake != 0 || b.horn != 0 {
+            out = upsert_ini_key(&out, "KeyboardDriving", &["keyboard_driving"], "1");
+        }
+        repaired_text = out.clone();
+        Ok(out)
+    })?;
+    if !repaired_text.is_empty()
+        && let Some(r) = root
+        && let Some(name) = match preset_idx {
+            0 => Some("kozmos-ozel"),
+            1 => Some("gta5-klasik"),
+            _ => None,
+        }
+    {
+        let prof_path = r.join("kozmos").join("bindings").join(format!("{name}.ini"));
+        if let Ok(prev) = std::fs::read_to_string(&prof_path) {
+            let _ = crate::settings::save_ini(&prof_path, Some(&prev), &repaired_text);
+        }
+    }
+    Ok(path)
+}
+
 pub(crate) fn set_prompt_mode(mode: PromptMode) -> Result<PathBuf, String> {
     mutate_key("Prompts", &[], mode.as_str())
 }
@@ -2291,70 +2680,64 @@ pub(crate) fn uses_key(vk: u8) -> bool {
             n.switch_shoulder, n.dive, n.vehicle_aim].contains(&vk)
 }
 
+fn supports_multi_keys(control_key: &str) -> bool {
+    control_key.eq_ignore_ascii_case("Sprint")
+        || control_key.eq_ignore_ascii_case("Focus")
+        || BUTTONS.iter().any(|(n, _)| n.eq_ignore_ascii_case(control_key))
+        || AXES.iter().any(|n| n.eq_ignore_ascii_case(control_key))
+}
+
+fn current_binding_vks(b: &Bindings, control_key: &str) -> Vec<u8> {
+    let one = |vk: u8| if vk == 0 { Vec::new() } else { vec![vk] };
+    if control_key.eq_ignore_ascii_case("Sprint") { return b.sprint.clone(); }
+    if control_key.eq_ignore_ascii_case("Focus") { return b.focus.clone(); }
+    if control_key.eq_ignore_ascii_case("Horn") { return one(b.horn); }
+    if control_key.eq_ignore_ascii_case("Handbrake") { return one(b.handbrake); }
+    if control_key.eq_ignore_ascii_case("AircraftYawLeft") { return one(b.aircraft_yaw_left); }
+    if control_key.eq_ignore_ascii_case("AircraftYawRight") { return one(b.aircraft_yaw_right); }
+    if control_key.eq_ignore_ascii_case("AircraftGear") { return one(b.aircraft_gear); }
+    if control_key.eq_ignore_ascii_case("AircraftFire") { return one(b.aircraft_fire); }
+    if control_key.eq_ignore_ascii_case("Headlights") { return one(b.native_actions.headlights); }
+    if control_key.eq_ignore_ascii_case("QuickThrow") { return one(b.native_actions.quick_throw); }
+    if control_key.eq_ignore_ascii_case("SwitchShoulder") { return one(b.native_actions.switch_shoulder); }
+    if control_key.eq_ignore_ascii_case("Dive") { return one(b.native_actions.dive); }
+    if control_key.eq_ignore_ascii_case("VehicleAim") { return one(b.native_actions.vehicle_aim); }
+    if control_key.eq_ignore_ascii_case("RightStickMouse") { return one(b.right_stick_mouse); }
+    if control_key.eq_ignore_ascii_case("Walk") { return one(b.walk); }
+    if let Some((_, bit)) = BUTTONS.iter().find(|(n, _)| n.eq_ignore_ascii_case(control_key)) {
+        return b.buttons.iter().filter(|&&(_, bt)| bt == *bit).map(|&(vk, _)| vk).collect();
+    }
+    if let Some(idx) = AXES.iter().position(|n| n.eq_ignore_ascii_case(control_key)) {
+        return b.axes[idx].clone();
+    }
+    Vec::new()
+}
+
+fn format_binding_in(b: &Bindings, control_key: &str) -> String {
+    let known = supports_multi_keys(control_key)
+        || [
+            "Horn", "Handbrake", "AircraftYawLeft", "AircraftYawRight", "AircraftGear",
+            "AircraftFire", "Headlights", "QuickThrow", "SwitchShoulder", "Dive",
+            "VehicleAim", "RightStickMouse", "Walk",
+        ]
+        .iter()
+        .any(|k| k.eq_ignore_ascii_case(control_key));
+    if !known {
+        return "(unknown)".to_owned();
+    }
+    let vks = current_binding_vks(b, control_key);
+    if vks.is_empty() {
+        "(unbound)".to_owned()
+    } else {
+        vks.into_iter().map(vk_name).collect::<Vec<_>>().join(", ")
+    }
+}
+
 pub(crate) fn format_binding(control_key: &str) -> String {
     let Some(b) = load_bindings() else {
         return "(off)".to_owned();
     };
-    let fmt_list = |vks: &[u8]| -> String {
-        if vks.is_empty() {
-            "(unbound)".to_owned()
-        } else {
-            vks.iter().copied().map(vk_name).collect::<Vec<_>>().join(", ")
-        }
-    };
-    let fmt_one = |vk: u8| -> String {
-        if vk == 0 { "(unbound)".to_owned() } else { vk_name(vk) }
-    };
-    if control_key.eq_ignore_ascii_case("Sprint") {
-        return fmt_list(&b.sprint);
-    }
-    if control_key.eq_ignore_ascii_case("Focus") {
-        return fmt_list(&b.focus);
-    }
-    if control_key.eq_ignore_ascii_case("Horn") {
-        return fmt_one(b.horn);
-    }
-    if control_key.eq_ignore_ascii_case("Handbrake") {
-        return fmt_one(b.handbrake);
-    }
-    if control_key.eq_ignore_ascii_case("AircraftYawLeft") {
-        return fmt_one(b.aircraft_yaw_left);
-    }
-    if control_key.eq_ignore_ascii_case("AircraftYawRight") {
-        return fmt_one(b.aircraft_yaw_right);
-    }
-    if control_key.eq_ignore_ascii_case("AircraftGear") {
-        return fmt_one(b.aircraft_gear);
-    }
-    if control_key.eq_ignore_ascii_case("AircraftFire") {
-        return fmt_one(b.aircraft_fire);
-    }
-    if control_key.eq_ignore_ascii_case("Headlights") {
-        return fmt_one(b.native_actions.headlights);
-    }
-    if control_key.eq_ignore_ascii_case("QuickThrow") {
-        return fmt_one(b.native_actions.quick_throw);
-    }
-    if control_key.eq_ignore_ascii_case("SwitchShoulder") {
-        return fmt_one(b.native_actions.switch_shoulder);
-    }
-    if control_key.eq_ignore_ascii_case("Dive") {
-        return fmt_one(b.native_actions.dive);
-    }
-    if control_key.eq_ignore_ascii_case("VehicleAim") {
-        return fmt_one(b.native_actions.vehicle_aim);
-    }
-    if control_key.eq_ignore_ascii_case("RightStickMouse") {
-        return fmt_one(b.right_stick_mouse);
-    }
-    if let Some((_, bit)) = BUTTONS.iter().find(|(n, _)| n.eq_ignore_ascii_case(control_key)) {
-        let vks: Vec<u8> = b.buttons.iter().filter(|&&(_, bt)| bt == *bit).map(|&(vk, _)| vk).collect();
-        return fmt_list(&vks);
-    }
-    if let Some(idx) = AXES.iter().position(|n| n.eq_ignore_ascii_case(control_key)) {
-        return fmt_list(&b.axes[idx]);
-    }
-    "(unknown)".to_owned()
+    format_binding_in(&b, control_key)
 }
 
 fn save_binding(key: &str, aliases: &[&str], value: &str) -> Result<PathBuf, String> {
@@ -2375,7 +2758,22 @@ pub(crate) fn set_binding(control_key: &str, vk: Option<u8>) -> Result<PathBuf, 
         .iter()
         .find(|m| m.key.eq_ignore_ascii_case(control_key))
         .map_or(&[][..], |m| m.aliases);
-    let val = vk.map_or_else(|| "none".to_owned(), vk_name);
+    let val = match vk {
+        None => "none".to_owned(),
+        Some(new_vk) if MULTI_BIND_APPEND.load(Acquire) && supports_multi_keys(control_key) => {
+            let mut vks = load_bindings()
+                .map(|b| current_binding_vks(&b, control_key))
+                .unwrap_or_default();
+            if !vks.contains(&new_vk) {
+                if vks.len() >= 3 {
+                    vks.truncate(2);
+                }
+                vks.push(new_vk);
+            }
+            vks.into_iter().map(vk_name).collect::<Vec<_>>().join(", ")
+        }
+        Some(new_vk) => vk_name(new_vk),
+    };
     save_binding(control_key, aliases, &val)
 }
 
@@ -7064,13 +7462,14 @@ pub(crate) mod tests {
         // Positional 360-degree virtual stick holds exact angle steady when mouse stops,
         // clamps radially to the unit circle, and slides smoothly around the perimeter.
         let mut ms = Mouse::default();
-        ms.update_positional_stick([200, 0], 0.135);
+        let now = Instant::now();
+        ms.update_positional_stick([200, 0], 0.135, now, None);
         assert!((ms.stick[0] - 1.0).abs() < 1e-5 && ms.stick[1].abs() < 1e-5);
         // Zero mouse movement must keep the exact held position (never snap back to 0).
-        ms.update_positional_stick([0, 0], 0.135);
+        ms.update_positional_stick([0, 0], 0.135, now, None);
         assert!((ms.stick[0] - 1.0).abs() < 1e-5 && ms.stick[1].abs() < 1e-5);
         // Moving diagonally up-left pulls cleanly inside/along the unit circle.
-        ms.update_positional_stick([-100, -100], 0.135);
+        ms.update_positional_stick([-100, -100], 0.135, now, None);
         assert!(ms.stick[0].hypot(ms.stick[1]) <= 1.0 + 1e-5);
         assert!(ms.stick[1] > 0.0);
 

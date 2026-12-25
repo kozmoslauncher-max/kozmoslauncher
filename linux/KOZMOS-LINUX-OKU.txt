@@ -1,8 +1,8 @@
-KOZMOS GTA VI - LINUX PAKETI v1.1.4 (CachyOS / Arch / SteamOS / Ubuntu)
+KOZMOS GTA VI - LINUX PAKETI v1.1.5 (CachyOS / Arch / SteamOS / Ubuntu)
 =========================================================================
 
 Bu paket, Windows uzerindeki en guncel VODKA v0.9.2 surumunu baz alan
-Kozmos Cekirdek 0.9.2-kozmos1 uzerine kurulu, Linux (`umu-launcher` +
+Kozmos Cekirdek 0.9.2-kozmos2 uzerine kurulu, Linux (`umu-launcher` +
 `GE-Proton` + `vkd3d-proton`) icin optimize edilmis tek paket dagitimdir.
 
 NOT: Linux destegi deneyseldir. Altyapi: VODKA v0.9.2 (GPL-3.0) catali

@@ -18,9 +18,11 @@
 #pragma once
 #include <windows.h>
 #include <bcrypt.h>
+#include <shlobj.h>
 #include <string>
 #include <vector>
 #include <map>
+#include <set>
 #include <algorithm>
 #include "miniz.h"
 #include "KozmosClean.h"
@@ -145,27 +147,40 @@ inline bool Allowed(const std::string& low) {
     // kesin yasaklar
     if (EndsWith(low, ".rpf") || low.find("game_scarlett_master") != std::string::npos) return false;
     if (StartsWith(low, "data\\") || StartsWith(low, "cache")) return false;
-    if (EndsWith(low, "kozmoscoop.ini") || low.find("kozmosrpfmods") != std::string::npos) return false;
+    if (EndsWith(low, "kozmoscoop.ini") || EndsWith(low, "kozmosrpfmods.ini") || EndsWith(low, "kozmosrpfmods.log")) return false;
     if (EndsWith(low, "bindings.ini") || StartsWith(low, "kozmos\\bindings\\")) return false;
     if (EndsWith(low, "tr_yama.ini") || StartsWith(low, "kozmos\\state\\") || StartsWith(low, "kozmos\\yedek\\")) return false;
-    if (EndsWith(low, "kozmos.ini") || EndsWith(low, "updater.ini")) return false;
+    if (low == "kozmos\\kozmos.ini" || EndsWith(low, "updater.ini")) return false;
     if (StartsWith(low, "mods\\kozmosspotify\\assets\\user\\") || StartsWith(low, "mods\\kozmosspotify\\assets\\custommusic\\")) return false;
     // izinli dosyalar
     static const char* exact[] = {"kozmos.exe", "mods\\kozmosmenu.asi", "mods\\kozmoscoop.asi", "mods\\kozmoskeys.asi",
+                                  "mods\\kozmosrpfmods.dll",
                                   "mods\\kozmosdubdemo.asi", "mods\\kozmosspotify.asi", "mods\\florinida fr.dll",
                                   "mods\\florinidahud.renderer", "mods\\florinida fr-station.ini", "mods\\florinida fr-streets.ini",
                                   "kozmos\\kozmosupdater.exe",
                                   "ucuncu-taraf-lisanslar.txt", "kozmos-gta6.ico", "mods\\benioku.txt",
                                   // Kozmos Cekirdek (Kozmos'un kendi derledigi cekirdek)
                                   "vodka\\vodka.exe", "vodka\\kozmos-cekirdek.txt", "vodka\\version.txt",
-                                  "vodka\\license", "vodka\\launch-vodka.ps1"};
+                                  "vodka\\license", "vodka\\launch-vodka.ps1",
+                                  "vodka\\rtx40mfg-ui.ini", "vodka\\mfg\\mfgunlocker.dll"};
     for (auto e : exact) if (low == e) return true;
     static const char* dirs[] = {"kozmos\\dublaj\\", "kozmos\\dublaj_demo\\", "kozmos\\hazir-hikayeler\\", "kozmos\\tr\\",
-                                 "kozmos\\tools\\", "kozmos\\licenses\\", "vodka\\tr_yama\\", "vodka\\shader-replace\\",
+                                 "kozmos\\tools\\", "kozmos\\licenses\\", "kozmos\\online\\client\\",
+                                 "vodka\\tr_yama\\", "vodka\\shader-replace\\",
                                  "vodka\\scripts\\", "vodka\\licenses\\"};
     for (auto d : dirs) if (StartsWith(low, d)) return true;
     if (StartsWith(low, "mods\\kozmosmenu\\")) {
         // menunun kendi yazdigi kullanici dosyalari (settings.ini, kayitli araclar...) korunur
+        std::string rest = low.substr(16);
+        if (rest.find('\\') == std::string::npos && EndsWith(rest, ".ini")) return false;
+        return true;
+    }
+    if (StartsWith(low, "mods\\kozmoskeys\\")) {
+        std::string rest = low.substr(16);
+        if (rest.find('\\') == std::string::npos && EndsWith(rest, ".ini")) return false;
+        return true;
+    }
+    if (StartsWith(low, "mods\\kozmoscoop\\")) {
         std::string rest = low.substr(16);
         if (rest.find('\\') == std::string::npos && EndsWith(rest, ".ini")) return false;
         return true;
@@ -191,6 +206,7 @@ struct Manifest {
     std::string version, name;
     std::map<std::string, std::string> files;  // kucuk harfli rel -> sha256
     std::map<std::string, std::string> orig;   // kucuk harfli rel -> paketteki yazilis
+    std::vector<std::string> removeList;       // [sil] bolumundeki eski dosyalar (Allowed ile dogrulanir)
 };
 inline bool ParseManifest(const std::string& t, Manifest& m) {
     std::string sec;
@@ -207,6 +223,16 @@ inline bool ParseManifest(const std::string& t, Manifest& m) {
         if (l.size() >= 3 && (unsigned char)l[0] == 0xEF) l = l.substr(3);
         if (l.empty() || l[0] == ';' || l[0] == '#') continue;
         if (l[0] == '[') { sec = Low(l); continue; }
+        if (sec == "[sil]") {
+            size_t eq = l.find('=');
+            std::string raw = (eq == std::string::npos) ? l : l.substr(0, eq);
+            while (!raw.empty() && (raw.back() == ' ' || raw.back() == '\t')) raw.pop_back();
+            std::string rel;
+            if (NormRel(raw, rel) && Allowed(Low(rel))) {
+                m.removeList.push_back(rel);
+            }
+            continue;
+        }
         size_t eq = l.find('=');
         if (eq == std::string::npos) continue;
         std::string k = l.substr(0, eq), v = l.substr(eq + 1);
@@ -239,6 +265,48 @@ inline std::wstring Stamp() {
 }
 inline std::wstring VersionFile(const std::wstring& base) { return base + L"\\kozmos\\state\\kozmos-surum.txt"; }
 inline std::wstring LastFile(const std::wstring& base) { return base + L"\\kozmos\\state\\paket-son.txt"; }
+inline std::wstring FilesListFile(const std::wstring& base) { return base + L"\\kozmos\\state\\paket-dosyalar.txt"; }
+
+inline void MigrateShortcutToLauncherName(const std::wstring& base) {
+    auto knownDir = [](REFKNOWNFOLDERID id) -> std::wstring {
+        PWSTR p = nullptr;
+        std::wstring out;
+        if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &p)) && p) {
+            out = p;
+            CoTaskMemFree(p);
+        }
+        return out;
+    };
+    std::wstring exe = base + L"\\Kozmos.exe";
+    if (!FileExists(exe)) return;
+    bool changed = false;
+    for (const std::wstring& dir : {knownDir(FOLDERID_Desktop), knownDir(FOLDERID_Programs)}) {
+        if (dir.empty()) continue;
+        std::wstring old1 = dir + L"\\Kozmos GTA VI.lnk";
+        std::wstring old2 = dir + L"\\Kozmos.lnk";
+        std::wstring dst = dir + L"\\Kozmos Launcher.lnk";
+        bool hadOld = FileExists(old1) || FileExists(old2);
+        if (hadOld) {
+            DeleteFileW(old1.c_str());
+            DeleteFileW(old2.c_str());
+            IShellLinkW* sl = nullptr;
+            if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, reinterpret_cast<void**>(&sl))) && sl) {
+                sl->SetPath(exe.c_str());
+                sl->SetWorkingDirectory(base.c_str());
+                sl->SetIconLocation(exe.c_str(), 0);
+                sl->SetDescription(L"Kozmos Launcher");
+                IPersistFile* pf = nullptr;
+                if (SUCCEEDED(sl->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(&pf))) && pf) {
+                    pf->Save(dst.c_str(), TRUE);
+                    pf->Release();
+                    changed = true;
+                }
+                sl->Release();
+            }
+        }
+    }
+    if (changed) SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+}
 inline std::string ReadSmallA(const std::wstring& p) {
     std::string s;
     if (!ReadFileAll(p, s)) return "";
@@ -246,9 +314,33 @@ inline std::string ReadSmallA(const std::wstring& p) {
     if (s.size() >= 3 && (unsigned char)s[0] == 0xEF) s = s.substr(3);
     return s;
 }
+inline std::vector<unsigned long long> VerNums(const std::wstring& s) {
+    std::vector<unsigned long long> out;
+    size_t i = 0;
+    while (i < s.size()) {
+        if (s[i] >= L'0' && s[i] <= L'9') {
+            unsigned long long val = 0;
+            while (i < s.size() && s[i] >= L'0' && s[i] <= L'9') { val = val * 10 + (s[i] - L'0'); ++i; }
+            out.push_back(val);
+        } else ++i;
+    }
+    return out;
+}
 inline std::wstring InstalledVersion(const std::wstring& base, const wchar_t* fallback) {
+    std::wstring fb = fallback ? std::wstring(fallback) : std::wstring();
     std::string v = ReadSmallA(VersionFile(base));
-    return v.empty() ? std::wstring(fallback) : W(v);
+    if (v.empty()) return fb;
+    std::wstring wv = W(v);
+    if (!fb.empty()) {
+        auto a = VerNums(wv), b = VerNums(fb);
+        size_t n = (std::max)(a.size(), b.size());
+        for (size_t i = 0; i < n; ++i) {
+            unsigned long long va = i < a.size() ? a[i] : 0;
+            unsigned long long vb = i < b.size() ? b[i] : 0;
+            if (vb != va) return vb > va ? fb : wv;
+        }
+    }
+    return wv;
 }
 
 // Kozmos.exe calisirken uzerine yazilamaz: once .old olarak adlandirilir (Windows buna izin verir).
@@ -431,10 +523,62 @@ inline Result Install(const std::wstring& base, const std::wstring& zipPath, boo
     std::string last = "\xEF\xBB\xBF" + std::string(bdirName.begin(), bdirName.end());
     WriteFileAll(LastFile(base), last.data(), last.size());
     if (r.code == 0) {
+        // Eski paket dosyalarini (paket-dosyalar.txt farki + [sil] bolumu) yedekleyip kaldir
+        std::set<std::string> obsSet;
+        std::map<std::string, std::string> obsOrig;
+        for (const auto& rm : m.removeList) {
+            std::string rl = Low(rm);
+            if (Allowed(rl) && !m.files.count(rl)) {
+                obsSet.insert(rl);
+                obsOrig[rl] = rm;
+            }
+        }
+        std::string prevList;
+        if (ReadFileAll(FilesListFile(base), prevList)) {
+            size_t pa = 0;
+            while (pa < prevList.size()) {
+                size_t pb = prevList.find('\n', pa);
+                if (pb == std::string::npos) pb = prevList.size();
+                std::string plLine = prevList.substr(pa, pb - pa);
+                pa = pb + 1;
+                while (!plLine.empty() && (plLine.back() == '\r' || plLine.back() == ' ')) plLine.pop_back();
+                if (plLine.empty()) continue;
+                std::string rel;
+                if (!NormRel(plLine, rel)) continue;
+                std::string rl = Low(rel);
+                if (rl == "kozmos.exe" || m.files.count(rl)) continue;
+                if (EndsWith(rl, ".off") && m.files.count(rl.substr(0, rl.size() - 4))) continue;
+                if (m.files.count(rl + ".off")) continue;
+                if (Allowed(rl)) {
+                    obsSet.insert(rl);
+                    obsOrig[rl] = rel;
+                }
+            }
+        }
+        std::string removedLog;
+        for (const auto& rl : obsSet) {
+            const std::string& rel = obsOrig[rl];
+            std::wstring target = base + L"\\" + W(rel);
+            if (FileExists(target)) {
+                std::wstring bk = bdir + L"\\" + W(rel);
+                MkDirs(Parent(bk));
+                CopyFileW(target.c_str(), bk.c_str(), FALSE);
+                if (DeleteFileW(target.c_str())) {
+                    removedLog += rel + "\r\n";
+                }
+            }
+        }
+        if (!removedLog.empty()) {
+            WriteFileAll(bdir + L"\\silinen.txt", removedLog.data(), removedLog.size());
+        }
+        std::string newList;
+        for (const auto& kv : m.files) newList += m.orig[kv.first] + "\r\n";
+        WriteFileAll(FilesListFile(base), newList.data(), newList.size());
         WriteFileAll(VersionFile(base), m.version.data(), m.version.size());
         PruneBackups(base, 5);
         if (cb) cb(98, L"\u00C7" L"ak\u0131\u015Fmalar temizleniyor ve modlar haz\u0131rlan\u0131yor...", cbCtx);
         kzcln::CleanConflicts(base);
+        MigrateShortcutToLauncherName(base);
         if (cb) cb(100, L"G\u00FCncelleme tamamland\u0131 \u2714", cbCtx);
     }
     return r;
@@ -479,6 +623,25 @@ inline Result Rollback(const std::wstring& base, bool gameRunning) {
             r.written++;
         } else if (!self) {
             if (DeleteFileW(target.c_str())) r.written++;
+        }
+    }
+    std::string remLog;
+    if (ReadFileAll(bdir + L"\\silinen.txt", remLog)) {
+        size_t ra = 0;
+        while (ra < remLog.size()) {
+            size_t rb = remLog.find('\n', ra);
+            if (rb == std::string::npos) rb = remLog.size();
+            std::string rl = remLog.substr(ra, rb - ra);
+            ra = rb + 1;
+            while (!rl.empty() && (rl.back() == '\r' || rl.back() == ' ')) rl.pop_back();
+            std::string rel;
+            if (rl.empty() || !NormRel(rl, rel) || !Allowed(Low(rel))) continue;
+            std::wstring src = bdir + L"\\" + W(rel);
+            std::wstring dst = base + L"\\" + W(rel);
+            if (FileExists(src)) {
+                MkDirs(Parent(dst));
+                if (CopyFileW(src.c_str(), dst.c_str(), FALSE)) r.written++;
+            }
         }
     }
     if (prevVer.empty()) DeleteFileW(VersionFile(base).c_str());

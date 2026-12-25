@@ -52,27 +52,27 @@ inline Safe Profile(const kzsc::Hw& h) {
     } else if (v > 0 && v <= 8600) {
         s.stream = s.lowRam ? "3600" : "4200";
     } else if (v > 0 && v <= 10800) {
-        s.stream = s.lowRam ? "4400" : "5000";
+        s.stream = s.lowRam ? "4600" : "5200";
     } else if (v > 0 && v <= 12800) {
-        s.stream = s.lowRam ? "4800" : "5600";
-    } else if (s.lowRam) {
-        s.stream = "5200";
+        s.stream = s.lowRam ? "5600" : "default";
+    } else {
+        s.stream = "default";
     }
     s.console = (tinyVram || (s.lowVram && s.lowRam)) ? "series-s" : "series-x";
     s.texDown = s.lowVram || (s.amd && v < 11500);
     s.rtLow = s.lowVram || s.lowRam || s.amd;
     if (s.lowRam || tinyVram) {
         s.hostRamFloorMB = 768;
-        s.dstorageZlibCapMB = 3072;
+        s.dstorageZlibCapMB = 12288;
         s.inWorldWorkers = 2;
         s.prepare = "balanced";
     } else {
         s.hostRamFloorMB = 512;
-        s.dstorageZlibCapMB = (h.ramMB >= 28000) ? 6144 : 4096;
+        s.dstorageZlibCapMB = 16384;
     }
     if (s.lowThreads) {
-        s.deferLists = 0;
-        if (s.inWorldWorkers == 0) s.inWorldWorkers = (h.threads <= 8) ? 2 : 3;
+        s.deferLists = -1;
+        if (s.inWorldWorkers == 0) s.inWorldWorkers = 2;
     }
     if (s.amd) {
         s.rtLow = true;

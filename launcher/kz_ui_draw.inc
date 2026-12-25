@@ -31,9 +31,9 @@ static const Color kAccent(255, 232, 118, 34);
 static const Color kDiscord(255, 88, 101, 242);
 static const Color kGreen(255, 74, 201, 134);
 static const Color kRed(255, 224, 86, 98);
-static const Color kText(255, 245, 247, 251);
-static const Color kSub(255, 178, 186, 200);
-static const Color kDim(255, 130, 139, 156);
+static const Color kText(255, 246, 248, 252);
+static const Color kSub(255, 198, 206, 220);
+static const Color kDim(255, 148, 158, 176);
 
 struct AccentTheme {
     Color top, bot, rim, bright, soft;
@@ -74,6 +74,136 @@ static StringFormat* Typo() {
         f->SetFormatFlags(f->GetFormatFlags() | StringFormatFlagsMeasureTrailingSpaces | StringFormatFlagsNoWrap);
     }
     return f;
+}
+
+static PrivateFontCollection* g_pfcBody = nullptr;
+static PrivateFontCollection* g_pfcDisp = nullptr;
+static PrivateFontCollection* g_pfcCta = nullptr;
+static FontFamily* g_ffBody = nullptr;
+static FontFamily* g_ffDisp = nullptr;
+static FontFamily* g_ffCta = nullptr;
+static FontFamily* g_ffSysDisp = nullptr;
+static FontFamily* g_ffSysBody = nullptr;
+static FontFamily* g_ffZh = nullptr;
+static INT g_bodyStyle = FontStyleRegular;
+static INT g_dispStyle = FontStyleBold;
+static INT g_ctaStyle = FontStyleBoldItalic;
+
+static bool LoadResFontInto(PrivateFontCollection* pfc, UINT resId) {
+    HRSRC hr = FindResourceW(nullptr, MAKEINTRESOURCEW(resId), RT_RCDATA);
+    if (!hr) return false;
+    DWORD sz = SizeofResource(nullptr, hr);
+    HGLOBAL hg = LoadResource(nullptr, hr);
+    if (!hg || sz == 0) return false;
+    const void* ptr = LockResource(hg);
+    if (!ptr) return false;
+    return pfc->AddMemoryFont(ptr, static_cast<INT>(sz)) == Ok;
+}
+
+static void InitEmbeddedFonts() {
+    if (!g_ffSysDisp) {
+        FontFamily* f = new FontFamily(L"Segoe UI Semibold");
+        if (f->GetLastStatus() == Ok && f->IsAvailable()) g_ffSysDisp = f;
+        else { delete f; g_ffSysDisp = new FontFamily(L"Segoe UI"); }
+    }
+    if (!g_ffSysBody) g_ffSysBody = new FontFamily(L"Segoe UI");
+    if (!g_ffZh) {
+        FontFamily* f = new FontFamily(L"Microsoft YaHei UI");
+        if (f->GetLastStatus() == Ok && f->IsAvailable()) g_ffZh = f;
+        else delete f;
+    }
+    if (!g_pfcBody) {
+        g_pfcBody = new PrivateFontCollection();
+        if (LoadResFontInto(g_pfcBody, 210)) {
+            INT cnt = g_pfcBody->GetFamilyCount();
+            if (cnt > 0) {
+                std::vector<FontFamily> fams(static_cast<size_t>(cnt));
+                INT found = 0;
+                if (g_pfcBody->GetFamilies(cnt, fams.data(), &found) == Ok && found > 0) {
+                    g_ffBody = fams[0].Clone();
+                    if (g_ffBody->IsStyleAvailable(FontStyleRegular)) g_bodyStyle = FontStyleRegular;
+                    else if (g_ffBody->IsStyleAvailable(FontStyleBold)) g_bodyStyle = FontStyleBold;
+                    else g_bodyStyle = FontStyleRegular;
+                }
+            }
+        }
+    }
+    if (!g_pfcDisp) {
+        g_pfcDisp = new PrivateFontCollection();
+        if (LoadResFontInto(g_pfcDisp, 211)) {
+            INT cnt = g_pfcDisp->GetFamilyCount();
+            if (cnt > 0) {
+                std::vector<FontFamily> fams(static_cast<size_t>(cnt));
+                INT found = 0;
+                if (g_pfcDisp->GetFamilies(cnt, fams.data(), &found) == Ok && found > 0) {
+                    g_ffDisp = fams[0].Clone();
+                    if (g_ffDisp->IsStyleAvailable(FontStyleBold)) g_dispStyle = FontStyleBold;
+                    else if (g_ffDisp->IsStyleAvailable(FontStyleRegular)) g_dispStyle = FontStyleRegular;
+                    else g_dispStyle = FontStyleBold;
+                }
+            }
+        }
+    }
+    if (!g_pfcCta) {
+        g_pfcCta = new PrivateFontCollection();
+        if (LoadResFontInto(g_pfcCta, 212)) {
+            INT cnt = g_pfcCta->GetFamilyCount();
+            if (cnt > 0) {
+                std::vector<FontFamily> fams(static_cast<size_t>(cnt));
+                INT found = 0;
+                if (g_pfcCta->GetFamilies(cnt, fams.data(), &found) == Ok && found > 0) {
+                    g_ffCta = fams[0].Clone();
+                    if (g_ffCta->IsStyleAvailable(FontStyleBoldItalic)) g_ctaStyle = FontStyleBoldItalic;
+                    else if (g_ffCta->IsStyleAvailable(FontStyleItalic)) g_ctaStyle = FontStyleItalic;
+                    else if (g_ffCta->IsStyleAvailable(FontStyleBold)) g_ctaStyle = FontStyleBold;
+                    else g_ctaStyle = FontStyleRegular;
+                }
+            }
+        }
+    }
+}
+
+static void ShutdownEmbeddedFonts() {
+    delete g_ffBody; g_ffBody = nullptr;
+    delete g_ffDisp; g_ffDisp = nullptr;
+    delete g_ffCta; g_ffCta = nullptr;
+    delete g_ffSysDisp; g_ffSysDisp = nullptr;
+    delete g_ffSysBody; g_ffSysBody = nullptr;
+    delete g_ffZh; g_ffZh = nullptr;
+    delete g_pfcBody; g_pfcBody = nullptr;
+    delete g_pfcDisp; g_pfcDisp = nullptr;
+    delete g_pfcCta; g_pfcCta = nullptr;
+}
+
+static const FontFamily* DisplayFF() {
+    if (kzl::g_lang == kzl::L_ZH && g_ffZh) return g_ffZh;
+    if (g_ffDisp && g_ffDisp->GetLastStatus() == Ok) return g_ffDisp;
+    return g_ffSysDisp ? g_ffSysDisp : FontFamily::GenericSansSerif();
+}
+static INT DisplayStyle() {
+    if (kzl::g_lang == kzl::L_ZH) return FontStyleBold;
+    if (g_ffDisp && g_ffDisp->GetLastStatus() == Ok) return g_dispStyle;
+    return FontStyleBold;
+}
+static const FontFamily* BodyFF() {
+    if (kzl::g_lang == kzl::L_ZH && g_ffZh) return g_ffZh;
+    if (g_ffBody && g_ffBody->GetLastStatus() == Ok) return g_ffBody;
+    return g_ffSysBody ? g_ffSysBody : FontFamily::GenericSansSerif();
+}
+static INT BodyStyle() {
+    if (kzl::g_lang == kzl::L_ZH) return FontStyleBold;
+    if (g_ffBody && g_ffBody->GetLastStatus() == Ok) return g_bodyStyle;
+    return FontStyleBold;
+}
+static const FontFamily* CtaFF() {
+    if (kzl::g_lang == kzl::L_ZH && g_ffZh) return g_ffZh;
+    if (g_ffCta && g_ffCta->GetLastStatus() == Ok) return g_ffCta;
+    return DisplayFF();
+}
+static INT CtaStyle() {
+    if (kzl::g_lang == kzl::L_ZH) return FontStyleBold;
+    if (g_ffCta && g_ffCta->GetLastStatus() == Ok) return g_ctaStyle;
+    return FontStyleBoldItalic;
 }
 
 static bool HasFont(const wchar_t* name) {
@@ -195,14 +325,15 @@ static void DrawKozmosMark(Graphics& g, Image* emblem, REAL x, REAL y, REAL sz, 
 }
 
 static REAL Keycap(Graphics& g, const std::wstring& t, REAL x, REAL yMid, REAL s) {
-    FontFamily ff(BodyFamily());
-    Font f(&ff, std::max(8.2f, 8.4f * s), FontStyleBold, UnitPoint);
-    REAL w = TextW(g, t, f) + 14.0f * s, h = 21.0f * s;
-    SolidBrush bg(Color(255, 28, 32, 41));
-    Pen bd(Color(255, 45, 50, 63), 1.0f);
-    FillRound(g, x, yMid - h * 0.5f, w, h, 5.0f * s, bg);
-    StrokeRound(g, x, yMid - h * 0.5f, w, h, 5.0f * s, bd);
-    SolidBrush tb(Color(255, 221, 225, 234));
+    Font f(DisplayFF(), std::max(9.6f, 10.0f * s), DisplayStyle(), UnitPoint);
+    REAL w = TextW(g, t, f) + 18.0f * s, h = 26.0f * s;
+    SolidBrush bg(Color(255, 30, 35, 46));
+    Pen bd(Color(255, 58, 66, 84), 1.0f);
+    FillRound(g, x, yMid - h * 0.5f, w, h, 6.0f * s, bg);
+    StrokeRound(g, x, yMid - h * 0.5f, w, h, 6.0f * s, bd);
+    Pen topHi(Color(28, 255, 255, 255), 1.0f);
+    g.DrawLine(&topHi, x + 5.0f * s, yMid - h * 0.5f + 1.0f, x + w - 5.0f * s, yMid - h * 0.5f + 1.0f);
+    SolidBrush tb(Color(255, 236, 240, 246));
     StringFormat sc;
     sc.SetAlignment(StringAlignmentCenter);
     sc.SetLineAlignment(StringAlignmentCenter);
@@ -240,90 +371,227 @@ static void CheckIcon(Graphics& g, REAL cx, REAL cy, REAL r, const Pen& p) {
     g.DrawLines(&p, pts, 3);
 }
 
+static void DownloadIcon(Graphics& g, REAL cx, REAL cy, REAL r, const Pen& p) {
+    g.DrawLine(&p, cx, cy - r * 0.85f, cx, cy + r * 0.25f);
+    g.DrawLine(&p, cx - r * 0.45f, cy - r * 0.16f, cx, cy + r * 0.28f);
+    g.DrawLine(&p, cx + r * 0.45f, cy - r * 0.16f, cx, cy + r * 0.28f);
+    PointF tray[4] = {
+        PointF(cx - r * 0.82f, cy + r * 0.42f),
+        PointF(cx - r * 0.82f, cy + r * 0.78f),
+        PointF(cx + r * 0.82f, cy + r * 0.78f),
+        PointF(cx + r * 0.82f, cy + r * 0.42f)
+    };
+    g.DrawLines(&p, tray, 4);
+}
+static void CubeIcon(Graphics& g, REAL cx, REAL cy, REAL r, const Pen& p) {
+    PointF hex[6];
+    for (int i = 0; i < 6; ++i) {
+        REAL a = -1.5707963f + i * 1.0471975f;
+        hex[i] = PointF(cx + cosf(a) * r, cy + sinf(a) * r);
+    }
+    g.DrawPolygon(&p, hex, 6);
+    g.DrawLine(&p, cx, cy, hex[1].X, hex[1].Y);
+    g.DrawLine(&p, cx, cy, hex[3].X, hex[3].Y);
+    g.DrawLine(&p, cx, cy, hex[5].X, hex[5].Y);
+}
+
 static void WinCtrlBtn(Graphics& g, int id, REAL x, REAL y, REAL w, REAL h, int kind, REAL s, bool closeDanger = false) {
     float hv = g_animUi.GetHover(id);
     bool hov = (g_hoverId == id || hv > 0.1f);
-    if (hv > 0.02f) {
-        Color baseCol = closeDanger
-            ? Color(static_cast<BYTE>(255 * hv), 201, 59, 71)
-            : Color(static_cast<BYTE>(255 * hv), 30, 33, 43);
-        SolidBrush bg(baseCol);
-        FillRound(g, x, y, w, h, 6.0f * s, bg);
-    }
-    Pen ip(hov ? Color(255, 245, 247, 250) : Color(255, 138, 146, 160), 1.4f * s);
+    SolidBrush baseBg(closeDanger
+        ? Color(static_cast<BYTE>(26 + 210 * hv), static_cast<BYTE>(30 + 178 * hv), static_cast<BYTE>(38 + 20 * hv), static_cast<BYTE>(50 + 20 * hv))
+        : Color(static_cast<BYTE>(18 + 200 * hv), 34, 39, 51));
+    Pen baseBd(closeDanger && hv > 0.1f
+        ? Color(static_cast<BYTE>(180 * hv), 232, 82, 94)
+        : Color(static_cast<BYTE>(40 + 60 * hv), 68, 78, 98), 1.0f);
+    FillRound(g, x, y, w, h, 7.0f * s, baseBg);
+    StrokeRound(g, x, y, w, h, 7.0f * s, baseBd);
+    Pen ip(hov ? Color(255, 255, 255, 255) : Color(255, 198, 206, 220), 1.65f * s);
     ip.SetLineCap(LineCapRound, LineCapRound, DashCapFlat);
-    WinCtrlIcon(g, x + w * 0.5f, y + h * 0.5f, 4.8f * s, ip, kind);
+    WinCtrlIcon(g, x + w * 0.5f, y + h * 0.5f, 5.2f * s, ip, kind);
     g_hitZones.push_back({id, RectF(x, y, w, h)});
 }
 
-// Warm Kozmos orange primary CTA
+// Studio-grade primary CTA with drop shadow, ambient hover glow, top bevel & press feel
 static void PrimaryBtn(Graphics& g, int id, REAL x, REAL y, REAL w, REAL h, const std::wstring& label, REAL s, bool play = false, bool enabled = true) {
     float hv = enabled ? g_animUi.GetHover(id) : 0.0f;
     bool prs = enabled && g_pressedId == id;
-    REAL rad = 7.0f * s;
+    REAL py = prs ? (y + 1.0f * s) : y;
+    REAL rad = 9.5f * s;
     if (enabled) {
         const AccentTheme& th = Theme();
+        // Soft drop shadow + subtle hover glow
+        SolidBrush sh1(Color(76, 0, 0, 0));
+        FillRound(g, x, py + 3.0f * s, w, h, rad, sh1);
+        if (hv > 0.02f && !prs) {
+            SolidBrush glow(A(th.top, static_cast<int>(46 * hv)));
+            FillRound(g, x - 3.0f * s, py - 2.0f * s, w + 6.0f * s, h + 5.0f * s, rad + 2.5f * s, glow);
+        }
         if (prs) {
             SolidBrush fill(Color(255,
-                static_cast<BYTE>(std::max(0, static_cast<int>(th.bot.GetR()) - 18)),
-                static_cast<BYTE>(std::max(0, static_cast<int>(th.bot.GetG()) - 14)),
-                static_cast<BYTE>(std::max(0, static_cast<int>(th.bot.GetB()) - 10))));
-            FillRound(g, x, y, w, h, rad, fill);
+                static_cast<BYTE>(std::max(0, static_cast<int>(th.bot.GetR()) - 16)),
+                static_cast<BYTE>(std::max(0, static_cast<int>(th.bot.GetG()) - 12)),
+                static_cast<BYTE>(std::max(0, static_cast<int>(th.bot.GetB()) - 8))));
+            FillRound(g, x, py, w, h, rad, fill);
         } else {
             Color cTop(255,
-                       static_cast<BYTE>(std::min(255.0f, th.top.GetR() + 14.0f * hv)),
-                       static_cast<BYTE>(std::min(255.0f, th.top.GetG() + 18.0f * hv)),
-                       static_cast<BYTE>(std::min(255.0f, th.top.GetB() + 14.0f * hv)));
+                       static_cast<BYTE>(std::min(255.0f, th.top.GetR() + 18.0f * hv)),
+                       static_cast<BYTE>(std::min(255.0f, th.top.GetG() + 20.0f * hv)),
+                       static_cast<BYTE>(std::min(255.0f, th.top.GetB() + 16.0f * hv)));
             Color cBot(255,
-                       static_cast<BYTE>(std::min(255.0f, th.bot.GetR() + 14.0f * hv)),
-                       static_cast<BYTE>(std::min(255.0f, th.bot.GetG() + 14.0f * hv)),
+                       static_cast<BYTE>(std::min(255.0f, th.bot.GetR() + 12.0f * hv)),
+                       static_cast<BYTE>(std::min(255.0f, th.bot.GetG() + 12.0f * hv)),
                        static_cast<BYTE>(std::min(255.0f, th.bot.GetB() + 8.0f * hv)));
-            LinearGradientBrush grad(PointF(x, y), PointF(x, y + h), cTop, cBot);
-            FillRound(g, x, y, w, h, rad, grad);
+            LinearGradientBrush grad(PointF(x, py), PointF(x, py + h), cTop, cBot);
+            FillRound(g, x, py, w, h, rad, grad);
         }
-        Pen rim(A(th.rim, 100), 1.0f);
-        StrokeRound(g, x, y, w, h, rad, rim);
+        if (w > rad * 2.0f) {
+            Pen topHi(Color(prs ? 36 : 92, 255, 255, 255), 1.0f);
+            g.DrawLine(&topHi, x + rad, py + 1.0f, x + w - rad, py + 1.0f);
+        }
+        Pen rim(A(th.rim, static_cast<int>(120 + 60 * hv)), 1.0f);
+        StrokeRound(g, x, py, w, h, rad, rim);
     } else {
-        SolidBrush b(Color(255, 27, 30, 38));
-        FillRound(g, x, y, w, h, rad, b);
-        Pen rim(Color(255, 38, 42, 53), 1.0f);
-        StrokeRound(g, x, y, w, h, rad, rim);
+        SolidBrush b(Color(255, 28, 32, 42));
+        FillRound(g, x, py, w, h, rad, b);
+        Pen rim(Color(255, 44, 50, 64), 1.0f);
+        StrokeRound(g, x, py, w, h, rad, rim);
     }
-    FontFamily ff(BodyFamily());
-    Font f(&ff, 10.2f * s, FontStyleBold, UnitPoint);
-    SolidBrush tb(enabled ? Color(255, 255, 255, 255) : Color(255, 88, 96, 110));
+    Font f(DisplayFF(), 11.8f * s, DisplayStyle(), UnitPoint);
+    SolidBrush tb(enabled ? Color(255, 255, 255, 255) : Color(255, 108, 116, 132));
     REAL tw = TextW(g, label, f);
-    REAL iconW = play ? 17.0f * s : 0.0f;
+    REAL iconW = play ? 19.0f * s : 0.0f;
     REAL tx = x + (w - tw - iconW) * 0.5f + iconW;
-    REAL ty = y + (h - f.GetHeight(&g)) * 0.5f - 0.5f;
-    if (play) PlayIcon(g, tx - 11.0f * s, y + h * 0.5f, 7.6f * s, tb);
+    REAL ty = py + (h - f.GetHeight(&g)) * 0.5f - 0.5f;
+    if (play) PlayIcon(g, tx - 12.0f * s, py + h * 0.5f, 8.2f * s, tb);
     Text(g, label, f, tx, ty, tb);
     if (enabled) g_hitZones.push_back({id, RectF(x, y, w, h)});
 }
 
-// Flat matte carbon secondary button
+// Unified commanding split Play CTA (left main action + right dropdown chevron cap)
+static void SplitPlayBtn(Graphics& g, int mainId, int dropId, REAL x, REAL y, REAL mainW, REAL dropW, REAL h,
+                         const std::wstring& label, REAL s, bool /*menuOpen*/) {
+    float hvL = g_animUi.GetHover(mainId);
+    float hvR = g_animUi.GetHover(dropId);
+    float menuT = kzfx::Clamp01(g_animUi.playMenuAnim);
+    float hvMax = std::max(hvL, std::max(hvR, menuT * 0.65f));
+    bool prsL = (g_pressedId == mainId);
+    bool prsR = (g_pressedId == dropId);
+    REAL py = (prsL || prsR) ? (y + 1.0f * s) : y;
+    REAL totalW = mainW + dropW;
+    REAL rad = 10.0f * s;
+    const AccentTheme& th = Theme();
+
+    // Ambient shadow & warm glow
+    SolidBrush sh1(Color(88, 0, 0, 0));
+    FillRound(g, x, py + 4.0f * s, totalW, h, rad, sh1);
+    if (hvMax > 0.02f) {
+        SolidBrush glow(A(th.top, static_cast<int>(58 * hvMax)));
+        FillRound(g, x - 3.5f * s, py - 2.5f * s, totalW + 7.0f * s, h + 6.0f * s, rad + 3.0f * s, glow);
+    }
+
+    // Clip unified rounded silhouette
+    GraphicsPath clip;
+    RoundPath(clip, x, py, totalW, h, rad);
+    GraphicsState st = g.Save();
+    g.SetClip(&clip);
+
+    // Left main half
+    Color lTop(255,
+               static_cast<BYTE>(std::min(255.0f, std::max(0.0f, th.top.GetR() + 20.0f * hvL - (prsL ? 18.0f : 0.0f)))),
+               static_cast<BYTE>(std::min(255.0f, std::max(0.0f, th.top.GetG() + 20.0f * hvL - (prsL ? 14.0f : 0.0f)))),
+               static_cast<BYTE>(std::min(255.0f, std::max(0.0f, th.top.GetB() + 14.0f * hvL - (prsL ? 10.0f : 0.0f)))));
+    Color lBot(255,
+               static_cast<BYTE>(std::min(255.0f, std::max(0.0f, th.bot.GetR() + 12.0f * hvL - (prsL ? 18.0f : 0.0f)))),
+               static_cast<BYTE>(std::min(255.0f, std::max(0.0f, th.bot.GetG() + 12.0f * hvL - (prsL ? 14.0f : 0.0f)))),
+               static_cast<BYTE>(std::min(255.0f, std::max(0.0f, th.bot.GetB() + 8.0f * hvL - (prsL ? 10.0f : 0.0f)))));
+    LinearGradientBrush lg(PointF(x, py), PointF(x, py + h), lTop, lBot);
+    g.FillRectangle(&lg, x, py, mainW, h);
+
+    // Right dropdown cap half (slightly deeper tonal shift, animated with playMenuAnim)
+    float rBoost = std::max(hvR, menuT);
+    Color rTop(255,
+               static_cast<BYTE>(std::min(255.0f, std::max(0.0f, th.top.GetR() - 12.0f + 28.0f * rBoost - (prsR ? 18.0f : 0.0f)))),
+               static_cast<BYTE>(std::min(255.0f, std::max(0.0f, th.top.GetG() - 10.0f + 24.0f * rBoost - (prsR ? 14.0f : 0.0f)))),
+               static_cast<BYTE>(std::min(255.0f, std::max(0.0f, th.top.GetB() - 8.0f + 16.0f * rBoost - (prsR ? 10.0f : 0.0f)))));
+    Color rBot(255,
+               static_cast<BYTE>(std::min(255.0f, std::max(0.0f, th.bot.GetR() - 16.0f + 22.0f * rBoost - (prsR ? 18.0f : 0.0f)))),
+               static_cast<BYTE>(std::min(255.0f, std::max(0.0f, th.bot.GetG() - 14.0f + 18.0f * rBoost - (prsR ? 14.0f : 0.0f)))),
+               static_cast<BYTE>(std::min(255.0f, std::max(0.0f, th.bot.GetB() - 10.0f + 12.0f * rBoost - (prsR ? 10.0f : 0.0f)))));
+    LinearGradientBrush rg(PointF(x + mainW, py), PointF(x + mainW, py + h), rTop, rBot);
+    g.FillRectangle(&rg, x + mainW, py, dropW, h);
+
+    // Subtle crisp vertical divider
+    SolidBrush div(Color(76, 255, 255, 255));
+    g.FillRectangle(&div, x + mainW - 0.5f, py + 9.0f * s, 1.0f, h - 18.0f * s);
+
+    // Top inner specular highlight
+    Pen topHi(Color(102, 255, 255, 255), 1.0f);
+    g.DrawLine(&topHi, x + rad, py + 1.0f, x + totalW - rad, py + 1.0f);
+    g.Restore(st);
+
+    Pen rim(A(th.rim, static_cast<int>(130 + 70 * hvMax)), 1.0f);
+    StrokeRound(g, x, py, totalW, h, rad, rim);
+
+    Font f(CtaFF(), 14.5f * s, CtaStyle(), UnitPoint);
+    std::wstring uLbl = Upper(label);
+    SolidBrush wb(Color(255, 255, 255, 255));
+    REAL tw = TextW(g, uLbl, f);
+    REAL iconW = 22.0f * s;
+    REAL tx = x + (mainW - tw - iconW) * 0.5f + iconW;
+    REAL ty = py + (h - f.GetHeight(&g)) * 0.5f - 0.5f;
+    PlayIcon(g, tx - 14.0f * s, py + h * 0.5f, 9.2f * s, wb);
+    Text(g, uLbl, f, tx, ty, wb);
+
+    // Chevron icon (smoothly flips from down to up with playMenuAnim)
+    Pen chp(Color(255, 255, 255, 255), 1.9f * s);
+    chp.SetLineCap(LineCapRound, LineCapRound, DashCapFlat);
+    chp.SetLineJoin(LineJoinRound);
+    REAL ccx = x + mainW + dropW * 0.5f, ccy = py + h * 0.5f, cr = 5.0f * s;
+    float flip = kzfx::EaseInOutCubic(menuT);
+    REAL sideY = kzfx::Lerp(ccy - cr * 0.42f, ccy + cr * 0.45f, flip);
+    REAL midY = kzfx::Lerp(ccy + cr * 0.50f, ccy - cr * 0.48f, flip);
+    PointF chev[3] = {
+        PointF(ccx - cr, sideY),
+        PointF(ccx, midY),
+        PointF(ccx + cr, sideY)
+    };
+    g.DrawLines(&chp, chev, 3);
+
+    g_hitZones.push_back({mainId, RectF(x, y, mainW, h)});
+    g_hitZones.push_back({dropId, RectF(x + mainW, y, dropW, h)});
+}
+
+// Elevated matte obsidian secondary button with top bevel
 static void GhostBtn(Graphics& g, int id, REAL x, REAL y, REAL w, REAL h, const std::wstring& label, REAL s, bool danger = false, bool dot = false) {
     float hv = g_animUi.GetHover(id);
     bool prs = g_pressedId == id;
-    REAL rad = 7.0f * s;
-    Color bgC = danger
-        ? (prs ? Color(255, 24, 15, 18) : Color(255, static_cast<BYTE>(29 + 14 * hv), static_cast<BYTE>(20 + 6 * hv), static_cast<BYTE>(23 + 6 * hv)))
-        : (prs ? Color(255, 20, 23, 29) : Color(255, static_cast<BYTE>(24 + 10 * hv), static_cast<BYTE>(27 + 11 * hv), static_cast<BYTE>(34 + 15 * hv)));
+    REAL py = prs ? (y + 1.0f * s) : y;
+    REAL rad = 9.0f * s;
+    Color bgTop = danger
+        ? (prs ? Color(255, 28, 16, 20) : Color(255, static_cast<BYTE>(38 + 16 * hv), static_cast<BYTE>(24 + 6 * hv), static_cast<BYTE>(28 + 6 * hv)))
+        : (prs ? Color(255, 21, 24, 32) : Color(255, static_cast<BYTE>(31 + 14 * hv), static_cast<BYTE>(36 + 15 * hv), static_cast<BYTE>(47 + 19 * hv)));
+    Color bgBot = danger
+        ? Color(255, static_cast<BYTE>(28 + 10 * hv), 18, 21)
+        : Color(255, static_cast<BYTE>(23 + 10 * hv), static_cast<BYTE>(27 + 11 * hv), static_cast<BYTE>(36 + 14 * hv));
     Color bdC = danger
-        ? Color(255, static_cast<BYTE>(78 + 38 * hv), static_cast<BYTE>(36 + 10 * hv), static_cast<BYTE>(43 + 10 * hv))
-        : Color(255, static_cast<BYTE>(43 + 23 * hv), static_cast<BYTE>(48 + 24 * hv), static_cast<BYTE>(61 + 30 * hv));
-    SolidBrush bg(bgC);
+        ? Color(255, static_cast<BYTE>(94 + 44 * hv), static_cast<BYTE>(42 + 12 * hv), static_cast<BYTE>(50 + 12 * hv))
+        : Color(255, static_cast<BYTE>(54 + 28 * hv), static_cast<BYTE>(62 + 30 * hv), static_cast<BYTE>(79 + 34 * hv));
+    LinearGradientBrush bg(PointF(x, py), PointF(x, py + h), bgTop, bgBot);
     Pen bd(bdC, 1.0f);
-    FillRound(g, x, y, w, h, rad, bg);
-    StrokeRound(g, x, y, w, h, rad, bd);
-    FontFamily ff(BodyFamily());
-    Font f(&ff, 9.6f * s, FontStyleBold, UnitPoint);
-    SolidBrush tb(danger ? Color(255, 240, 138, 147) : Color(255, 229, 232, 238));
+    FillRound(g, x, py, w, h, rad, bg);
+    if (w > rad * 2.0f) {
+        Pen topHi(Color(static_cast<BYTE>(28 + 20 * hv), 255, 255, 255), 1.0f);
+        g.DrawLine(&topHi, x + rad, py + 1.0f, x + w - rad, py + 1.0f);
+    }
+    StrokeRound(g, x, py, w, h, rad, bd);
+    Font f(DisplayFF(), 10.8f * s, DisplayStyle(), UnitPoint);
+    SolidBrush tb(danger ? Color(255, 246, 150, 158) : Color(255, 238, 242, 248));
     REAL tw = TextW(g, label, f);
-    Text(g, label, f, x + (w - tw) * 0.5f, y + (h - f.GetHeight(&g)) * 0.5f - 0.5f, tb);
+    Text(g, label, f, x + (w - tw) * 0.5f, py + (h - f.GetHeight(&g)) * 0.5f - 0.5f, tb);
     if (dot) {
         SolidBrush d(kGold);
-        g.FillEllipse(&d, x + w - 13.0f * s, y + 7.0f * s, 6.5f * s, 6.5f * s);
+        g.FillEllipse(&d, x + w - 13.0f * s, py + 7.0f * s, 6.5f * s, 6.5f * s);
     }
     g_hitZones.push_back({id, RectF(x, y, w, h)});
 }
@@ -332,71 +600,106 @@ static void GhostBtn(Graphics& g, int id, REAL x, REAL y, REAL w, REAL h, const 
 static void DiscordBtn(Graphics& g, int id, REAL x, REAL y, REAL w, REAL h, const std::wstring& label, REAL s) {
     float hv = g_animUi.GetHover(id);
     bool prs = g_pressedId == id;
-    REAL rad = 7.0f * s;
+    REAL py = prs ? (y + 1.0f * s) : y;
+    REAL rad = 8.5f * s;
     Color bgC = prs ? Color(255, 71, 82, 196)
                     : Color(255,
                             static_cast<BYTE>(std::min(255.0f, 88.0f + 16.0f * hv)),
                             static_cast<BYTE>(std::min(255.0f, 101.0f + 16.0f * hv)),
                             static_cast<BYTE>(std::min(255.0f, 242.0f + 13.0f * hv)));
     Color bdC = Color(255,
-                      static_cast<BYTE>(std::min(255.0f, 116.0f + 20.0f * hv)),
-                      static_cast<BYTE>(std::min(255.0f, 128.0f + 20.0f * hv)),
+                      static_cast<BYTE>(std::min(255.0f, 118.0f + 22.0f * hv)),
+                      static_cast<BYTE>(std::min(255.0f, 130.0f + 22.0f * hv)),
                       255);
     SolidBrush bg(bgC);
     Pen bd(bdC, 1.0f);
-    FillRound(g, x, y, w, h, rad, bg);
-    StrokeRound(g, x, y, w, h, rad, bd);
+    FillRound(g, x, py, w, h, rad, bg);
+    StrokeRound(g, x, py, w, h, rad, bd);
 
-    FontFamily ff(BodyFamily());
-    Font f(&ff, 9.2f * s, FontStyleBold, UnitPoint);
+    Font f(DisplayFF(), 10.4f * s, DisplayStyle(), UnitPoint);
     REAL tw = TextW(g, label, f);
-    REAL iconSz = 12.6f * s, gap = 7.0f * s;
+    REAL iconSz = 13.5f * s, gap = 7.0f * s;
     REAL totalW = iconSz * 1.24f + gap + tw;
     REAL sx = x + (w - totalW) * 0.5f;
-    kzfx::DrawDiscordIcon(g, sx + iconSz * 0.62f, y + h * 0.5f, iconSz,
+    kzfx::DrawDiscordIcon(g, sx + iconSz * 0.62f, py + h * 0.5f, iconSz,
                           Color(255, 255, 255, 255), bgC);
     SolidBrush tb(Color(255, 255, 255, 255));
-    Text(g, label, f, sx + iconSz * 1.24f + gap, y + (h - f.GetHeight(&g)) * 0.5f - 0.5f, tb);
+    Text(g, label, f, sx + iconSz * 1.24f + gap, py + (h - f.GetHeight(&g)) * 0.5f - 0.5f, tb);
+    g_hitZones.push_back({id, RectF(x, y, w, h)});
+}
+
+// Authentic YouTube Red button matching DiscordBtn geometry
+static void YouTubeBtn(Graphics& g, int id, REAL x, REAL y, REAL w, REAL h, const std::wstring& label, REAL s) {
+    float hv = g_animUi.GetHover(id);
+    bool prs = g_pressedId == id;
+    REAL py = prs ? (y + 1.0f * s) : y;
+    REAL rad = 8.5f * s;
+    Color bgC = prs ? Color(255, 184, 24, 32)
+                    : Color(255,
+                            static_cast<BYTE>(std::min(255.0f, 224.0f + 18.0f * hv)),
+                            static_cast<BYTE>(std::min(255.0f, 34.0f + 18.0f * hv)),
+                            static_cast<BYTE>(std::min(255.0f, 42.0f + 16.0f * hv)));
+    Color bdC = Color(255,
+                      static_cast<BYTE>(std::min(255.0f, 246.0f + 9.0f * hv)),
+                      static_cast<BYTE>(std::min(255.0f, 78.0f + 22.0f * hv)),
+                      static_cast<BYTE>(std::min(255.0f, 84.0f + 22.0f * hv)));
+    SolidBrush bg(bgC);
+    Pen bd(bdC, 1.0f);
+    FillRound(g, x, py, w, h, rad, bg);
+    StrokeRound(g, x, py, w, h, rad, bd);
+
+    Font f(DisplayFF(), 10.4f * s, DisplayStyle(), UnitPoint);
+    REAL tw = TextW(g, label, f);
+    REAL iconW = 19.0f * s, iconH = 13.5f * s, gap = 7.5f * s;
+    REAL totalW = iconW + gap + tw;
+    REAL sx = x + (w - totalW) * 0.5f;
+    REAL icY = py + (h - iconH) * 0.5f;
+    SolidBrush wb(Color(255, 255, 255, 255));
+    FillRound(g, sx, icY, iconW, iconH, 3.6f * s, wb);
+    SolidBrush triBr(bgC);
+    PlayIcon(g, sx + iconW * 0.52f, icY + iconH * 0.50f, 5.0f * s, triBr);
+    Text(g, label, f, sx + iconW + gap, py + (h - f.GetHeight(&g)) * 0.5f - 0.5f, wb);
     g_hitZones.push_back({id, RectF(x, y, w, h)});
 }
 
 static void DangerBtn(Graphics& g, int id, REAL x, REAL y, REAL w, REAL h, const std::wstring& label, REAL s) {
     float hv = g_animUi.GetHover(id);
     bool prs = g_pressedId == id;
-    REAL rad = 7.0f * s;
+    REAL py = prs ? (y + 1.0f * s) : y;
+    REAL rad = 9.0f * s;
     Color bgC = prs ? Color(255, 178, 46, 58)
-                    : Color(255, static_cast<BYTE>(201 + 18 * hv), static_cast<BYTE>(59 + 13 * hv), static_cast<BYTE>(71 + 13 * hv));
+                    : Color(255, static_cast<BYTE>(205 + 18 * hv), static_cast<BYTE>(60 + 12 * hv), static_cast<BYTE>(72 + 12 * hv));
     SolidBrush b(bgC);
-    FillRound(g, x, y, w, h, rad, b);
-    FontFamily ff(BodyFamily());
-    Font f(&ff, 9.6f * s, FontStyleBold, UnitPoint);
+    FillRound(g, x, py, w, h, rad, b);
+    Pen topHi(Color(56, 255, 255, 255), 1.0f);
+    if (w > rad * 2.0f) g.DrawLine(&topHi, x + rad, py + 1.0f, x + w - rad, py + 1.0f);
+    Font f(DisplayFF(), 10.8f * s, DisplayStyle(), UnitPoint);
     SolidBrush tb(Color(255, 255, 255, 255));
     REAL tw = TextW(g, label, f);
-    Text(g, label, f, x + (w - tw) * 0.5f, y + (h - f.GetHeight(&g)) * 0.5f - 0.5f, tb);
+    Text(g, label, f, x + (w - tw) * 0.5f, py + (h - f.GetHeight(&g)) * 0.5f - 0.5f, tb);
     g_hitZones.push_back({id, RectF(x, y, w, h)});
 }
 
 // Elevated matte modal panel (no neon top bar, no white gloss)
-static void Panel(Graphics& g, REAL x, REAL y, REAL w, REAL h, REAL s) {
-    SolidBrush sh(Color(110, 0, 0, 0));
+static void Panel(Graphics& g, REAL x, REAL y, REAL w, REAL h, REAL s, float alpha = 1.0f) {
+    float a = std::max(0.0f, std::min(1.0f, alpha));
+    SolidBrush sh(Color(static_cast<BYTE>(110.0f * a), 0, 0, 0));
     FillRound(g, x, y + 6.0f * s, w, h + 4.0f * s, 12.0f * s, sh);
-    SolidBrush bg(Color(244, 21, 24, 32));
+    SolidBrush bg(Color(static_cast<BYTE>(246.0f * a), 21, 24, 32));
     FillRound(g, x, y, w, h, 10.0f * s, bg);
-    Pen bd(Color(255, 52, 58, 74), 1.0f);
+    Pen bd(Color(static_cast<BYTE>(255.0f * a), 52, 58, 74), 1.0f);
     StrokeRound(g, x, y, w, h, 10.0f * s, bd);
 }
 
 static void Eyebrow(Graphics& g, const std::wstring& t, REAL x, REAL y, REAL s, bool /*bar*/ = true) {
-    FontFamily ff(BodyFamily());
-    Font f(&ff, std::max(8.0f, 8.4f * s), FontStyleBold, UnitPoint);
-    SolidBrush tb(Color(255, 122, 130, 146));
+    Font f(DisplayFF(), std::max(8.8f, 9.2f * s), DisplayStyle(), UnitPoint);
+    SolidBrush tb(Color(255, 148, 158, 178));
     Text(g, t, f, x, y, tb);
 }
 
 static void Toast(Graphics& g, REAL sw, REAL s) {
     if (g_toastMsg.empty() || GetTickCount64() >= g_toastExpireTick) return;
-    FontFamily ff(BodyFamily());
-    Font f(&ff, std::max(9.4f, 9.8f * s), FontStyleRegular, UnitPoint);
+    Font f(BodyFF(), std::max(9.8f, 10.2f * s), BodyStyle(), UnitPoint);
     REAL w = TextW(g, g_toastMsg, f) + 46.0f * s, h = 40.0f * s, x = (sw - w) * 0.5f, y = 56.0f * s;
     SolidBrush bg(Color(250, 24, 27, 34));
     FillRound(g, x, y, w, h, 8.0f * s, bg);
@@ -412,8 +715,7 @@ static void Brand(Graphics& g, REAL s) {
     REAL x = 22.0f * s, y = 9.0f * s;
     DrawKozmosMark(g, g_introImg, x, y, 22.0f * s);
     x += 30.0f * s;
-    FontFamily df(DisplayFamily());
-    Font kfont(&df, 11.5f * s, FontStyleBold, UnitPoint);
+    Font kfont(DisplayFF(), 12.5f * s, DisplayStyle(), UnitPoint);
     SolidBrush tb(kText);
     Text(g, L"Kozmos", kfont, x, y + 1.0f * s, tb);
 }
@@ -589,6 +891,15 @@ static void DrawModIconBadge(Graphics& g, REAL x, REAL y, REAL sz, REAL r, Color
         g.DrawEllipse(&ip, cx + ir * 0.10f, cy - ir * 0.62f, ir * 0.58f, ir * 0.58f);
         g.DrawArc(&ip, cx - ir * 0.88f, cy + ir * 0.12f, ir * 0.96f, ir * 0.96f, 195.0f, 150.0f);
         g.DrawArc(&ip, cx - ir * 0.08f, cy + ir * 0.12f, ir * 0.96f, ir * 0.96f, 195.0f, 150.0f);
+    } else if (iconKind == 9) { // Microphone (Turkce Dublaj)
+        StrokeRound(g, cx - ir * 0.34f, cy - ir * 0.88f, ir * 0.68f, ir * 1.06f, ir * 0.34f, ip);
+        g.DrawArc(&ip, cx - ir * 0.62f, cy - ir * 0.28f, ir * 1.24f, ir * 0.92f, 0.0f, 180.0f);
+        g.DrawLine(&ip, cx, cy + ir * 0.64f, cx, cy + ir * 0.92f);
+        g.DrawLine(&ip, cx - ir * 0.38f, cy + ir * 0.92f, cx + ir * 0.38f, cy + ir * 0.92f);
+    } else if (iconKind == 10) { // Subtitles / CC Bubble (Turkce Altyazi & Metin)
+        StrokeRound(g, cx - ir * 0.88f, cy - ir * 0.62f, ir * 1.76f, ir * 1.24f, ir * 0.24f, ip);
+        g.DrawLine(&ip, cx - ir * 0.48f, cy - ir * 0.10f, cx + ir * 0.48f, cy - ir * 0.10f);
+        g.DrawLine(&ip, cx - ir * 0.48f, cy + ir * 0.28f, cx + ir * 0.16f, cy + ir * 0.28f);
     } else { // Lightning Bolt (default mod)
         PointF bt[6] = {
             PointF(cx + ir * 0.16f, cy - ir * 0.92f),

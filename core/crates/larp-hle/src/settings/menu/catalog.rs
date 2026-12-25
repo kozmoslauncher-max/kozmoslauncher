@@ -131,6 +131,14 @@ const OVERRIDES: Group = Group {
 };
 
 const CONTROLS: &[Group] = &[
+    group("Enable and profile", &[
+        Item::Control(Id::MnkEnabled),
+        Item::Control(Id::KeyPreset),
+        Item::Control(Id::NativeAim),
+        Item::Control(Id::MenuMouse),
+        Item::Control(Id::NativeActions),
+        Item::Control(Id::RepairBindings),
+    ]),
     group("Mouse", &[
         Item::Control(Id::AimSensitivity),
         Item::Control(Id::StickSensitivity),
@@ -139,7 +147,7 @@ const CONTROLS: &[Group] = &[
     ]),
     group("Keyboard", &[
         Item::Control(Id::SprintMode),
-        Item::Control(Id::NativeActions),
+        Item::Control(Id::WalkSpeed),
         Item::Control(Id::AutoPadLayout),
         Item::Control(Id::PromptStyle),
     ]),
@@ -147,6 +155,7 @@ const CONTROLS: &[Group] = &[
         Item::Control(Id::KeyboardDriving),
         Item::Control(Id::VehicleAutoCenter),
         Item::Control(Id::GasRamp),
+        Item::Control(Id::GasFall),
     ]),
     group("Aircraft", &[Item::Control(Id::AircraftBumperYaw), Item::Control(Id::AircraftTenkeyless)]),
     CONTROLLER,
@@ -172,9 +181,17 @@ const fn bind(key: &str) -> Item {
 }
 
 const BINDINGS: &[Group] = &[
+    group("Profile and quick enable", &[
+        Item::Control(Id::KeyPreset),
+        Item::Control(Id::MultiKeyMode),
+        Item::Control(Id::RepairBindings),
+        Item::Control(Id::NativeActions),
+        Item::Control(Id::KeyboardDriving),
+        Item::Control(Id::WheelWeaponSwitch),
+    ]),
     group("On foot", &[
         bind("MoveUp"), bind("MoveDown"), bind("MoveLeft"), bind("MoveRight"),
-        bind("A"), bind("X"), bind("LS"), bind("RS"), bind("Dive"), bind("Sprint"),
+        bind("A"), bind("X"), bind("LS"), bind("RS"), bind("Dive"), bind("Sprint"), bind("Walk"),
     ]),
     group("Combat", &[
         bind("RT"), bind("LT"), bind("B"), bind("LB"), bind("RB"),
@@ -193,6 +210,19 @@ const BINDINGS: &[Group] = &[
     ]),
     group("Minigames", &[
         bind("RightStickMouse"), bind("LookUp"), bind("LookDown"), bind("LookLeft"), bind("LookRight"),
+    ]),
+    group("Kozmos and overlay shortcuts", &[
+        Item::Option("menu_key"),
+        Item::Option("panel_key"),
+        Item::Control(Id::KozmosShortcut(0)),
+        Item::Control(Id::KozmosShortcut(1)),
+        Item::Control(Id::KozmosShortcut(2)),
+        Item::Control(Id::KozmosShortcut(3)),
+        Item::Control(Id::KozmosShortcut(4)),
+        Item::Control(Id::KozmosShortcut(5)),
+        Item::Control(Id::KozmosShortcut(6)),
+        Item::Control(Id::KozmosShortcut(7)),
+        Item::Control(Id::KozmosShortcut(8)),
     ]),
     group("Defaults", &[Item::Control(Id::ResetDefaults)]),
 ];
