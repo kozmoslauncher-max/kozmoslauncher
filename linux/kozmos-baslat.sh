@@ -78,11 +78,12 @@ export LARP_PROMPTS="keys"
 export LARP_TRAINER="1"
 export LARP_AIM_VIGNETTE="0"
 export LARP_DARK_EDGES="0"
-export LARP_RAIN_FIX="${LARP_RAIN_FIX:-1}"
+export LARP_RAIN_FIX="${LARP_RAIN_FIX:-0}"
 export LARP_RAY_RECONSTRUCTION="0"
 export LARP_MOTION_BLUR="0"
 export LARP_ALLOCATOR_RESETS="${LARP_ALLOCATOR_RESETS:-1}"
-export LARP_ADAPTIVE_MIP_LIMITS="${LARP_ADAPTIVE_MIP_LIMITS:-1}"
+export LARP_DSTORAGE_BARRIER_PRIO="${LARP_DSTORAGE_BARRIER_PRIO:-1}"
+export LARP_DSTORAGE_SHIELD="${LARP_DSTORAGE_SHIELD:-1}"
 if [[ -d $KOZMOS_ROOT/shader-replace ]]; then
     export LARP_SHADER_REPLACE="${LARP_SHADER_REPLACE:-$KOZMOS_ROOT/shader-replace}"
 fi
@@ -107,6 +108,9 @@ cpu_threads=$(nproc 2>/dev/null || echo 16)
 mem_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
 if (( mem_kb > 0 && mem_kb <= 18350080 )); then
     export LARP_PRELOAD_NO_DEPTH="${LARP_PRELOAD_NO_DEPTH:-drawn}"
+    export LARP_ADAPTIVE_MIP_LIMITS="${LARP_ADAPTIVE_MIP_LIMITS:-1}"
+elif [[ ${CONSOLE:-} == "series-s" ]]; then
+    export LARP_ADAPTIVE_MIP_LIMITS="${LARP_ADAPTIVE_MIP_LIMITS:-1}"
 fi
 if (( cpu_threads <= 8 )); then
     export LARP_IN_WORLD_PIPELINE_WORKERS="${LARP_IN_WORLD_PIPELINE_WORKERS:-2}"

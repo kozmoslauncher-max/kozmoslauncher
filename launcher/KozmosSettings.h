@@ -28,7 +28,7 @@
 #define WM_KZ_HS_DONE (WM_APP + 46)
 
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.1.1"
+#define KOZMOS_VERSION L"1.1.2"
 #endif
 
 namespace kz {
@@ -217,7 +217,7 @@ static const TierKV kTier[] = {
     {"lighting_quality", {"low", "medium", "medium", "high"}},
     {"mirror_quality", {"low", "medium", "high", "high"}},
     {"particle_quality", {"low", "medium", "medium", "medium"}},
-    {"reflection_quality", {"low", "low", "low", "medium"}},
+    {"reflection_quality", {"low", "low", "medium", "high"}},
     {"subsurface_scatter_quality", {"low", "medium", "medium", "high"}},
     {"pom_quality", {"low", "medium", "medium", "medium"}},
     {"shadow_alpha_shadow_quality", {"low", "medium", "medium", "high"}},
@@ -232,8 +232,8 @@ static const TierKV kTier[] = {
     {"decal_quality", {"low", "medium", "high", "high"}},
     {"timecycle_quality", {"low", "medium", "medium", "high"}},
     {"bvh_quality", {"low", "low", "medium", "medium"}},
-    {"rt_directional_shadows", {"low", "low", "low", "medium"}},
-    {"rt_local_shadows", {"low", "low", "low", "medium"}},
+    {"rt_directional_shadows", {"low", "low", "medium", "high"}},
+    {"rt_local_shadows", {"low", "low", "medium", "high"}},
     {"rt_dynamic_shadows", {"off", "off", "off", "off"}},
     {"directional_screen_space_shadow_quality", {"0", "0", "0", "0"}},
     {"world_height_shadow_quality", {"0", "0", "0", "0"}},
@@ -1553,13 +1553,14 @@ static int Save(std::wstring& err) {
                     IniSet(vs, kv.k, val, "untested", true);
                 }
                 // Shader bozulmalarini onleyen sabit korumalar
-                IniSet(vs, "rain_fix", "on", "picture", true);
-                IniSet(vs, "ray_reconstruction", "off", "picture", true);
                 IniSet(vs, "motion_blur", "off", "picture", true);
                 IniSet(vs, "frame_warp", "off", "picture", true);
                 IniSet(vs, "tree_tessellation_enabled", "off", "untested", true);
                 IniSet(vs, "directional_screen_space_shadow_quality", "0", "untested", true);
                 IniSet(vs, "world_height_shadow_quality", "0", "untested", true);
+                if (sf.rtLow) {
+                    IniSet(vs, "ray_reconstruction", "off", "picture", true);
+                }
             }
             if (vs != orig) {
                 CopyFileW(S.p.vodkaSettings.c_str(), (S.p.vodkaSettings + L".kozmos.bak").c_str(), FALSE);
@@ -2811,7 +2812,7 @@ static void DrawSupportTab(Graphics& g, REAL cx, REAL cy, REAL right, REAL botto
     // Alt acik kaynak bildirimi
     ui::GlassCard(g, cx, botY, totalW, botH, 9.0f * s);
     ui::Text(g, T(L"A\u00C7IK KAYNAK & ATIFLAR"), eyeF, cx + 20.0f * s, botY + 12.0f * s, goldBr);
-    g.DrawString(T(L"Altyap\u0131 & At\u0131flar: VODKA 0.8.1 (GPL-3.0) \u2022 Florinida FR \u2022 Kerosene (MIT) \u2022 VIbrant FR \u2022 Homestead (Seven) \u2022 ViceHook (MIT) \u2022 SDL3 (zlib) \u2022 miniz (MIT). T\u00FCrk\u00E7e dublaj, aray\u00FCz, optimizasyon ve polis geni\u015Fletmeleri: Kozmos."),
+    g.DrawString(T(L"Altyap\u0131 & At\u0131flar: VODKA 0.9.2 (GPL-3.0) \u2022 Florinida FR \u2022 Kerosene (MIT) \u2022 VIbrant FR \u2022 Homestead (Seven) \u2022 ViceHook (MIT) \u2022 SDL3 (zlib) \u2022 miniz (MIT). T\u00FCrk\u00E7e dublaj, aray\u00FCz, optimizasyon ve polis geni\u015Fletmeleri: Kozmos."),
                  -1, &bodyF, RectF(cx + 20.0f * s, botY + 32.0f * s, totalW - 40.0f * s, botH - 38.0f * s), nullptr, &bodyBr);
 }
 

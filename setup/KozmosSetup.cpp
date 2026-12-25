@@ -2,7 +2,7 @@
 //
 // Americas Launcher ya da baska bir arac gerekmez. Kurulum:
 //   1) Gomulu paketi (Kozmos launcher, guncelleyici, ayar sablonlari, Turkce altyazi) acar
-//   2) Kozmos Cekirdek'i (VODKA v0.7.7 tabanli) paketten kurar; internetten cekirdek indirmez
+//   2) Kozmos Cekirdek'i (VODKA v0.9.2 tabanli) paketten kurar; internetten cekirdek indirmez
 //   3) DLSS / FSR / Streamline / Agility SDK / SDL3 dosyalarini cekirdegin betigiyle
 //      yayincilarin resmi adreslerinden indirir ve dogrular
 //   4) Donanima gore (GPU, VRAM, RAM, CPU, ekran) kasmayan ayarlari yazar
@@ -35,7 +35,7 @@
 #include "KozmosSafe.h"   // 8 GB VRAM / AMD guvenli profil (launcher ile ortak)
 #include "KozmosClean.h"  // kayitlara dokunmadan cakisim / eski shader temizligi
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.1.1"
+#define KOZMOS_VERSION L"1.1.2"
 #endif
 #include "kz_fx.h"
 

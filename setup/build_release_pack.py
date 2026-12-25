@@ -107,19 +107,22 @@ def is_allowed_update_path(rel_slash: str) -> bool:
     return False
 
 
-def collect_sync_files(setup_dir: Path) -> dict[str, bytes]:
+def collect_sync_files(setup_dir: Path) -> tuple[dict[str, bytes], bool]:
     sync: dict[str, bytes] = {}
+    replace_shader_dir = False
     root = setup_dir.parent
     live = Path(os.environ.get("LOCALAPPDATA", "")) / "CNF-Larp-Community"
     polis_dir = root / "KozmosPolis"
+    core_out = root / "KozmosCekirdek" / "cikti-0.9.2"
+    sr_src = root / "KozmosCekirdek" / "win64-0.9.1" / "shader-replace"
 
     candidates = [
         ("UCUNCU-TARAF-LISANSLAR.txt", live / "UCUNCU-TARAF-LISANSLAR.txt"),
         ("kozmos-gta6.ico", live / "kozmos-gta6.ico"),
-        ("vodka/vodka.exe", live / "vodka" / "vodka.exe"),
-        ("vodka/VERSION.txt", live / "vodka" / "VERSION.txt"),
-        ("vodka/kozmos-cekirdek.txt", live / "vodka" / "kozmos-cekirdek.txt"),
-        ("vodka/launch-vodka.ps1", live / "vodka" / "launch-vodka.ps1"),
+        ("vodka/vodka.exe", core_out / "vodka.exe" if (core_out / "vodka.exe").exists() else live / "vodka" / "vodka.exe"),
+        ("vodka/VERSION.txt", core_out / "SURUM.txt" if (core_out / "SURUM.txt").exists() else live / "vodka" / "VERSION.txt"),
+        ("vodka/kozmos-cekirdek.txt", core_out / "SURUM.txt" if (core_out / "SURUM.txt").exists() else live / "vodka" / "kozmos-cekirdek.txt"),
+        ("vodka/launch-vodka.ps1", core_out / "launch-vodka.ps1" if (core_out / "launch-vodka.ps1").exists() else live / "vodka" / "launch-vodka.ps1"),
         ("vodka/RTX40MFG-UI.ini", live / "vodka" / "RTX40MFG-UI.ini"),
         ("vodka/mfg/MFGUnlocker.dll", live / "vodka" / "mfg" / "MFGUnlocker.dll"),
         ("mods/KozmosMenu.asi", live / "mods" / "KozmosMenu.asi"),
@@ -141,6 +144,13 @@ def collect_sync_files(setup_dir: Path) -> dict[str, bytes]:
         if path.exists():
             sync[rel] = path.read_bytes()
 
+    if sr_src.is_dir():
+        replace_shader_dir = True
+        for p in sorted(sr_src.rglob("*")):
+            if p.is_file():
+                rel = "vodka/shader-replace/" + p.relative_to(sr_src).as_posix()
+                sync[rel] = p.read_bytes()
+
     if live.exists():
         for folder in (
             "mods/KozmosMenu/ui",
@@ -161,7 +171,7 @@ def collect_sync_files(setup_dir: Path) -> dict[str, bytes]:
             for p in kz_theme_dir.iterdir():
                 if p.is_file() and p.suffix.lower() not in (".bak", ".tmp"):
                     sync[f"mods/KozmosMenu/themes/kozmos/{p.name}"] = p.read_bytes()
-    return sync
+    return sync, replace_shader_dir
 
 
 def update_payload_zip(payload_zip: Path, launcher_exe: Path) -> None:
@@ -171,7 +181,7 @@ def update_payload_zip(payload_zip: Path, launcher_exe: Path) -> None:
         raise FileNotFoundError(f"Missing Kozmos.exe: {launcher_exe}")
 
     launcher_bytes = launcher_exe.read_bytes()
-    sync_map = collect_sync_files(payload_zip.parent)
+    sync_map, replace_shader_dir = collect_sync_files(payload_zip.parent)
     sync_lower = {k.lower(): (k, v) for k, v in sync_map.items()}
 
     fd, tmp_name = tempfile.mkstemp(prefix="payload_", suffix=".zip", dir=str(payload_zip.parent))
@@ -188,6 +198,8 @@ def update_payload_zip(payload_zip: Path, launcher_exe: Path) -> None:
                 rel = item.filename.replace("\\", "/")
                 low = rel.lower()
                 if low.endswith((".pdb", ".bak", ".tmp", ".obj", ".exp", ".lib")):
+                    continue
+                if replace_shader_dir and low.startswith("vodka/shader-replace/") and low not in sync_lower:
                     continue
                 if low in seen_lower:
                     continue

@@ -1,5 +1,5 @@
 ﻿# Starts the game with the Kozmos Cekirdek build in this folder (version from VERSION.txt), keeping shared saves, settings, and mods.
-param([switch]$Intro, [switch]$SeriesS, [switch]$SeriesX)
+param([switch]$Intro, [switch]$SeriesS, [switch]$SeriesX, [switch]$Online)
 $ErrorActionPreference = 'Stop'
 $vodkaDir = $PSScriptRoot
 $vodkaVer = 'bilinmiyor'
@@ -36,6 +36,47 @@ Get-ChildItem env:LARP_* | ForEach-Object { Remove-Item "env:$($_.Name)" }
 $env:LARP_CACHE_DIR = Join-Path $here 'cache-vodka'
 $env:LARP_DATA_DIR = Join-Path $here 'data'
 $env:LARP_MODS_DIR = Join-Path $here 'mods'
+# Kozmos Online / TR RP (FasterMP / SixM) siki beyaz-liste izolasyonu (dis mod & hile engeli)
+$kzOnlineClientDir = Join-Path $here 'kozmos\online\client'
+$kzOnlineWhitelist = @('sixm.dll', 'sixm_host.dll', 'ViceHook.dll', 'KozmosRpfMods.dll', 'KozmosKeys.asi', 'KozmosSpotify.asi')
+$kzOnlineActivated = $false
+function Restore-KozmosSingleplayerMods {
+    foreach ($dm in @('sixm.dll', 'sixm_host.dll')) {
+        $dst = Join-Path $env:LARP_MODS_DIR $dm
+        if (Test-Path -LiteralPath $dst -PathType Leaf) {
+            Remove-Item -LiteralPath $dst -Force -ErrorAction SilentlyContinue
+        }
+    }
+    Remove-Item env:SIXM_LAUNCH_JOIN -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $env:LARP_MODS_DIR -Filter '*.online_hold' -File -ErrorAction SilentlyContinue | ForEach-Object {
+        $origName = $_.Name.Substring(0, $_.Name.Length - '.online_hold'.Length)
+        $origPath = Join-Path $env:LARP_MODS_DIR $origName
+        if (-not (Test-Path -LiteralPath $origPath -PathType Leaf)) {
+            Move-Item -LiteralPath $_.FullName -Destination $origPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+if ($Online) {
+    $srcSixm = Join-Path $kzOnlineClientDir 'sixm.dll'
+    $srcHost = Join-Path $kzOnlineClientDir 'sixm_host.dll'
+    if (-not (Test-Path -LiteralPath $srcSixm -PathType Leaf) -or -not (Test-Path -LiteralPath $srcHost -PathType Leaf)) {
+        throw "FasterMP / SixM istemci dosyalari bulunamadi: $kzOnlineClientDir"
+    }
+    $wlLower = $kzOnlineWhitelist | ForEach-Object { $_.ToLowerInvariant() }
+    Get-ChildItem -LiteralPath $env:LARP_MODS_DIR -File -ErrorAction SilentlyContinue | Where-Object {
+        ($_.Extension -ieq '.asi' -or $_.Extension -ieq '.dll') -and ($wlLower -notcontains $_.Name.ToLowerInvariant())
+    } | ForEach-Object {
+        $held = "$($_.FullName).online_hold"
+        if (-not (Test-Path -LiteralPath $held -PathType Leaf)) {
+            Move-Item -LiteralPath $_.FullName -Destination $held -Force
+        }
+    }
+    Copy-Item -LiteralPath $srcSixm -Destination (Join-Path $env:LARP_MODS_DIR 'sixm.dll') -Force
+    Copy-Item -LiteralPath $srcHost -Destination (Join-Path $env:LARP_MODS_DIR 'sixm_host.dll') -Force
+    $kzOnlineActivated = $true
+} else {
+    Restore-KozmosSingleplayerMods
+}
 $env:LARP_SHADER_REPLACE = Join-Path $vodkaDir 'shader-replace'
 $env:LARP_MNK_BINDINGS = Join-Path $vodkaDir 'bindings.ini'
 $settingsIni = Join-Path $env:LARP_DATA_DIR '7952987A\settings.ini'
@@ -55,21 +96,18 @@ Ensure-SettingIniKey 'aim_vignette' 'off' 'picture'
 Ensure-SettingIniKey 'dark_edges' 'off' 'picture'
 Ensure-SettingIniKey 'menu_scale' '85%' 'picture'
 Ensure-SettingIniKey 'overlay_opacity' '85%' 'picture'
-Ensure-SettingIniKey 'rain_fix' 'on' 'picture'
 Ensure-SettingIniKey 'ray_reconstruction' 'off' 'picture'
 Ensure-SettingIniKey 'motion_blur' 'off' 'picture'
 Ensure-SettingIniKey 'directional_screen_space_shadow_quality' '0' 'untested'
 Ensure-SettingIniKey 'world_height_shadow_quality' '0' 'untested'
 Ensure-SettingIniKey 'tree_tessellation_enabled' 'off' 'untested'
 $effFrameRate = $opt['frame_rate']
-if ($settingsText -match '(?m)^\s*frame_rate\s*=\s*(\d+)\b') {
-    $effFrameRate = $Matches[1]
-}
-if ($effFrameRate -match '^\d+$' -and [int]$effFrameRate -gt 60) {
-    # VODKA 0.8.1 requires LARP_FRAME_RATE env var to unlock frame_rate > 60
-    $env:LARP_FRAME_RATE = $effFrameRate
-} elseif ($settingsText -notmatch '(?m)^\s*frame_rate\s*=') {
-    $env:LARP_FRAME_RATE = $effFrameRate
+if ($effFrameRate -in '75', '90', '100', '110') { $effFrameRate = '120' }
+if ($settingsText -match '(?m)^\s*frame_rate\s*=\s*(75|90|100|110)\b') {
+    $settingsText = [regex]::Replace($settingsText, '(?m)^(\s*frame_rate\s*=\s*)(75|90|100|110)\b', '${1}120')
+    $settingsDirty = $true
+} else {
+    Ensure-SettingIniKey 'frame_rate' $effFrameRate 'picture'
 }
 # Hardware detection (GPU vendor, VRAM, RAM, CPU threads) before setting engine paths
 $isNvidia = $false
@@ -118,6 +156,10 @@ if (-not $isAmd) {
     } else {
         $env:LARP_STREAMLINE_DIR = $slDir
     }
+    $fgFixedMult = 0
+    if ($settingsText -match '(?m)^\s*frame_generation\s*=\s*(5|6)x\b') {
+        $fgFixedMult = [int]$Matches[1]
+    }
     $mfgDll = Join-Path $vodkaDir 'mfg\MFGUnlocker.dll'
     $hasLegacyDxgi = (Test-Path -LiteralPath (Join-Path $vodkaDir 'dxgi.dll') -PathType Leaf) -or (Test-Path -LiteralPath (Join-Path $here 'dxgi.dll') -PathType Leaf)
     $int8Active = $env:LARP_DLSS_INT8 -and ($env:LARP_DLSS_INT8 -ne 'off')
@@ -125,7 +167,7 @@ if (-not $isAmd) {
         $mfgIni = Join-Path $vodkaDir 'RTX40MFG-UI.ini'
         try {
             if (-not (Test-Path -LiteralPath $mfgIni -PathType Leaf)) {
-                [System.IO.File]::WriteAllText($mfgIni, "[Overlay]`r`nFirstLaunchMenuShown=1`r`nToggleKey=135`r`n", [System.Text.UTF8Encoding]::new($false))
+                [System.IO.File]::WriteAllText($mfgIni, "[Overlay]`r`nFirstLaunchMenuShown=1`r`nToggleKey=254`r`nMenuOnOutputFrames=0`r`n", [System.Text.UTF8Encoding]::new($false))
             } else {
                 $mfgTxt = [System.IO.File]::ReadAllText($mfgIni, [System.Text.UTF8Encoding]::new($false))
                 $mfgNew = $mfgTxt
@@ -134,32 +176,45 @@ if (-not $isAmd) {
                     elseif ($mfgNew -match '(?im)^\[Overlay\]') { $mfgNew = [regex]::Replace($mfgNew, '(?im)^(\[Overlay\]\s*\r?\n?)', "`$1FirstLaunchMenuShown=1`r`n") }
                     else { $mfgNew += "`r`n[Overlay]`r`nFirstLaunchMenuShown=1`r`n" }
                 }
-                if ($mfgNew -notmatch '(?m)^ToggleKey\s*=\s*135\s*$') {
-                    if ($mfgNew -match '(?m)^ToggleKey\s*=') { $mfgNew = [regex]::Replace($mfgNew, '(?m)^ToggleKey\s*=.*', 'ToggleKey=135') }
-                    elseif ($mfgNew -match '(?im)^\[Overlay\]') { $mfgNew = [regex]::Replace($mfgNew, '(?im)^(\[Overlay\]\s*\r?\n?)', "`$1ToggleKey=135`r`n") }
-                    else { $mfgNew += "`r`n[Overlay]`r`nToggleKey=135`r`n" }
+                if ($mfgNew -notmatch '(?m)^ToggleKey\s*=\s*254\s*$') {
+                    if ($mfgNew -match '(?m)^ToggleKey\s*=') { $mfgNew = [regex]::Replace($mfgNew, '(?m)^ToggleKey\s*=.*', 'ToggleKey=254') }
+                    elseif ($mfgNew -match '(?im)^\[Overlay\]') { $mfgNew = [regex]::Replace($mfgNew, '(?im)^(\[Overlay\]\s*\r?\n?)', "`$1ToggleKey=254`r`n") }
+                    else { $mfgNew += "`r`n[Overlay]`r`nToggleKey=254`r`n" }
+                }
+                if ($mfgNew -notmatch '(?m)^MenuOnOutputFrames\s*=\s*0\s*$') {
+                    if ($mfgNew -match '(?m)^MenuOnOutputFrames\s*=') { $mfgNew = [regex]::Replace($mfgNew, '(?m)^MenuOnOutputFrames\s*=.*', 'MenuOnOutputFrames=0') }
+                    elseif ($mfgNew -match '(?im)^\[Overlay\]') { $mfgNew = [regex]::Replace($mfgNew, '(?im)^(\[Overlay\]\s*\r?\n?)', "`$1MenuOnOutputFrames=0`r`n") }
+                    else { $mfgNew += "`r`n[Overlay]`r`nMenuOnOutputFrames=0`r`n" }
                 }
                 if ($mfgNew -ne $mfgTxt) { [System.IO.File]::WriteAllText($mfgIni, $mfgNew, [System.Text.UTF8Encoding]::new($false)) }
             }
             $mfgRtIni = Join-Path $vodkaDir 'RTXMFG-UI.ini'
-            if (-not (Test-Path -LiteralPath $mfgRtIni -PathType Leaf)) {
-                [System.IO.File]::WriteAllText($mfgRtIni, "[RTXMFG]`r`nFollowGameMode=1`r`n", [System.Text.UTF8Encoding]::new($false))
-            } else {
-                $rtTxt = [System.IO.File]::ReadAllText($mfgRtIni, [System.Text.UTF8Encoding]::new($false))
-                if ($rtTxt -notmatch '(?m)^FollowGameMode\s*=\s*1\s*$') {
-                    $rtNew = if ($rtTxt -match '(?m)^FollowGameMode\s*=') { [regex]::Replace($rtTxt, '(?m)^FollowGameMode\s*=.*', 'FollowGameMode=1') } else { $rtTxt + "`r`n[RTXMFG]`r`nFollowGameMode=1`r`n" }
-                    [System.IO.File]::WriteAllText($mfgRtIni, $rtNew, [System.Text.UTF8Encoding]::new($false))
-                }
-            }
             $mfgJson = Join-Path $vodkaDir 'RTXMFG-Universal.json'
-            if (Test-Path -LiteralPath $mfgJson -PathType Leaf) {
-                $mj = [System.IO.File]::ReadAllText($mfgJson, [System.Text.UTF8Encoding]::new($false))
-                if ($mj -match '"followGame"\s*:\s*false' -or $mj -match '"mode"\s*:\s*"fixed"') {
-                    [System.IO.File]::WriteAllText($mfgJson, '{"followGame":true,"mode":"game","multiplier":0,"dynamicTargetFrameRate":0,"dlssgPreset":0,"dlssgDefaults":1,"vsyncMode":0,"reflexFrameLimitFps":0,"generatedOnlyDebug":false,"intervalLogging":false,"version":13}', [System.Text.UTF8Encoding]::new($false))
+            if ($fgFixedMult -ge 5) {
+                [System.IO.File]::WriteAllText($mfgRtIni, "[RTXMFG]`r`nFollowGameMode=0`r`n", [System.Text.UTF8Encoding]::new($false))
+                [System.IO.File]::WriteAllText($mfgJson, ('{"followGame":false,"mode":"fixed","multiplier":' + $fgFixedMult + ',"dynamicTargetFrameRate":0,"dlssgPreset":0,"dlssgDefaults":1,"vsyncMode":0,"reflexFrameLimitFps":0,"generatedOnlyDebug":false,"intervalLogging":false,"version":13}'), [System.Text.UTF8Encoding]::new($false))
+                $env:LARP_FRAME_GENERATION = '4x'
+            } else {
+                if (-not (Test-Path -LiteralPath $mfgRtIni -PathType Leaf)) {
+                    [System.IO.File]::WriteAllText($mfgRtIni, "[RTXMFG]`r`nFollowGameMode=1`r`n", [System.Text.UTF8Encoding]::new($false))
+                } else {
+                    $rtTxt = [System.IO.File]::ReadAllText($mfgRtIni, [System.Text.UTF8Encoding]::new($false))
+                    if ($rtTxt -notmatch '(?m)^FollowGameMode\s*=\s*1\s*$') {
+                        $rtNew = if ($rtTxt -match '(?m)^FollowGameMode\s*=') { [regex]::Replace($rtTxt, '(?m)^FollowGameMode\s*=.*', 'FollowGameMode=1') } else { $rtTxt + "`r`n[RTXMFG]`r`nFollowGameMode=1`r`n" }
+                        [System.IO.File]::WriteAllText($mfgRtIni, $rtNew, [System.Text.UTF8Encoding]::new($false))
+                    }
+                }
+                if (Test-Path -LiteralPath $mfgJson -PathType Leaf) {
+                    $mj = [System.IO.File]::ReadAllText($mfgJson, [System.Text.UTF8Encoding]::new($false))
+                    if ($mj -match '"followGame"\s*:\s*false' -or $mj -match '"mode"\s*:\s*"fixed"') {
+                        [System.IO.File]::WriteAllText($mfgJson, '{"followGame":true,"mode":"game","multiplier":0,"dynamicTargetFrameRate":0,"dlssgPreset":0,"dlssgDefaults":1,"vsyncMode":0,"reflexFrameLimitFps":0,"generatedOnlyDebug":false,"intervalLogging":false,"version":13}', [System.Text.UTF8Encoding]::new($false))
+                    }
                 }
             }
         } catch {}
         $env:LARP_MFG_UNLOCKER = $mfgDll
+    } elseif ($isNvidia -and $fgFixedMult -ge 5 -and -not $env:LARP_FRAME_GENERATION) {
+        $env:LARP_FRAME_GENERATION = '4x'
     }
 } else {
     # AMD Radeon: NVIDIA yollari kesinlikle kapali ve gizli kalir
@@ -212,6 +267,7 @@ if (Test-Path -LiteralPath $userPs1 -PathType Leaf) {
     Set-Location -LiteralPath $here
 }
 
+Remove-Item Env:LARP_FRAME_RATE -ErrorAction SilentlyContinue
 # Kozmos launcher AYARLAR (kozmos\kozmos.ini): user.ps1'den sonra uygulanir ve onu ezer.
 $kzIni = Join-Path $here 'kozmos\kozmos.ini'
 $kzProfil = 'varsayilan'
@@ -242,8 +298,19 @@ if (Test-Path -LiteralPath $kzIni -PathType Leaf) {
         # Kozmos Cekirdek: F10 menusunun dili
         if ($kzDil) { $env:KOZMOS_DIL = $kzDil }
         if (-not $env:LARP_OVERLAY_THEME) { $env:LARP_OVERLAY_THEME = 'obsidian;bg=#0b0c0f;bg-elevated=#13151a;surface=#191c23;surface-hover=#222631;border=#232731;border-strong=#353b4a;fg=#f2f4f8;fg-muted=#98a0ae;fg-subtle=#626a78;accent=#dfaa62;accent-fg=#0b0c0f;ok=#4ac986;warn=#dfaa62;danger=#e05662' }
-        # Kozmos Ayarlar menusunun tusu (cekirdek; verilmezse F10)
-        if ($kzCfg['ayar_tusu'] -match '^f([1-9]|1[0-2])$') { $env:KOZMOS_AYAR_TUSU = $kzCfg['ayar_tusu'] } else { $env:KOZMOS_AYAR_TUSU = 'f10' }
+        # Kozmos Ayarlar menusunun tusu (standart: F10; eski f12 otomatik duzeltilir)
+        if ($kzCfg['ayar_tusu'] -match '^f([1-9]|1[0-1])$' -and $kzCfg['ayar_tusu'] -ne 'f12') {
+            $env:KOZMOS_AYAR_TUSU = $kzCfg['ayar_tusu']
+        } else {
+            $env:KOZMOS_AYAR_TUSU = 'f10'
+            if ($kzCfg['ayar_tusu'] -eq 'f12') {
+                try {
+                    $kziRaw = [System.IO.File]::ReadAllText($kzIni, [System.Text.Encoding]::UTF8)
+                    $kziNew = [regex]::Replace($kziRaw, '(?im)^ayar_tusu\s*=\s*f12\s*$', 'ayar_tusu=f10')
+                    if ($kziNew -ne $kziRaw) { [System.IO.File]::WriteAllText($kzIni, $kziNew, [System.Text.UTF8Encoding]::new($false)) }
+                } catch {}
+            }
+        }
         # Kozmos performans denemeleri (kozmos.ini [performans]): yalniz izin verilen cekirdek ayarlari.
         # Bos ya da 'varsayilan' olan ayar cekirdegin kendi secimine birakilir.
         foreach ($kzK in @('larp_thin_threads', 'larp_subrender_workers', 'larp_pipeline_workers', 'larp_in_world_pipeline_workers',
@@ -260,24 +327,11 @@ if (Test-Path -LiteralPath $kzIni -PathType Leaf) {
             }
         }
         if ($kzCfg['performans_profili'] -match '^[a-z0-9_-]{1,24}$') { $kzProfil = $kzCfg['performans_profili'] }
-        $kzAlt = $kzCfg['altyazi']
-        $kzDub = $kzCfg['dublaj']
-        $trIni = Join-Path $vodkaDir 'tr_yama\tr_yama.ini'
-        if ((Test-Path -LiteralPath $trIni -PathType Leaf) -and ($kzAlt -or $kzDil)) {
-            $wantSub = ($kzAlt -eq 'tr') -or ((-not $kzAlt -or $kzAlt -eq 'auto') -and $kzDil -eq 'tr-tr')
-            $subVal = if ($wantSub) { '1' } else { '0' }
-            $trTxt = [System.IO.File]::ReadAllText($trIni, [System.Text.Encoding]::UTF8)
-            if ($trTxt -match '(?m)^enabled\s*=\s*\d+') {
-                $newTr = [regex]::Replace($trTxt, '(?m)^enabled\s*=\s*\d+', "enabled = $subVal")
-                if ($newTr -ne $trTxt) { [System.IO.File]::WriteAllText($trIni, $newTr, [System.Text.UTF8Encoding]::new($false)) }
-            }
-        }
-        $wantDub = ($kzDub -eq 'tr') -or ((-not $kzDub -or $kzDub -eq 'auto') -and $kzDil -eq 'tr-tr')
+        # Dublaj ve Altyazi modlari artik bagimsiz olarak MODLAR ekranindan (kozmos\state\mod-toggles.ini) yonetilir.
+        # KozmosRpfMods.dll kendi icinde [Mods] dublaj/police/vehicles degerlerini okur; .off yapilmis eski kopyayi geri yukle.
         $rpfOn = Join-Path $here 'mods\KozmosRpfMods.dll'
         $rpfOff = Join-Path $here 'mods\KozmosRpfMods.dll.off'
-        if ((-not $wantDub) -and (Test-Path -LiteralPath $rpfOn -PathType Leaf)) {
-            Move-Item -LiteralPath $rpfOn -Destination $rpfOff -Force
-        } elseif ($wantDub -and (Test-Path -LiteralPath $rpfOff -PathType Leaf) -and -not (Test-Path -LiteralPath $rpfOn -PathType Leaf)) {
+        if ((Test-Path -LiteralPath $rpfOff -PathType Leaf) -and -not (Test-Path -LiteralPath $rpfOn -PathType Leaf)) {
             Move-Item -LiteralPath $rpfOff -Destination $rpfOn -Force
         }
     } catch {
@@ -316,15 +370,34 @@ if (Test-Path -LiteralPath $vodkaBind -PathType Leaf) {
     }
 }
 
-# Kozmos Menu: prevent startup first-person lock and ensure V keybind is present
+# Kozmos Menu: standardize F-keys, theme, and prevent startup first-person lock across all users
 $kmSettings = Join-Path $here 'mods\KozmosMenu\settings.ini'
 if (Test-Path -LiteralPath $kmSettings -PathType Leaf) {
     try {
         $kmRaw = [System.IO.File]::ReadAllText($kmSettings, [System.Text.Encoding]::UTF8)
         $kmNew = [regex]::Replace($kmRaw, '(?im)^[ \t]*remember\.player\.First Person\s*=.*\r?\n?', '')
-        if ($kmNew -notmatch '(?im)^\s*first_person_key\s*=') {
-            if ($kmNew.Length -gt 0 -and -not $kmNew.EndsWith("`n")) { $kmNew += "`r`n" }
-            $kmNew += "first_person_key=V`r`n"
+        $kmDefaults = @(
+            @('theme_file', 'kozmos.ini'),
+            @('menu_key', 'F4'),
+            @('noclip_key', 'F1'),
+            @('ghost_key', 'F11'),
+            @('clean_key', 'none'),
+            @('first_person_key', 'none')
+        )
+        foreach ($kv in $kmDefaults) {
+            $k = $kv[0]; $v = $kv[1]
+            if ($kmNew -match "(?im)^\s*$k\s*=") {
+                if ($k -eq 'theme_file') {
+                    $kmNew = [regex]::Replace($kmNew, "(?im)^\s*$k\s*=.*$", "$k=$v")
+                } elseif ($k -eq 'first_person_key') {
+                    $kmNew = [regex]::Replace($kmNew, "(?im)^\s*$k\s*=\s*(auto|v)\s*$", "$k=$v")
+                } else {
+                    $kmNew = [regex]::Replace($kmNew, "(?im)^\s*$k\s*=\s*auto\s*$", "$k=$v")
+                }
+            } else {
+                if ($kmNew.Length -gt 0 -and -not $kmNew.EndsWith("`n")) { $kmNew += "`r`n" }
+                $kmNew += "$k=$v`r`n"
+            }
         }
         if ($kmNew -ne $kmRaw) {
             [System.IO.File]::WriteAllText($kmSettings, $kmNew, [System.Text.UTF8Encoding]::new($false))
@@ -398,49 +471,61 @@ try {
     if ($opt['stream_budget'] -eq 'default') {
         if ($vramGB -gt 0 -and $vramGB -le 6.5) { $opt['stream_budget'] = '3000' }
         elseif ($vramGB -gt 0 -and $vramGB -le 8.6) { $opt['stream_budget'] = if ($isLowRam) { '3600' } else { '4200' } }
-        elseif ($vramGB -gt 0 -and $vramGB -le 10.6) { $opt['stream_budget'] = if ($isLowRam) { '4400' } else { '5000' } }
-        elseif ($vramGB -gt 0 -and $vramGB -le 12.6) { $opt['stream_budget'] = if ($isLowRam) { '4800' } else { '5600' } }
-        elseif ($isLowRam) { $opt['stream_budget'] = '5200' }
+        elseif ($vramGB -gt 0 -and $vramGB -le 10.8) { $opt['stream_budget'] = if ($isLowRam) { '4600' } else { '5200' } }
+        elseif ($vramGB -gt 0 -and $vramGB -le 12.8 -and $isLowRam) { $opt['stream_budget'] = '5600' }
     }
-    # Tum sistemler icin hizli surus yol/doku "patates olma" korumasi (VODKA 0.8.1 VRAM/RAM baskisinda otomatik geri cekilir)
-    if (-not $env:LARP_DSTORAGE_PRIORITY) { $env:LARP_DSTORAGE_PRIORITY = 'match' }
-    if (-not $env:LARP_ADAPTIVE_MIP_LIMITS) { $env:LARP_ADAPTIVE_MIP_LIMITS = '1' }
-    if ($cpuThreads -ge 12 -and -not $env:LARP_DSTORAGE_WORKERS) { $env:LARP_DSTORAGE_WORKERS = '4' }
+    # Adaptif mip korumasi yalnizca dusuk VRAM (<=8.6 GB) veya dusuk RAM (<=17 GB) sistemlerde acilir;
+    # 12-24 GB kartlarda yol/zemin dokulari hicbir zaman gereksiz bulaniklasmaz.
+    if (-not $env:LARP_ADAPTIVE_MIP_LIMITS -and ($isLowVram -or $isLowRam)) { $env:LARP_ADAPTIVE_MIP_LIMITS = '1' }
+    # VODKA 0.9.2 DirectStorage iyilestirmeleri: surus sirasinda FIFO kuyruk ve bekleyen okuma korumasi acik,
+    # multi-saniye donma yapan disk zlib yazimi varsayilan olarak kapali tutulur (yalniz kullanici isterse cap verilir).
+    if (-not $env:LARP_DSTORAGE_BARRIER_PRIO) { $env:LARP_DSTORAGE_BARRIER_PRIO = '1' }
+    if (-not $env:LARP_DSTORAGE_SHIELD) { $env:LARP_DSTORAGE_SHIELD = '1' }
+    if ($env:LARP_DSTORAGE_STORE_ZLIB -eq '1' -and -not $env:LARP_DSTORAGE_ZLIB_CAP_MB) {
+        $cacheFreeGB = 0.0
+        try {
+            $cacheQual = Split-Path -Qualifier $env:LARP_CACHE_DIR
+            if ($cacheQual) {
+                $di = [System.IO.DriveInfo]::new($cacheQual)
+                if ($di.IsReady) { $cacheFreeGB = [double]$di.AvailableFreeSpace / 1GB }
+            }
+        } catch {}
+        if ($cacheFreeGB -ge 60.0) { $env:LARP_DSTORAGE_ZLIB_CAP_MB = '16384' }
+        elseif ($cacheFreeGB -ge 35.0) { $env:LARP_DSTORAGE_ZLIB_CAP_MB = '12288' }
+        else { $env:LARP_DSTORAGE_ZLIB_CAP_MB = '8192' }
+    }
+    # DirectStorage akis isci sayisi: 10..12 is parcacikli ve >=22 GB RAM sistemlerde 2 yerine 4 isci (1-2 sn model/yol pop-in engeli)
+    if (-not $env:LARP_DSTORAGE_WORKERS -and $cpuThreads -ge 10 -and $cpuThreads -le 12 -and $ramGB -ge 22.0) {
+        $env:LARP_DSTORAGE_WORKERS = '4'
+    }
     # Streamline DLSS-G / FG aktifken LARP_VSYNC=1'in 101ms flipMetering kilitlenmesini engelle
     if ($settingsText -match '(?m)^\s*frame_generation\s*=\s*(?:2x|3x|4x|5x|6x)\b') {
         Remove-Item Env:LARP_VSYNC -ErrorAction SilentlyContinue
     }
-    if ($vramGB -gt 0 -and $vramGB -le 10.6) {
+    if ($vramGB -gt 0 -and $vramGB -le 8.6) {
         Remove-Item Env:LARP_KEPT_MIPS_MB -ErrorAction SilentlyContinue
     }
-    # RAM katmani: dusuk RAM'de sanal bellek baskisini dusur, orta/yuksek RAM'de akis onbellegini koru
-    $freeRamGB = 0.0
-    try {
-        $osMem = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($osMem -and $osMem.FreePhysicalMemory) { $freeRamGB = [double]$osMem.FreePhysicalMemory / 1MB }
-    } catch {}
+    # RAM katmani: <=17.5 GB sistemlerde sadece cizilmis PSO'lari RAM'de tut (sayfalama takilmasini onler)
+    if (-not $env:LARP_PRELOAD_NO_DEPTH -and $ramGB -gt 0 -and $ramGB -le 17.5) {
+        $env:LARP_PRELOAD_NO_DEPTH = 'drawn'
+    }
     if ($isLowRam) {
         if (-not $env:LARP_HOST_RAM_FLOOR_MB) { $env:LARP_HOST_RAM_FLOOR_MB = '768' }
-        if (-not $env:LARP_DSTORAGE_ZLIB_CAP_MB) { $env:LARP_DSTORAGE_ZLIB_CAP_MB = '3072' }
-        if (-not $env:LARP_INFLATE_CACHE_MB) { $env:LARP_INFLATE_CACHE_MB = '192' }
-        if (-not $env:LARP_UPLOAD_HEAP_RETAIN) { $env:LARP_UPLOAD_HEAP_RETAIN = '0' }
     } elseif ($isMidRam) {
         if (-not $env:LARP_HOST_RAM_FLOOR_MB) { $env:LARP_HOST_RAM_FLOOR_MB = '640' }
-        if (-not $env:LARP_DSTORAGE_ZLIB_CAP_MB) { $env:LARP_DSTORAGE_ZLIB_CAP_MB = '4096' }
-        if (-not $env:LARP_INFLATE_CACHE_MB) { $env:LARP_INFLATE_CACHE_MB = '512' }
     } else {
         if (-not $env:LARP_HOST_RAM_FLOOR_MB) { $env:LARP_HOST_RAM_FLOOR_MB = '512' }
-        if (-not $env:LARP_DSTORAGE_ZLIB_CAP_MB) { $env:LARP_DSTORAGE_ZLIB_CAP_MB = '6144' }
-        if (-not $env:LARP_INFLATE_CACHE_MB) { $env:LARP_INFLATE_CACHE_MB = '1024' }
     }
-    # CPU cekirdek/is parcacigi katmani: VODKA 0.8.1 varsayilan deferred-list ve dinamik LPT zamanlayicisi korunur
-    # (eski LARP_DEFER_LISTS=0, LARP_SUBRENDER_WORKERS=4 ve LARP_THIN_STREAM_YIELD=1 hizli suruste yavaslatiyordu)
+    # CPU cekirdek/is parcacigi katmani: 12T sistemlerde 6 thin + 6 subrender cekirdek doygunlugunu (thin_wait_ms 12-46ms) engelle
     if ($cpuThreads -le 8) {
         if (-not $env:LARP_IN_WORLD_PIPELINE_WORKERS) { $env:LARP_IN_WORLD_PIPELINE_WORKERS = '2' }
         if (-not $env:LARP_THIN_LARGEST_FIRST) { $env:LARP_THIN_LARGEST_FIRST = '1' }
     } elseif ($cpuThreads -le 12) {
-        if (-not $env:LARP_IN_WORLD_PIPELINE_WORKERS) { $env:LARP_IN_WORLD_PIPELINE_WORKERS = '3' }
+        if (-not $env:LARP_THIN_THREADS) { $env:LARP_THIN_THREADS = '4' }
+        if (-not $env:LARP_IN_WORLD_PIPELINE_WORKERS) { $env:LARP_IN_WORLD_PIPELINE_WORKERS = '2' }
         if (-not $env:LARP_THIN_LARGEST_FIRST) { $env:LARP_THIN_LARGEST_FIRST = '1' }
+    } else {
+        if (-not $env:LARP_IN_WORLD_PIPELINE_WORKERS) { $env:LARP_IN_WORLD_PIPELINE_WORKERS = '3' }
     }
     if ($isAmd) {
         Remove-Item Env:LARP_DLSS_PATH, Env:LARP_STREAMLINE_DIR, Env:LARP_MFG_UNLOCKER, Env:LARP_REFLEX, Env:LARP_DLSS_PRESET, Env:LARP_DLSS_INT8 -ErrorAction SilentlyContinue
@@ -493,13 +578,51 @@ try {
             }
         }
     }
-    # settings.ini akis korumasi: series-x'te vehicle_hd_count=2 kalmis ise yukselt; lod_scale/grass_lod=1.5'i 1'e cek
+    # Tek seferlik Series X dengeli performans gecisi (sonraki kullanici F10/Launcher ayarlari korunur)
+    $perfV2Flag = Join-Path $here 'kozmos\state\perf-profile-v2.ok'
+    if (($isLowVram -or $isLowRam -or $isAmd) -and (Test-Path -LiteralPath $settingsIni -PathType Leaf) -and -not (Test-Path -LiteralPath $perfV2Flag -PathType Leaf)) {
+        try {
+            $bakPath = "$settingsIni.pre_perfv2.bak"
+            if (-not (Test-Path -LiteralPath $bakPath -PathType Leaf)) {
+                Copy-Item -LiteralPath $settingsIni -Destination $bakPath -Force
+            }
+            $stRaw = [System.IO.File]::ReadAllText($settingsIni, [System.Text.Encoding]::UTF8)
+            $stNew = $stRaw
+            $perfCaps = @(
+                @('rt_directional_shadows', 'high', 'low'),
+                @('rt_local_shadows', 'high', 'low'),
+                @('reflection_quality', 'high', 'low'),
+                @('global_illumination_quality', 'high', 'medium'),
+                @('lighting_quality', 'high', 'medium'),
+                @('particle_quality', 'high', 'medium'),
+                @('subsurface_scatter_quality', 'high', 'medium'),
+                @('pom_quality', 'high', 'medium'),
+                @('tree_quality', 'high', 'medium'),
+                @('imposter_quality', 'high', 'medium'),
+                @('shadow_alpha_shadow_quality', 'high', 'medium'),
+                @('volumetrics_lighting_quality', 'high', 'medium'),
+                @('timecycle_quality', 'high', 'medium'),
+                @('rt_dynamic_shadows', 'on', 'off'),
+                @('lod_scale', '1\.5', '1'),
+                @('grass_lod', '1\.5', '1')
+            )
+            foreach ($pc in $perfCaps) {
+                $stNew = [regex]::Replace($stNew, "(?m)^(\s*$($pc[0])\s*=\s*)$($pc[1])(\s*)$", "`${1}$($pc[2])`$2")
+            }
+            $stNew = [regex]::Replace($stNew, '(?m)^(\s*vehicle_hd_count\s*=\s*)[6-9](\s*)$', '${1}4$2')
+            if ($stNew -ne $stRaw) {
+                [System.IO.File]::WriteAllText($settingsIni, $stNew, [System.Text.UTF8Encoding]::new($false))
+            }
+            New-Item -ItemType Directory -Path (Split-Path -Parent $perfV2Flag) -Force | Out-Null
+            [System.IO.File]::WriteAllText($perfV2Flag, "ok`r`n", [System.Text.UTF8Encoding]::new($false))
+        } catch {}
+    }
+    # settings.ini akis korumasi: sadece cok dusuk (2) veya asiri (1.5) kalmis degerleri guvenli araliga al
     if (Test-Path -LiteralPath $settingsIni -PathType Leaf) {
         $stRaw = [System.IO.File]::ReadAllText($settingsIni, [System.Text.Encoding]::UTF8)
         $stNew = $stRaw
         if ($console -eq 'series-x' -and $vramGB -ge 8.8) {
-            $targetHd = if ($vramGB -ge 10.0) { '8' } else { '6' }
-            $stNew = [regex]::Replace($stNew, '(?m)^vehicle_hd_count\s*=\s*2\s*$', "vehicle_hd_count = $targetHd")
+            $stNew = [regex]::Replace($stNew, '(?m)^vehicle_hd_count\s*=\s*2\s*$', 'vehicle_hd_count = 4')
         }
         if ($cpuThreads -le 12 -or ($vramGB -gt 0 -and $vramGB -le 12.6)) {
             $stNew = [regex]::Replace($stNew, '(?m)^lod_scale\s*=\s*1\.5\s*$', 'lod_scale = 1')
@@ -512,16 +635,6 @@ try {
 } catch {}
 $args_ = @('run', "`"$title`"", '--execute', '--console', $console)
 if ($opt['stream_budget'] -ne 'default') { $args_ += @('--stream-budget', $opt['stream_budget']) }
-# Kozmos: shader hazirligi (kozmos.ini [motor] shader_hazirlik = full / balanced / fast). Pipeline'lar oyun
-# baslamadan hazirlanir, oyun icinde derleme takilmasi olmaz. Cekirdek bu secenegi tanimiyorsa hic eklenmez.
-$kzPrep = 'full'
-if ($kzCfg -and $kzCfg['shader_hazirlik'] -match '^(full|balanced|fast)$') { $kzPrep = $kzCfg['shader_hazirlik'] }
-try {
-    $kzHelp = (& (Join-Path $vodkaDir 'vodka.exe') run --help 2>&1 | Out-String)
-    if ($kzHelp -match '--prepare-mode') { $args_ += @('--prepare-mode', $kzPrep) }
-} catch {
-    Write-Warning "shader_hazirlik: $($_.Exception.Message) The game starts all the same."
-}
 $ErrorActionPreference = 'Stop'
 $args_ += '--'
 if (-not $Intro) { $args_ += '-skipToIIS' }
@@ -531,10 +644,18 @@ Write-Host "Kozmos Cekirdek v$vodkaVer | game: $title, console: $console, res: $
 Write-Host "cache: $($env:LARP_CACHE_DIR) | mods: $($env:LARP_MODS_DIR)"
 Write-Host "log:  $log"
 Write-Host "performans profili: $kzProfil $($kzPerfSet -join ' ')"
-$p = Start-Process -FilePath (Join-Path $vodkaDir 'vodka.exe') -ArgumentList $args_ -NoNewWindow -PassThru `
-    -RedirectStandardOutput $log -RedirectStandardError "$log.err"
-$null = $p.Handle
-$p.WaitForExit()
+$kzExitCode = 1
+try {
+    $p = Start-Process -FilePath (Join-Path $vodkaDir 'vodka.exe') -ArgumentList $args_ -NoNewWindow -PassThru `
+        -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+    $null = $p.Handle
+    $p.WaitForExit()
+    $kzExitCode = $p.ExitCode
+} finally {
+    if ($kzOnlineActivated) {
+        Restore-KozmosSingleplayerMods
+    }
+}
 if (Test-Path -LiteralPath "$log.err") {
     Get-Content -LiteralPath "$log.err" | Add-Content -LiteralPath $log
     Remove-Item -LiteralPath "$log.err"
@@ -545,16 +666,16 @@ try {
     New-Item -ItemType Directory -Path $kzOlc -Force | Out-Null
     $kzStamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     Copy-Item -LiteralPath $log -Destination (Join-Path $kzOlc "${kzStamp}_${kzProfil}.log") -Force
-    Add-Content -LiteralPath (Join-Path $kzOlc 'index.txt') -Value "$kzStamp | profil=$kzProfil | cekirdek=$vodkaVer | cikis=$($p.ExitCode) | $($kzPerfSet -join ' ')" -Encoding ASCII
+    Add-Content -LiteralPath (Join-Path $kzOlc 'index.txt') -Value "$kzStamp | profil=$kzProfil | cekirdek=$vodkaVer | cikis=$kzExitCode | online=$Online | $($kzPerfSet -join ' ')" -Encoding ASCII
     Get-ChildItem -LiteralPath $kzOlc -Filter '*.log' | Sort-Object LastWriteTime -Descending | Select-Object -Skip 30 | Remove-Item -Force
 } catch {
     Write-Warning "kozmos olcum: $($_.Exception.Message)"
 }
-if ($amdMarkSafeOnExit -and $p.ExitCode -eq 0) {
+if ($amdMarkSafeOnExit -and $kzExitCode -eq 0) {
     try {
         New-Item -ItemType Directory -Path (Split-Path -Parent $amdSafeFlag) -Force | Out-Null
         [System.IO.File]::WriteAllText($amdSafeFlag, "ok`r`n", [System.Text.UTF8Encoding]::new($false))
     } catch {}
 }
-Write-Host "exit $($p.ExitCode)"
-exit $p.ExitCode
+Write-Host "exit $kzExitCode"
+exit $kzExitCode

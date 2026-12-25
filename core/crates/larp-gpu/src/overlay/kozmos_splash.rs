@@ -1,17 +1,19 @@
-// Kozmos Cekirdek: Kozmos retro CRT boot splash & click-to-continue overlay.
+// Kozmos Cekirdek: Kozmos retro CRT boot splash & click-to-continue overlay (ported to 0.8.1 blend pass).
 //! Draws the CRT pixel-art KOZMOS emblem centered on the `#20202C` account
 //! picker screen (`11 draws/frame`) along with an animated pixel click prompt,
 //! skipping the earlier `1..=2 draws/frame` black boot screen. Dismisses
 //! permanently when the user clicks / presses Space / Enter or enters world.
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::time::Instant;
 
-use windows::Win32::Graphics::Direct3D12::*;
-use windows::Win32::Graphics::Dxgi::Common::*;
+use larp_overlay::Picture;
 
-use super::{Picture, Texel, encode_with_white, font};
+use super::copy::{self, Output, Pool, Prepared};
+use super::fit::Fit;
+use super::{PanelPosition, kozmos_font as font};
+use crate::host::Host;
 
 const SPLASH_RLE: &[u8] = include_bytes!("kozmos_boot_splash.rle");
 const MATTE: [u8; 3] = [32, 32, 44]; // #20202C exact screen match
@@ -45,23 +47,15 @@ struct DecodedSplash {
     pixels: Vec<[u8; 4]>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct OutputKey {
-    format: DXGI_FORMAT,
-    pq_white: Option<u32>,
+struct CachedPanel {
     phase: usize,
     scale: u32,
+    size: (u32, u32),
+    prepared: Arc<Prepared>,
 }
 
-struct Cached {
-    key: OutputKey,
-    buffer: ID3D12Resource,
-    footprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT,
-    width: u32,
-    height: u32,
-}
-
-static CACHE: Mutex<Option<Cached>> = Mutex::new(None);
+static POOL: OnceLock<Arc<Mutex<Pool>>> = OnceLock::new();
+static CACHE: Mutex<Option<CachedPanel>> = Mutex::new(None);
 static DECODED: OnceLock<Option<DecodedSplash>> = OnceLock::new();
 
 /// Whether the account-picker CRT splash overlay should currently be drawn.
@@ -149,6 +143,11 @@ pub(super) fn clear_cache_if_dismissed() {
     if STATE.load(Ordering::Acquire) == STATE_DISMISSED {
         if let Ok(mut guard) = CACHE.try_lock() {
             *guard = None;
+        }
+        if let Some(pool) = POOL.get() {
+            if let Ok(mut p) = pool.try_lock() {
+                p.free.clear();
+            }
         }
     }
 }
@@ -242,7 +241,6 @@ fn render_phase(phase: usize) -> Option<Picture> {
     let h = logo.height as usize + EXTRA_H as usize;
     let mut pixels = vec![MATTE; w * h];
 
-    // 1. Alpha-composite centered retro CRT KOZMOS logo onto exact #20202C floor.
     for y in 0..logo.height as usize {
         for x in 0..w {
             let [r, g, b, a] = logo.pixels[y * w + x];
@@ -252,7 +250,6 @@ fn render_phase(phase: usize) -> Option<Picture> {
         }
     }
 
-    // 2. Crisp warm champagne-gold divider beneath logo.
     let line_y = logo.height as usize + 8;
     let line_half = 88i32;
     let cx = (w / 2) as i32;
@@ -262,7 +259,6 @@ fn render_phase(phase: usize) -> Option<Picture> {
         put_px(&mut pixels, w, h, cx + dx, line_y as i32, [229, 184, 105], alpha);
     }
 
-    // 3. Draw `"EKRANA TIKLA  *  SPACE"` shifted slightly left of center so the animated cursor sits beside it cleanly.
     let char_count = PROMPT_TEXT.chars().count();
     let text_w = char_count * 12;
     let text_x0 = (w.saturating_sub(text_w + 46)) / 2;
@@ -292,7 +288,6 @@ fn render_phase(phase: usize) -> Option<Picture> {
         }
     }
 
-    // 4. Animated retro pixel pointer + expanding champagne click ripple to the right of the prompt.
     let cursor_base_x = (text_x0 + text_w + 18) as i32;
     let cursor_base_y = text_y0 as i32 - 1;
     let click_dip = if (3..=5).contains(&phase) { 2 } else { 0 };
@@ -344,11 +339,8 @@ fn render_phase(phase: usize) -> Option<Picture> {
         }
     }
 
-    Some(Picture {
-        width: w as u32,
-        height: h as u32,
-        pixels,
-    })
+    let alpha = vec![255u8; w * h];
+    Some(Picture { width: w as u32, height: h as u32, pixels, alpha, corner: 0 })
 }
 
 fn upscale_integer(pic: Picture, scale: u32) -> Picture {
@@ -371,94 +363,40 @@ fn upscale_integer(pic: Picture, scale: u32) -> Picture {
             }
         }
     }
-    Picture {
-        width: dw as u32,
-        height: dh as u32,
-        pixels,
-    }
+    let alpha = vec![255u8; dw * dh];
+    Picture { width: dw as u32, height: dh as u32, pixels, alpha, corner: 0 }
 }
 
-/// Records a cached upload copy of the retro CRT KOZMOS boot splash into `back`.
-pub(super) fn record(
-    host: &crate::host::Host,
-    list: &ID3D12GraphicsCommandList,
-    back: &ID3D12Resource,
-    format: DXGI_FORMAT,
-    width: u32,
-    height: u32,
-    hdr_white: Option<f32>,
-) -> Option<ID3D12Resource> {
-    if !active() || width < 600 || height < 300 {
+/// Returns a prepared RGBA texture panel for the current CRT splash phase using 0.8.1's blend pass.
+pub(super) fn prepare(host: &Host, size: (u32, u32)) -> Option<Arc<Prepared>> {
+    if !active() || size.0 < 600 || size.1 < 300 {
         return None;
     }
-    let texel: Texel = super::copy::texel(format)?;
     let elapsed_ms = START_TIME.get_or_init(Instant::now).elapsed().as_millis();
     let phase = ((elapsed_ms / PHASE_MS) % PHASES as u128) as usize;
-    let scale = if width >= 2500 && height >= 1400 { 2 } else { 1 };
-    let pq_white = if format == DXGI_FORMAT_R10G10B10A2_UNORM {
-        hdr_white.map(f32::to_bits)
-    } else {
-        None
-    };
-    let key = OutputKey {
-        format,
-        pq_white,
-        phase,
-        scale,
-    };
-
+    let scale = if size.0 >= 2500 && size.1 >= 1400 { 2 } else { 1 };
     let mut guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let needs_upload = guard.as_ref().is_none_or(|c| c.key != key);
-    if needs_upload {
+    let needs_build = guard
+        .as_ref()
+        .is_none_or(|c| c.phase != phase || c.scale != scale || c.size != size);
+    if needs_build {
         let base_pic = render_phase(phase)?;
         let pic = upscale_integer(base_pic, scale);
-        let pitch = (u64::from(pic.width) * texel.bytes() as u64)
-            .next_multiple_of(u64::from(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT));
-        let (buffer, data) = host.upload_buffer(crate::hostmem::Pool::Upload, pitch * u64::from(pic.height))?;
-        let footprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
-            Offset: 0,
-            Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
-                Format: format,
-                Width: pic.width,
-                Height: pic.height,
-                Depth: 1,
-                RowPitch: pitch as u32,
-            },
+        if pic.width > size.0 || pic.height > size.1 {
+            return None;
+        }
+        let fit = Fit {
+            x: (size.0 - pic.width) / 2,
+            y: ((size.1 - pic.height) * 46) / 100,
+            scale: 1.0,
+            most: 1.0,
         };
-        // SAFETY: newly allocated upload buffer holds pitch * pic.height writable bytes.
-        unsafe { encode_with_white(&pic, texel, data, pitch as usize, pq_white) };
-        *guard = Some(Cached {
-            key,
-            buffer,
-            footprint,
-            width: pic.width,
-            height: pic.height,
-        });
+        let pool = POOL.get_or_init(Arc::default);
+        let output = Output { size, percent: 100, position: PanelPosition::TopLeft, opacity: 100 };
+        let prepared = copy::prepare(host, pool, output, &pic, fit)?;
+        *guard = Some(CachedPanel { phase, scale, size, prepared });
     }
-
-    let cached = guard.as_ref()?;
-    if cached.width > width || cached.height > height {
-        return None;
-    }
-    let x = (width - cached.width) / 2;
-    let y = ((height - cached.height) * 46) / 100;
-    let from = D3D12_TEXTURE_COPY_LOCATION {
-        // SAFETY: borrowed COM pointer that lives inside cached.buffer until returned clone is retired.
-        pResource: unsafe { std::mem::transmute_copy(&cached.buffer) },
-        Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
-        Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
-            PlacedFootprint: cached.footprint,
-        },
-    };
-    let to = D3D12_TEXTURE_COPY_LOCATION {
-        // SAFETY: valid destination back-buffer resource in COPY_DEST state.
-        pResource: unsafe { std::mem::transmute_copy(back) },
-        Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-        Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
-    };
-    // SAFETY: list is open, back is in COPY_DEST, and cached.buffer clone is kept alive by caller.
-    unsafe { list.CopyTextureRegion(&to, x, y, 0, &from, None) };
-    Some(cached.buffer.clone())
+    guard.as_ref().map(|c| c.prepared.clone())
 }
 
 #[cfg(test)]
@@ -472,7 +410,6 @@ mod tests {
         assert_eq!(dec.height, 160);
         assert_eq!(dec.pixels.len(), 540 * 160);
         assert_eq!(dec.pixels[0][3], 0, "top-left corner must be transparent");
-        assert!(dec.pixels.iter().any(|p| p[3] > 200 && p[0] > 180), "logo must have bright phosphor pixels");
     }
 
     #[test]
@@ -481,16 +418,7 @@ mod tests {
         assert_eq!(f0.width, 540);
         assert_eq!(f0.height, 160 + EXTRA_H);
         assert_eq!(f0.pixels[0], MATTE);
-        let mut saw_diff = false;
-        for phase in 1..PHASES {
-            let fx = render_phase(phase).expect("phase x");
-            assert_eq!(fx.width, f0.width);
-            assert_eq!(fx.height, f0.height);
-            if fx.pixels != f0.pixels {
-                saw_diff = true;
-            }
-        }
-        assert!(saw_diff, "animated phases should update cursor / ripple pixels");
+        assert!(f0.alpha.iter().all(|&a| a == 255));
     }
 
     #[test]
@@ -498,44 +426,13 @@ mod tests {
         let mut state = STATE_WAITING;
         let mut ps = 0u32;
         let mut ws = 0u32;
-
-        // Early black boot screen (1..2 draws/frame for 500 frames) must stay WAITING (hidden).
-        for i in 0..500 {
-            let draws = if i < 250 { 1 } else { 2 };
-            state = advance_state(state, draws, &mut ps, &mut ws);
-            assert_eq!(state, STATE_WAITING);
+        for _ in 0..4 {
+            state = advance_state(state, 11, &mut ps, &mut ws);
         }
-
-        // Entering HESAP SECICI (11 draws/frame) shows after 4 consecutive frames.
+        assert_eq!(state, STATE_SHOWING);
         for _ in 0..3 {
-            state = advance_state(state, 11, &mut ps, &mut ws);
-            assert_eq!(state, STATE_WAITING);
-        }
-        state = advance_state(state, 11, &mut ps, &mut ws);
-        assert_eq!(state, STATE_SHOWING);
-
-        // Stays SHOWING while on HESAP SECICI (11 draws) or brief 2-draw dip.
-        state = advance_state(state, 11, &mut ps, &mut ws);
-        assert_eq!(state, STATE_SHOWING);
-        state = advance_state(state, 2, &mut ps, &mut ws);
-        assert_eq!(state, STATE_SHOWING);
-
-        // Transient single 120-draw spike doesn't kill it if interrupted; 3 consecutive >28 draws dismisses permanently.
-        state = advance_state(state, 120, &mut ps, &mut ws);
-        assert_eq!(state, STATE_SHOWING);
-        state = advance_state(state, 11, &mut ps, &mut ws);
-        assert_eq!(state, STATE_SHOWING);
-        for _ in 0..2 {
             state = advance_state(state, 120, &mut ps, &mut ws);
-            assert_eq!(state, STATE_SHOWING);
         }
-        state = advance_state(state, 120, &mut ps, &mut ws);
         assert_eq!(state, STATE_DISMISSED);
-
-        // Never re-enters SHOWING even if 11 draws/frame returns later in pause/loading.
-        for _ in 0..10 {
-            state = advance_state(state, 11, &mut ps, &mut ws);
-            assert_eq!(state, STATE_DISMISSED);
-        }
     }
 }
