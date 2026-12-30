@@ -47,7 +47,7 @@ PY
 
 echo "============================================================"
 echo "  KOZMOS LINUX KURULUM SIHIRBAZI v1.1.5 (CachyOS / Arch / SteamOS)"
-echo "  Altyapi: Kozmos Cekirdek 0.9.2-kozmos2 (VODKA v0.9.2, GPL-3.0)"
+echo "  Altyapi: Kozmos Cekirdek 1.1.4-kozmos1 (VODKA v1.1.4, GPL-3.0)"
 echo "============================================================"
 echo ""
 
@@ -309,7 +309,7 @@ cat > "$desktop_dir/kozmos-gta6.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Kozmos Launcher (Linux)
-Comment=Kozmos Cekirdek 0.9.2-kozmos1 + Turkce Altyazi ve Modlar
+Comment=Kozmos Cekirdek 1.1.4-kozmos1 + Turkce Altyazi ve Modlar
 Exec="$KOZMOS_ROOT/kozmos-baslat.sh"
 Icon=$KOZMOS_ROOT/kozmos-gta6.png
 Terminal=true

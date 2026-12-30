@@ -12,7 +12,7 @@ ID = "aaaaaaaaaaaa-20261216112233"
 SHADOW = "191ecaed66eea3b1.compute.dxil"
 
 def pack(dist):
-    root = dist / "vodka-win64"
+    root = dist / "vodka-continued-win64"
     with zipfile.ZipFile(dist / ZIP, "w") as archive:
         for file in proof.tree(root):
             archive.write(file, file.relative_to(root).as_posix())
@@ -21,7 +21,7 @@ def pack(dist):
     return dist / ZIP
 
 def distribution(dist):
-    root = dist / "vodka-win64"
+    root = dist / "vodka-continued-win64"
     dist.mkdir()
     f.package(root)
     for name in STATIC:
@@ -77,14 +77,14 @@ class Release(Offline):
         for call in suite.call_args_list:
             name, _, _, env, _ = call.args
             if name == "v072_cache_compat":
-                self.assertEqual(env[key], str(self.root / "vodka-win64/shader-replace"))
+                self.assertEqual(env[key], str(self.root / "vodka-continued-win64/shader-replace"))
             else:
                 self.assertNotIn(key, env)
 
     def test_release_failures_name_check(self):
         dist = self.root / "dist"
         archive = distribution(dist)
-        tree = dist / "vodka-win64"
+        tree = dist / "vodka-continued-win64"
         for name in ("README.md", "CHANGELOG.md", "LICENSE"):
             shutil.copyfile(REPO / name, tree / name)
         pack(dist)
@@ -101,11 +101,12 @@ class Release(Offline):
                     "mode=Full\nprepared 2/3 shaders (1 cached, 1 newly translated, 2 pipelines, 1 skipped)")
             f.rehash(folder, doc)
             return ref(folder / "evidence.json")
-        placeholder = ref(dist / SETUP)
+        placeholder = ref(tree / "README.md")
         prep = recording(1, "prepare")
         prime = recording(2, "prime")
         pair = dict(prime=prime, restart=prime)
-        payload = dict(package=pkg, profileLock=f.profile(), zip=ref(archive), setup=placeholder, checksums=ref(dist / "SHA256SUMS.txt"),
+        payload = dict(package=pkg, profileLock=f.profile(), zip=ref(archive), setup=ref(dist / SETUP),
+                       checksums=ref(dist / "SHA256SUMS.txt"),
                        build=placeholder, prepare=prep, restarts=[pair], prologue=placeholder,
                        comparisons=[placeholder, placeholder], reviews=[placeholder])
         evidence, out = self.root / "input.json", self.root / "release.json"
@@ -118,11 +119,18 @@ class Release(Offline):
             self.assertEqual((code, doc["exitCode"], doc["verdict"]), (2, 2, "INVALID"))
             self.assertEqual(doc["reasons"], ["release/" + check], doc["checks"])
             self.assertEqual(doc["checks"][-1]["id"], check)
-        for file in (archive, tree / "vodka.exe", tree / "shader-replace/nvidia-od" / SHADOW):
+        for file in (archive, dist / SETUP, tree / "vodka-continued.exe", tree / "shader-replace/nvidia-od" / SHADOW):
             original = file.read_bytes()
             file.write_bytes(original + b"x")
             rejected(CASES["REBUILD"]["reason"])
             file.write_bytes(original)
+        extra = dist / "stale-setup.exe"
+        extra.write_bytes(b"fixture")
+        rejected("REBUILD")
+        extra.unlink()
+        (dist / SETUP).rename(extra)
+        rejected("REBUILD")
+        extra.rename(dist / SETUP)
         rejected(CASES["RESTART"]["reason"])
         pair.update(prime=recording(4, "prime", True), restart=recording(5, "restart", True))
         rejected("RESTART")
@@ -140,6 +148,64 @@ class Release(Offline):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(b"-Dist, -Evidence and -JsonOut together", result.stderr)
 
+    def test_installer_checksums(self):
+        dist = self.root / "dist"
+        archive = distribution(dist)
+        setup = dist / SETUP
+        sumsfile = dist / "SHA256SUMS.txt"
+        portable, setup_line = sumsfile.read_text("ascii").splitlines(keepends=True)
+        self.assertEqual(sums(dist, True), {ZIP: proof.sha(archive), SETUP: proof.sha(setup)})
+        for bad in (portable, setup_line, portable + setup_line * 2,
+                    portable + proof.sha(archive) + "  " + SETUP + "\n"):
+            sumsfile.write_text(bad, "ascii")
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                inspect_package(archive, f.REV, "0.7.8", True)
+        setup.unlink()
+        sumsfile.write_text(portable + setup_line, "ascii")
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            inspect_package(archive, f.REV, "0.7.8")
+        sumsfile.write_text(portable, "ascii")
+        with self.assertRaisesRegex(ValueError, "missing setup"):
+            inspect_package(archive, f.REV, "0.7.8", True)
+        inspect_package(archive, f.REV, "0.7.8")
+
+    def test_installer_inventory(self):
+        dist = self.root / "dist"
+        pkg = inspect_package(distribution(dist), f.REV, "0.7.8", True)
+        files = [item["path"] for item in pkg["files"]]
+        names = files + ["Uninstall.exe", "$PLUGINSDIR/System.dll", "$PLUGINSDIR/nsDialogs.dll",
+                         "$PLUGINSDIR/modern-wizard.bmp"]
+        def listing(entries):
+            return "".join("Path = " + name.replace("/", "\\") + "\r\n" for name in entries)
+        for bad in (names[1:], names + [files[0]], names + ["$PLUGINSDIR/extra.dll"]):
+            with patch("__main__.native", return_value=listing(bad)) as run, \
+                    self.assertRaisesRegex(ValueError, "installer inventory"):
+                installer(dist, pkg)
+            run.assert_called_once()
+
+        def seven_zip(args):
+            self.assertEqual(args[0], "7z")
+            self.assertIn("-tNSIS", args)
+            self.assertIn(dist / SETUP, args)
+            if args[1] == "l":
+                return listing(names)
+            self.assertEqual(args[1], "x")
+            target = Path(next(arg[2:] for arg in args if str(arg).startswith("-o")))
+            selection = Path(args[-1].removeprefix("@")).read_text("utf-8").splitlines()
+            self.assertEqual(selection, sorted(files))
+            with zipfile.ZipFile(dist / ZIP) as archive:
+                archive.extractall(target, selection)
+            if drift:
+                shader = target / "shader-replace/nvidia-od" / SHADOW
+                shader.write_bytes(b"x" * shader.stat().st_size)
+
+        with patch("__main__.native", side_effect=seven_zip):
+            drift = False
+            installer(dist, pkg)
+            drift = True
+            with self.assertRaisesRegex(ValueError, "package changed"):
+                installer(dist, pkg)
+
     def test_installer(self):
         nsis = shutil.which("makensis.exe") or Path(os.environ["ProgramFiles(x86)"]) / "NSIS/makensis.exe"
         if not Path(nsis).is_file() or not shutil.which("7z"):
@@ -147,14 +213,14 @@ class Release(Offline):
         dist = self.root / "dist"
         archive = distribution(dist)
         inc = dist / "delete.nsh"
-        inc.write_text('Delete "$INSTDIR\\vodka.exe"\n')
+        inc.write_text('Delete "$INSTDIR\\vodka-continued.exe"\n')
         icon = REPO / "launcher/src-tauri/icons/icon.ico"
-        native([nsis, "/V2", "/DVERSION=0.7.8", f"/DPAYLOAD={dist / 'vodka-win64'}",
+        native([nsis, "/V2", "/DVERSION=0.7.8", f"/DPAYLOAD={dist / 'vodka-continued-win64'}",
                 f"/DICON={icon}", f"/DOUTFILE={dist / SETUP}", f"/DUNINSTALL_FILES={inc}",
                 SCRIPTS / "vodka-setup.nsi"], cwd=dist)
         pack(dist)
         installer(dist, inspect_package(archive, f.REV, "0.7.8", True))
-        (dist / "vodka-win64/LICENSE").write_text("rebuilt")
+        (dist / "vodka-continued-win64/LICENSE").write_text("rebuilt")
         pack(dist)
         with self.assertRaises(ValueError):
             installer(dist, inspect_package(archive, f.REV, "0.7.8", True))
@@ -232,7 +298,7 @@ class Release(Offline):
         def inspect():
             return inspect_package(path, f.REV, "0.7.8", True)
         original = inspect()
-        folder = dist / "vodka-win64"
+        folder = dist / "vodka-continued-win64"
         sumsfile = dist / "SHA256SUMS.txt"
         correct = sumsfile.read_bytes()
         for bad in [correct + correct, correct.splitlines()[0], correct + b"extra\n", b"0"*64 + correct[64:]]:

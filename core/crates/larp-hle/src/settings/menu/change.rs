@@ -7,7 +7,7 @@ use larp_game::settings::{Setting, Target, When};
 use larp_overlay::settings::Control;
 use crate::modules::gameinput::remap::{self, Set};
 
-const PAUSE: Duration = Duration::from_millis(400);
+pub(super) const PAUSE: Duration = Duration::from_millis(400);
 /// The step of a setting back to its default, for one whose default is none of
 /// its choices ("light bar color").
 const DEFAULT: usize = usize::MAX;
@@ -80,6 +80,11 @@ pub(super) fn waits_for_start(s: &State, opt: &Opt, saved: Pick) -> bool {
     matches!(opt.when(s.live), When::Start(_)) && saved != opt.running && value(saved) != value(opt.running)
 }
 
+/// The value in use, whatever the menu shows meanwhile.
+pub(super) fn used(s: &State, opt: &Opt) -> Option<f64> {
+    opt.wanted.map(|i| opt.def.choices[i].value).or_else(|| default_value(s, opt))
+}
+
 pub(super) fn effective(s: &State, opt: &Opt) -> Option<f64> {
     // A shortcut can change the session even if the file was locked.
     if opt.def.target == Target::PerfOverlay && s.menu.shown_index(Item::Option(opt.def.key)).is_none() {
@@ -120,7 +125,7 @@ impl Steps {
         Self { order, at }
     }
 
-    fn next(&self, action: Action, switch: bool) -> Option<usize> {
+    pub(super) fn next(&self, action: Action, switch: bool) -> Option<usize> {
         let last = self.order.len().checked_sub(1)?;
         let index = match action {
             Action::Fraction(f) => (f.clamp(0.0, 1.0) * last as f32).round() as usize,
@@ -149,6 +154,9 @@ fn previews(def: &Setting) -> bool {
 pub(super) fn edit(s: &mut State, item: Item, action: Action, now: Instant) -> bool {
     if let Item::Pad(at) = item {
         return edit_pad(s, at, action, now);
+    }
+    if let Item::Tracing(line) = item {
+        return tracing_tab::edit(s, line, action, now);
     }
     if let Item::Control(id) = item {
         if controls::fixed(id).is_some() || matches!(id, Id::KozmosShortcut(_)) {
@@ -194,7 +202,7 @@ pub(super) fn edit(s: &mut State, item: Item, action: Action, now: Instant) -> b
             s.menu.status = None;
             return true;
         }
-        Item::Pad(_) => return false,
+        Item::Pad(_) | Item::Tracing(_) => return false,
         Item::Control(id) => {
             let at = s.menu.shown_index(item).unwrap_or_else(|| controls::index(id));
             let switch = matches!(controls::control(id, Some(at), false), Control::Switch(_));
@@ -206,13 +214,26 @@ pub(super) fn edit(s: &mut State, item: Item, action: Action, now: Instant) -> b
         commit(s, item, None);
         return true;
     }
+    if action == Action::Press && s.menu.unconfirmed() == Some(item) {
+        let index = s.menu.pending.take().map(|p| p.index);
+        commit(s, item, index);
+        return true;
+    }
     let Some(index) = steps.next(action, switch) else { return false };
+    if confirmed(item) {
+        // Back at the choice in use there is nothing to confirm.
+        let same = matches!(item, Item::Option(key) if option(s, key)
+            .is_some_and(|o| used(s, o) == Some(o.def.choices[index].value)));
+        s.menu.pending = (!same).then_some(Pending { item, index, due: None });
+        s.menu.status = None;
+        return true;
+    }
     if let Item::Option(key) = item && let Some(o) = option(s, key)
         && previews(o.def)
     {
         ours(o.def, Some(o.def.choices[index].value));
     }
-    s.menu.pending = Some(Pending { item, index, due: now + PAUSE });
+    s.menu.pending = Some(Pending { item, index, due: Some(now + PAUSE) });
     s.menu.status = None;
     true
 }
@@ -448,9 +469,19 @@ fn reset_remaps(s: &mut State) {
     }
 }
 
-/// Saves the step still waiting, if any. False if that failed.
+/// Whether a step waits for Enter. Another upscaler is made anew in the running game, which one
+/// key press too many should not do.
+fn confirmed(item: Item) -> bool {
+    item == Item::Option("upscaler")
+}
+
+/// Saves the step still waiting, if any. False if that failed. One that waits for Enter is
+/// dropped: the player went on without confirming it.
 pub(super) fn flush(s: &mut State) -> bool {
     let Some(p) = s.menu.pending.take() else { return true };
+    if p.due.is_none() {
+        return true;
+    }
     commit(s, p.item, Some(p.index));
     s.menu.status.as_ref().is_none_or(|s| !s.problem)
 }
@@ -466,13 +497,27 @@ fn commit(s: &mut State, item: Item, index: Pick) {
             let Some(o) = s.opts.iter().position(|o| o.def.key == key) else { return };
             change(s, o, index);
         }
+        Item::Tracing(line) => {
+            if let Some(index) = index {
+                tracing_tab::commit(s, line, index);
+            }
+        }
         Item::Pad(_) => {}
     }
 }
 
 pub(super) fn first_person(s: &mut State) {
     if let Some(i) = s.opts.iter().position(|o| o.def.target == Target::FirstPerson) {
-        change(s, i, Some(usize::from(!crate::firstperson::on())));
+        // The key switches between Off and the view chosen last.
+        let last = s.menu.first_person_view.unwrap_or(1);
+        let to = match s.opts[i].wanted {
+            Some(now) if now != 0 => {
+                s.menu.first_person_view = Some(now);
+                0
+            }
+            _ => last,
+        };
+        change(s, i, Some(to));
     }
 }
 

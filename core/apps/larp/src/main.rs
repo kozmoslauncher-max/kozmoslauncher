@@ -15,6 +15,7 @@ mod inspect;
 mod kozmos_olcum;
 mod mips;
 mod mods;
+mod op98;
 mod pieces;
 mod rain;
 mod record_room;
@@ -299,9 +300,16 @@ enum Console {
     SeriesS,
 }
 
+#[cfg(windows)]
+#[path = "../../../native/bridge.rs"]
+mod native_bridge;
+
 fn main() -> Result<()> {
+    op98::register();
     #[cfg(windows)]
     tune_allocator();
+    #[cfg(windows)]
+    native_bridge::dispatch(None);
     let cli = Cli::try_parse();
     // The title's 32-bit graphics heap needs 185 MB in one piece below 4 GB.
     // Keep its place before the log's thread, the mods, the title's images
@@ -310,7 +318,12 @@ fn main() -> Result<()> {
         .as_ref()
         .is_ok_and(|cli| cli.command.starts_title())
         .then(larp_hle::modules::xmem::reserve_low4g_cushion);
-    larp_gpu::overlay::set_version(env!("CARGO_PKG_VERSION"));
+    let overlay_ver = std::env::var("KOZMOS_SURUM")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned());
+    larp_gpu::overlay::set_version(&overlay_ver);
     larp_core::logging::init();
     struct LogFlushGuard;
     impl Drop for LogFlushGuard {
@@ -394,7 +407,7 @@ fn main() -> Result<()> {
                     validated_cache: None,
                     validate,
                     jobs: jobs.unwrap_or_else(|| {
-                        std::thread::available_parallelism().map_or(4, usize::from)
+                        larp_core::processors().map_or(4, usize::from)
                     }),
                     check_placement,
                     promoted_only,
@@ -464,6 +477,7 @@ fn main() -> Result<()> {
                 run::remember_window(&exe);
                 mods::start_ultrawide(exe.parent());
                 mods::load_mods();
+                larp_hle::modules::gameinput::ask_devices_early();
             }
             run::run(&exe, unimplemented, strict, execute, console, stream_budget, card_budget, &title_args)
         }

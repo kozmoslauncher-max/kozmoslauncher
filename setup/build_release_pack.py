@@ -90,6 +90,10 @@ def is_allowed_update_path(rel_slash: str) -> bool:
         rest = low[len("mods\\kozmoskeys\\") :]
         return not ("\\" not in rest and rest.endswith(".ini"))
 
+    if low.startswith("mods\\kozmosdubdemo\\"):
+        rest = low[len("mods\\kozmosdubdemo\\") :]
+        return not ("\\" not in rest and rest.endswith(".ini"))
+
     if low.startswith("mods\\kozmoscoop\\"):
         rest = low[len("mods\\kozmoscoop\\") :]
         return not ("\\" not in rest and rest.endswith(".ini"))
@@ -107,14 +111,15 @@ def is_allowed_update_path(rel_slash: str) -> bool:
     return False
 
 
-def collect_sync_files(setup_dir: Path) -> tuple[dict[str, bytes], bool]:
+def collect_sync_files(setup_dir: Path) -> tuple[dict[str, bytes], bool, bool]:
     sync: dict[str, bytes] = {}
     replace_shader_dir = False
+    replace_dublaj_demo = False
     root = setup_dir.parent
     live = Path(os.environ.get("LOCALAPPDATA", "")) / "CNF-Larp-Community"
     polis_dir = root / "KozmosPolis"
-    core_out = root / "KozmosCekirdek" / "cikti-0.9.2"
-    sr_src = root / "KozmosCekirdek" / "win64-0.9.1" / "shader-replace"
+    core_out = root / "KozmosCekirdek" / "cikti-1.1.4"
+    sr_src = root / "KozmosCekirdek" / "win64-1.1.4" / "shader-replace"
 
     candidates = [
         ("UCUNCU-TARAF-LISANSLAR.txt", live / "UCUNCU-TARAF-LISANSLAR.txt"),
@@ -131,6 +136,10 @@ def collect_sync_files(setup_dir: Path) -> tuple[dict[str, bytes], bool]:
         ("mods/KozmosCoop.asi", root / "KozmosCoop" / "KozmosCoop.asi" if (root / "KozmosCoop" / "KozmosCoop.asi").exists() else live / "mods" / "KozmosCoop.asi"),
         ("mods/KozmosSpotify.asi", root / "KozmosSpotify" / "KozmosSpotify.asi" if (root / "KozmosSpotify" / "KozmosSpotify.asi").exists() else live / "mods" / "KozmosSpotify.asi"),
         ("mods/KozmosRpfMods.dll", root / "KozmosRpfMods" / "KozmosRpfMods.dll" if (root / "KozmosRpfMods" / "KozmosRpfMods.dll").exists() else live / "mods" / "KozmosRpfMods.dll"),
+        ("mods/KozmosDubDemo.asi", root / "KozmosDubDemo" / "KozmosDubDemo.asi" if (root / "KozmosDubDemo" / "KozmosDubDemo.asi").exists() else live / "mods" / "KozmosDubDemo.asi"),
+        ("mods/KozmosDubDemo/ui/dublaj_tamam.png", root / "KozmosDubDemo" / "dublaj_tamam.png" if (root / "KozmosDubDemo" / "dublaj_tamam.png").exists() else live / "mods" / "KozmosDubDemo" / "ui" / "dublaj_tamam.png"),
+        ("kozmos/tools/ui_dubdemo/dublaj_tamam.png", root / "KozmosDubDemo" / "dublaj_tamam.png" if (root / "KozmosDubDemo" / "dublaj_tamam.png").exists() else live / "kozmos" / "tools" / "ui_dubdemo" / "dublaj_tamam.png"),
+        ("kozmos/tools/names_demo.txt", setup_dir / "names_demo.txt" if (setup_dir / "names_demo.txt").exists() else live / "kozmos" / "tools" / "names_demo.txt"),
         ("mods/Florinida FR.dll", polis_dir / "out" / "Florinida FR.dll"),
         ("mods/FlorinidaHud.renderer", polis_dir / "out" / "FlorinidaHud.renderer" if (polis_dir / "out" / "FlorinidaHud.renderer").exists() else live / "mods" / "FlorinidaHud.renderer"),
         ("mods/Florinida FR.ini", polis_dir / "Florinida FR.ini"),
@@ -157,12 +166,21 @@ def collect_sync_files(setup_dir: Path) -> tuple[dict[str, bytes], bool]:
                 rel = "vodka/shader-replace/" + p.relative_to(sr_src).as_posix()
                 sync[rel] = p.read_bytes()
 
+    demo_src = live / "kozmos" / "dublaj_demo"
+    if demo_src.is_dir():
+        replace_dublaj_demo = True
+        for p in sorted(demo_src.rglob("*")):
+            if p.is_file():
+                rel = "kozmos/dublaj_demo/" + p.relative_to(demo_src).as_posix()
+                sync[rel] = p.read_bytes()
+
     if live.exists():
         for folder in (
             "mods/KozmosMenu/ui",
             "mods/KozmosMenu/xmas",
             "mods/KozmosKeys/ui",
             "mods/KozmosCoop/ui",
+            "mods/KozmosDubDemo/ui",
             "mods/KozmosSpotify/assets",
             "mods/KozmosSpotify/ui",
             "mods/KozmosSpotify/art",
@@ -177,7 +195,7 @@ def collect_sync_files(setup_dir: Path) -> tuple[dict[str, bytes], bool]:
             for p in kz_theme_dir.iterdir():
                 if p.is_file() and p.suffix.lower() not in (".bak", ".tmp"):
                     sync[f"mods/KozmosMenu/themes/kozmos/{p.name}"] = p.read_bytes()
-    return sync, replace_shader_dir
+    return sync, replace_shader_dir, replace_dublaj_demo
 
 
 def update_payload_zip(payload_zip: Path, launcher_exe: Path) -> None:
@@ -187,7 +205,7 @@ def update_payload_zip(payload_zip: Path, launcher_exe: Path) -> None:
         raise FileNotFoundError(f"Missing Kozmos.exe: {launcher_exe}")
 
     launcher_bytes = launcher_exe.read_bytes()
-    sync_map, replace_shader_dir = collect_sync_files(payload_zip.parent)
+    sync_map, replace_shader_dir, replace_dublaj_demo = collect_sync_files(payload_zip.parent)
     sync_lower = {k.lower(): (k, v) for k, v in sync_map.items()}
 
     fd, tmp_name = tempfile.mkstemp(prefix="payload_", suffix=".zip", dir=str(payload_zip.parent))
@@ -206,6 +224,8 @@ def update_payload_zip(payload_zip: Path, launcher_exe: Path) -> None:
                 if low.endswith((".pdb", ".bak", ".tmp", ".obj", ".exp", ".lib")):
                     continue
                 if replace_shader_dir and low.startswith("vodka/shader-replace/") and low not in sync_lower:
+                    continue
+                if replace_dublaj_demo and low.startswith("kozmos/dublaj_demo/") and low not in sync_lower:
                     continue
                 if low in seen_lower:
                     continue
@@ -283,6 +303,8 @@ def build_update_zip(payload_zip: Path, out_zip: Path, version: str, extra_dir: 
                 rel = "kozmos/tools/ui_keys/" + rel[len("mods/kozmoskeys/ui/") :]
             elif rl.startswith("mods/kozmoscoop/ui/"):
                 rel = "kozmos/tools/ui_coop/" + rel[len("mods/kozmoscoop/ui/") :]
+            elif rl.startswith("mods/kozmosdubdemo/ui/"):
+                rel = "kozmos/tools/ui_dubdemo/" + rel[len("mods/kozmosdubdemo/ui/") :]
             elif rl == "mods/kozmosrpfmods.dll":
                 rel = "kozmos/tools/rpf_bridge/rpf_bridge.dll"
             elif rl == "vodka/mfg/mfgunlocker.dll":

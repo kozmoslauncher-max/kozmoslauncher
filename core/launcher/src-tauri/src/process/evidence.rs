@@ -31,10 +31,42 @@ pub(super) enum SdkFailure {
     Xdxr,
 }
 
+pub(super) const DAMAGED_ARCHIVE: &str = "One of the game's .rpf archives contains damaged data. Look for \"request failed\" in launcher.log, replace the archive named there with an intact copy and check the storage drive.";
+
+/// The seconds a wait for the graphics card had stood when the fault came, by
+/// the loader's report of that fault.
+pub(super) fn card_wait_at_fault(report: &str) -> Option<u64> {
+    report.lines().find_map(|line| {
+        let s = line.trim().strip_prefix("card wait under way: ")?;
+        s.strip_suffix(" s")?.parse().ok()
+    })
+}
+
 pub(super) fn archive_breakpoint(header: &str) -> bool {
     header
         .strip_prefix("larp: unhandled exception 0x80000003 at larp-image-")
         .and_then(|site| site.strip_suffix(".dll+0x4da6315"))
+        .is_some_and(|hash| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// The file name in `mod <name> loaded (<path>).`, which the runtime prints
+/// for every native mod it loaded (apps/larp/src/mods.rs).
+fn loaded_mod(line: &str) -> Option<&str> {
+    let (_, path) = line.strip_prefix("mod ")?.strip_suffix(").")?.split_once(" loaded (")?;
+    path.rsplit(['\\', '/']).next().filter(|file| !file.is_empty())
+}
+
+/// The title's own crash reporter stops at this breakpoint, on its own
+/// thread, after another unhandled exception of the same process (#4901,
+/// #5072). That earlier exception is the fault; this one only follows it.
+/// Accepts the header with or without the loader's `larp: ` prefix.
+pub(super) fn crash_reporter_breakpoint(header: &str) -> bool {
+    let header = header.trim();
+    header
+        .strip_prefix("larp: ")
+        .unwrap_or(header)
+        .strip_prefix("unhandled exception 0x80000003 at larp-image-")
+        .and_then(|site| site.strip_suffix(".dll+0x22106e0"))
         .is_some_and(|hash| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
@@ -52,47 +84,295 @@ pub(super) fn trapped_import(line: &str) -> Option<&str> {
     .then_some(import)
 }
 
-// #927 and #1346 share a breakpoint. Only a terminal request from this
-// child can establish what the decoder received. A retry may succeed.
+/// The archive hint when the drive went away: the files are not at fault.
+pub(super) const DRIVE_LOST: &str = "Windows lost the drive with the game files while the game was running. Restart the PC, then check the drive's connection, temperature and firmware.";
+
+// #927 and #1346 share a breakpoint. Keep the two-request check for
+// ambiguous failures, but a terminal truncated stream can stop the title
+// on the first request (#288).
+#[derive(Clone, Copy, PartialEq)]
+enum ArchiveError {
+    DriveLost,
+    Zeros,
+    Packs,
+    Decode,
+    Damaged,
+}
+
 pub(super) struct ArchiveFailure {
     pub(super) at: Instant,
-    pub(super) line: u64,
-    pub(super) offset: u64,
-    pub(super) file: String,
-    pub(super) zeros: bool,
+    line: u64,
+    offset: u64,
+    file: String,
+    error: ArchiveError,
+}
+
+const ARCHIVE_WINDOW: Duration = Duration::from_secs(60);
+
+fn archive_path(file: &str) -> bool {
+    (file.ends_with(".rpf") || file.ends_with(".ttpf"))
+        && file.split('/').all(|part| {
+            !matches!(part, "" | "." | "..")
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        })
+}
+
+// Only decoder verdicts on the bytes. A skipped retry, resource failure,
+// missing dictionary or a failed reread does not establish corruption.
+fn decode_error(cause: &str) -> bool {
+    cause.starts_with("invalid ")
+        || cause.starts_with("incorrect ")
+        || matches!(
+            cause,
+            "unknown compression method"
+                | "unknown header flags set"
+                | "header crc mismatch"
+                | "too many length or distance symbols"
+                | "data error"
+                | "incomplete stream or insufficient output space"
+                | "output exceeds destination"
+                | "zlib stream did not end"
+        )
 }
 
 impl ArchiveFailure {
-    fn parse(reason: &str, line: u64) -> Option<Self> {
-        let (cause, fields) = reason
-            .strip_prefix("zlib (")?
-            .split_once(") options=0x1 archive=\"")?;
-        let (file, fields) = fields
-            .strip_suffix(" hr=0x8007000d")?
-            .split_once("\" offset=")?;
-        let (offset, fields) = fields.split_once(' ')?;
-        let packs = file == "packs.rpf";
-        let zeros = cause == "archive record was all zeros on both reads"
-            && (file.ends_with(".rpf") || file.ends_with(".ttpf"))
-            && file
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-            && fields
-                .strip_prefix("source_size=")
-                .and_then(|s| s.split_once(" read="))
-                .is_some_and(|(size, s)| {
-                    size.parse::<u32>().is_ok_and(|n| n != 0)
-                        && s.split_once(' ').is_some_and(|(read, _)| read == size)
-                });
-        if !packs && !zeros {
+    fn request(reason: &str, line: u64, retry: Option<&ArchiveRetry>) -> Option<Self> {
+        let (reason, hr) = reason.rsplit_once(" hr=")?;
+        let (cause, fields) = reason.split_once(" options=0x")?;
+        let (options, fields) = fields.split_once(" archive=\"")?;
+        let (file, fields) = fields.split_once("\" offset=")?;
+        let (offset, fields) = fields.split_once(" source_size=")?;
+        let offset = offset.parse::<u64>().ok()?;
+        // File sources only (zlib and the BCPack mask).
+        if u64::from_str_radix(options, 16).ok()? & !0x1f != 0 {
+            return None;
+        }
+        let failure = |error| Self {
+            at: Instant::now(),
+            line,
+            offset,
+            file: file.to_owned(),
+            error,
+        };
+        // ERROR_NO_SUCH_DEVICE and ERROR_DEVICE_NOT_CONNECTED. Other
+        // read errors can come from a drive that is still there.
+        if cause == "reading the source" && matches!(hr, "0x800701b1" | "0x8007048f") {
+            return Some(failure(ArchiveError::DriveLost));
+        }
+        if !archive_path(file) {
+            return None;
+        }
+        let (size, fields) = fields.split_once(" read=")?;
+        let (read, _) = fields.split_once(" destination_size=")?;
+        let size = size.parse::<u32>().ok()?;
+        let read = read.parse::<u32>().ok()?;
+        if matches!(cause, "source range past eof" | "reading the source")
+            && hr == "0x80070026"
+            && read < size
+            && offset.checked_add(u64::from(size)).is_some()
+        {
+            return Some(failure(ArchiveError::Damaged));
+        }
+        let cause = cause.strip_prefix("zlib (")?.strip_suffix(')')?;
+        if options != "1" || hr != "0x8007000d" || size == 0 || read != size {
+            return None;
+        }
+        let error = if cause == "archive record was all zeros on both reads" {
+            ArchiveError::Zeros
+        } else if matches!(
+            cause,
+            "incomplete stream or insufficient output space" | "zlib stream did not end"
+        ) || retry.is_some_and(|r| r.confirms(file, offset, size, cause))
+        {
+            ArchiveError::Damaged
+        } else if file == "packs.rpf" {
+            ArchiveError::Packs
+        } else if !decode_error(cause) || cause == "output exceeds destination" {
+            // A size mismatch alone can also be a bad request.
+            return None;
+        } else {
+            ArchiveError::Decode
+        };
+        Some(failure(error))
+    }
+}
+
+/// A failed retry is corroboration only. It must be followed by a terminal
+/// failure of the same record, since a replay can still succeed.
+struct ArchiveRetry {
+    at: Instant,
+    file: String,
+    offset: u64,
+    size: u32,
+    cause: String,
+}
+
+impl ArchiveRetry {
+    fn failed(file: &str, offset: u64, fields: &str) -> Option<Self> {
+        let (size, fields) = fields.strip_prefix("requested=")?.split_once(" read=")?;
+        let (read, fields) = fields.split_once(' ')?;
+        let (_, cause) = fields.split_once(" changed=false recovered=false reason=\"")?;
+        let cause = cause.strip_suffix('"')?;
+        if size != read || !archive_path(file) || !decode_error(cause) {
             return None;
         }
         Some(Self {
             at: Instant::now(),
-            line,
-            offset: offset.parse().ok()?,
             file: file.to_owned(),
-            zeros,
+            offset,
+            size: size.parse().ok()?,
+            cause: cause.to_owned(),
+        })
+    }
+
+    fn confirms(&self, file: &str, offset: u64, size: u32, cause: &str) -> bool {
+        self.at.elapsed() <= Duration::from_secs(2)
+            && self.file == file
+            && self.offset == offset
+            && self.size == size
+            && self.cause == cause
+    }
+}
+
+/// Where this game build stops when its 32-bit graphics heap was refused.
+const LOW_HEAP_BREAKPOINT: u64 = 0x19f4f58;
+
+/// The runtime could not place 32-bit title memory: no room below 4 GB (error
+/// 8 or 14). Flag bit 2 marks those requests. A lower-case line, without its
+/// time.
+pub(super) fn low_memory_refused(trace: &str) -> bool {
+    let Some(fields) =
+        trace.strip_prefix("warn larp_hle::modules::xmem: xmemvirtualalloc: failed size=")
+    else {
+        return false;
+    };
+    let field = |name: &str| {
+        fields
+            .split_whitespace()
+            .find_map(|field| field.strip_prefix(name)?.strip_prefix('='))
+    };
+    field("constrained") == Some("true")
+        && matches!(field("error"), Some("8" | "14"))
+        && field("flags")
+            .and_then(|flags| u64::from_str_radix(flags.strip_prefix("0x")?, 16).ok())
+            .is_some_and(|flags| flags & 4 != 0)
+}
+
+/// Loader stack locations, separate from free-form title output. The loader
+/// numbers frames consecutively from zero, including raw (unmapped) PCs.
+#[derive(Default, Clone)]
+pub(super) struct FaultStack {
+    pub(super) frames: Vec<String>,
+    collecting: bool,
+}
+
+impl FaultStack {
+    pub(super) const LIMIT: usize = 8;
+
+    pub(super) fn from_record(record: &str) -> (Option<&str>, Self) {
+        let mut stack = Self::default();
+        let mut header = None;
+        for line in record.lines() {
+            let line = line.trim();
+            let text = line.strip_prefix("larp: ").unwrap_or(line);
+            if text.starts_with("unhandled exception ") {
+                if header.is_some() && crash_reporter_breakpoint(text) {
+                    break;
+                }
+                header = Some(text);
+                stack.frames.clear();
+                stack.collecting = true;
+            } else {
+                stack.observe(line);
+            }
+        }
+        (header, stack)
+    }
+
+    fn observe(&mut self, line: &str) {
+        let line = line.trim();
+        let header = line.strip_prefix("larp: ").unwrap_or(line);
+        if header.starts_with("first-chance exception ") || line.starts_with("title said:") {
+            self.collecting = false;
+            return;
+        }
+        if !self.collecting {
+            return;
+        }
+        let Some(frame) = line.strip_prefix('#') else {
+            // Once the stack starts, any non-frame line ends it so later dumps
+            // (such as LARP_STACKS thread traces) cannot append to a short stack.
+            if !self.frames.is_empty() {
+                self.collecting = false;
+            }
+            return;
+        };
+        let Some((index, location)) = frame.split_once(' ') else {
+            if !self.frames.is_empty() {
+                self.collecting = false;
+            }
+            return;
+        };
+        let location = location.trim_start();
+        if index.len() != 1
+            || index.parse::<usize>().ok() != Some(self.frames.len())
+            || location.len() > 120
+        {
+            if !self.frames.is_empty() {
+                self.collecting = false;
+            }
+            return;
+        }
+        let hex = if let Some((module, offset)) = location.split_once("+0x") {
+            if module.is_empty()
+                || !module
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            {
+                if !self.frames.is_empty() {
+                    self.collecting = false;
+                }
+                return;
+            }
+            offset
+        } else if let Some(address) = location.strip_prefix("0x") {
+            address
+        } else {
+            if !self.frames.is_empty() {
+                self.collecting = false;
+            }
+            return;
+        };
+        if (1..=16).contains(&hex.len()) && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            self.frames.push(location.to_owned());
+            self.collecting = self.frames.len() < Self::LIMIT;
+        } else if !self.frames.is_empty() {
+            self.collecting = false;
+        }
+    }
+
+    /// Whether one of these loaded mods is on the stack. The list matters:
+    /// `xinput1_4.dll` can be a mod or Windows' own.
+    pub(super) fn native_mod(&self, mods: &[String]) -> bool {
+        self.frames.iter().any(|frame| {
+            frame
+                .split_once("+0x")
+                .is_some_and(|(module, _)| mods.iter().any(|m| m.eq_ignore_ascii_case(module)))
+        })
+    }
+
+    pub(super) fn rtss_dlss_fg(&self) -> bool {
+        self.frames.windows(3).any(|frames| {
+            frames
+                .iter()
+                .zip(["NvPresent64.dll", "RTSSHooks64.dll", "sl.dlss_g.dll"])
+                .all(|(location, dll)| {
+                    location
+                        .split_once('+')
+                        .is_some_and(|(module, _)| module.eq_ignore_ascii_case(dll))
+                })
         })
     }
 }
@@ -101,35 +381,123 @@ impl ArchiveFailure {
 pub(super) struct Diagnostics {
     /// The most recent Rust panic. Earlier panics may have been caught.
     pub(super) panic: Option<String>,
+    panic_thread: Option<(u64, u8)>,
+    before_abort: Option<String>,
     /// The latest runtime fault header and any following title output.
     pub(super) fault: Vec<String>,
+    // Only the immediately following stderr line may complete the HRESULT.
+    pending_removal: bool,
+    pub(super) stack: FaultStack,
     pub(super) terminal: Option<StartupError>,
     pub(super) image_error: Option<crash::ImageError>,
+    /// File names of the native mods the runtime loaded, in lower case.
+    pub(super) mods: Vec<String>,
+    /// How the native renderer's game ended, as its starter says.
+    pub(super) native_exit: Option<u32>,
+    /// A USB or Bluetooth device did not answer when the runtime looked for controllers.
+    pub(super) device_stuck: bool,
+    /// The runtime printed that it does not know the selected executable.
+    pub(super) unknown_build: bool,
+    pub(super) shader_pack_error: Option<String>,
     pub(super) terminal_backtrace: bool,
     pub(super) sdk: Option<SdkFailure>,
     pub(super) preparation: Preparation,
     pub(super) archive_failures: [Option<ArchiveFailure>; 2],
+    archive_retry: Option<ArchiveRetry>,
     pub(super) stderr_lines: u64,
     pub(super) archive_fault: Option<(Instant, &'static str)>,
+    /// The waits for the graphics card, by their numbers, that the log last
+    /// had as unfinished after most of the title's 30 seconds, and when.
+    card_waits: Vec<(u64, Instant)>,
+    /// When the runtime last found no room for 32-bit title memory.
+    pub(super) low_memory: Option<Instant>,
+    /// When the latest fault in `fault` was reported.
+    pub(super) fault_at: Option<Instant>,
+    /// The player closed the game window (Alt+F4, the close button). What goes
+    /// wrong while the game then ends is no crash to explain or report.
+    pub(super) window_closed: bool,
 }
 
 impl Diagnostics {
+    // Rust can print a second panic from core when the first crosses an
+    // ABI boundary. Only join adjacent reports on the same numbered thread.
+    fn observe_panic(&mut self, line: &Line, lower: &str) {
+        if let Some(origin) = self.before_abort.take()
+            && lower.trim() == "panic in a function that cannot unwind"
+        {
+            self.panic = Some(origin);
+            self.panic_thread = None;
+            return;
+        }
+        let Some(at) = lower.find("panicked at ") else {
+            // Allow the panic message, Rust's backtrace hint and a blank line.
+            self.panic_thread = self
+                .panic_thread
+                .and_then(|(id, left)| left.checked_sub(1).map(|remaining| (id, remaining)));
+            return;
+        };
+        let thread = lower[..at]
+            .strip_prefix("thread '")
+            .and_then(|s| s.strip_suffix(") "))
+            .and_then(|s| s.rsplit_once("' ("))
+            .and_then(|(_, id)| id.parse::<u64>().ok());
+        let previous = self.panic.replace(line.text[at..].trim().to_owned());
+        if let (Some(id), Some((last, _))) = (thread, self.panic_thread)
+            && id == last
+            && lower[at..]
+                .replace('\\', "/")
+                .contains("/library/core/src/panicking.rs:")
+        {
+            self.before_abort = previous;
+        }
+        self.panic_thread = thread.map(|id| (id, 3));
+    }
+
     pub(super) fn observe(&mut self, kind: Kind, line: &Line, lower: &str) {
         if kind == Kind::Shaders {
             self.preparation.observe(line);
+            self.preparation.console_rejected |= rejected_console(lower);
         }
+        // A note for a load failure, never a fault by itself.
+        self.unknown_build |= kind == Kind::Play
+            && line.source == "stdout"
+            && line.text.starts_with("build          unknown (");
         // Faults and terminal errors only come from stderr. A delayed stdout
         // line must never replace them or hide a matching crash-file record.
         if line.source != "stderr" {
             return;
         }
-        if let Some(at) = lower.find("panicked at ") {
-            self.panic = Some(line.text[at..].trim().to_owned());
-        }
+        self.observe_panic(line, lower);
+        self.window_closed |= kind == Kind::Play && lower.contains("title: suspending (window closed)");
+        // The second is what 1.1.3 and earlier said.
+        self.device_stuck |= kind == Kind::Play
+            && lower.contains("host pads:")
+            && (lower.contains("does not answer directinput") || lower.contains("sdl's gamepads did not start within"));
         let trimmed = lower.trim();
+        if let Some(file) = loaded_mod(trimmed) {
+            self.mods.push(file.to_owned());
+        }
+        if let Some(code) = trimmed.strip_prefix("native game exited with exit code: 0x") {
+            self.native_exit = u32::from_str_radix(code, 16).ok();
+        }
         let import_trap = kind == Kind::Play && trapped_import(&line.text).is_some();
         let gpu_failure = trimmed.starts_with("larp: host gpu failure:");
-        if import_trap
+        let continuation = std::mem::replace(&mut self.pending_removal, gpu_failure);
+        // Keep the exception the title's crash reporter followed, not its
+        // own breakpoint. Archive evidence is still consumed once.
+        let follows_fault = crash_reporter_breakpoint(trimmed)
+            && self.fault.first().is_some_and(|header| {
+                header.starts_with("unhandled exception ") && !crash_reporter_breakpoint(header)
+            });
+        if follows_fault {
+            self.archive_failures = Default::default();
+            // Its frames must not complete the stack of that exception.
+            self.stack.collecting = false;
+            // That it came is what lets its exit code defer to the fault.
+            if !self.fault.iter().any(|line| crash_reporter_breakpoint(line)) {
+                self.fault.push(line.text.trim().trim_start_matches("larp: ").to_owned());
+            }
+        } else if import_trap
             || trimmed.starts_with("larp: unhandled exception ")
             || gpu_failure
             || trimmed.starts_with("larp: windows commit limit reached")
@@ -139,38 +507,28 @@ impl Diagnostics {
             // the matching throw in this child can tie a later fault to the SDK.
             self.sdk = (self.sdk == Some(SdkFailure::Host) && sdk_throw(trimmed))
                 .then_some(SdkFailure::Thrown);
-            // Consume the pair once, even on a different fault. Allow for the
-            // first-chance stack (up to 40 frames plus registers and TLS).
-            let pair = std::mem::take(&mut self.archive_failures);
-            self.archive_fault = match pair {
-                [Some(a), Some(b)]
-                    if a.at.elapsed() <= Duration::from_secs(2)
-                        && self.stderr_lines - a.line < 64
-                        && archive_breakpoint(trimmed) =>
-                {
-                    if a.zeros && b.zeros {
-                        Some((
-                            Instant::now(),
-                            "The game read only zeros from a compressed archive entry twice. Verify your game files and check the storage drive.",
-                        ))
-                    } else if a.file == "packs.rpf" && b.file == "packs.rpf" {
-                        Some((
-                            Instant::now(),
-                            "The game could not read packs.rpf. Verify your game files and try again.",
-                        ))
-                    } else {
-                        None
-                    }
-                }
-                _ => None,
-            };
+            // The reporter can stop on another thread before the game
+            // reports its own fault. Only the latter consumes the evidence.
+            if !crash_reporter_breakpoint(trimmed) {
+                self.archive_fault = self.take_archive_fault(trimmed);
+            }
             self.fault.clear();
+            self.fault_at = Some(Instant::now());
+            self.stack = FaultStack {
+                collecting: trimmed.starts_with("larp: unhandled exception "),
+                ..Default::default()
+            };
             // Keep log_crash headers identical on stderr and in the crash file.
             self.fault.push(if import_trap || gpu_failure {
                 line.text.clone()
             } else {
                 line.text.trim().trim_start_matches("larp: ").to_owned()
             });
+        } else if continuation
+            && let Some(header) = self.fault.first()
+            && removal_continuation(header, &line.text).is_some()
+        {
+            self.fault.push(line.text.clone());
         } else if !self.fault.is_empty()
             && self.fault.len() < 9
             && trimmed.starts_with("title said:")
@@ -179,15 +537,20 @@ impl Diagnostics {
                 self.sdk = Some(SdkFailure::Xdxr);
             }
             self.fault.push(line.text.trim().to_owned());
+        } else if self.stack.collecting && card_wait_at_fault(&line.text).is_some() {
+            self.fault.push(line.text.trim().to_owned());
         }
 
+        if self.stack.collecting {
+            self.stack.observe(&line.text);
+        }
         if trimmed.is_empty() {
             return;
         }
         // anyhow may append a backtrace to the final error. Only accept
         // its header after an actual terminal diagnostic, and only numbered
         // frames and source locations after that header. Later errors win.
-        if (self.terminal.is_some() || self.image_error.is_some())
+        if (self.terminal.is_some() || self.image_error.is_some() || self.shader_pack_error.is_some())
             && self.sdk.is_none()
             && lower == "stack backtrace:"
         {
@@ -205,6 +568,12 @@ impl Diagnostics {
         }
         self.terminal_backtrace = false;
         self.image_error = crash::ImageError::parse(trimmed);
+        // Keep the repair guidance in the status. The complete file list
+        // and local folder remain in the child's stderr in launcher.log.
+        self.shader_pack_error = line.text.strip_prefix("Error: ")
+            .filter(|message| message.starts_with("Incompatible lighting-tile shaders: "))
+            .and_then(|message| message.split_once(" Folder "))
+            .map(|(guidance, _)| guidance.to_owned());
         // A plain exit 1 must end with the diagnostic, not an earlier warning
         // or text quoted by the title. Tracing may prepend a UTC timestamp.
         let trace = trimmed
@@ -213,9 +582,18 @@ impl Diagnostics {
                 stamp.ends_with('z') && stamp.starts_with(|c: char| c.is_ascii_digit())
             })
             .map_or(trimmed, |(_, rest)| rest.trim_start());
-        if self.fault.is_empty() {
+        if self.fault.is_empty()
+            || self
+                .fault
+                .first()
+                .is_some_and(|h| crash_reporter_breakpoint(h))
+        {
             self.observe_storage(trace);
         }
+        if self.fault.is_empty() && low_memory_refused(trace) {
+            self.low_memory = Some(Instant::now());
+        }
+        self.observe_card_wait(trace);
         // Older runtimes wrap a failed offline host in this generic error.
         // Only the immediately preceding host diagnostic identifies the SDK.
         if kind == Kind::Shaders
@@ -252,52 +630,166 @@ impl Diagnostics {
         };
     }
 
+    fn observe_card_wait(&mut self, trace: &str) {
+        const KEPT: usize = 16;
+        let Some(said) = trace.strip_prefix("warn larp_gpu::host::cardwait: card wait ") else {
+            return;
+        };
+        let number = |text: &str| text.split(' ').next()?.parse::<u64>().ok();
+        let ended = said
+            .strip_prefix("ended ")
+            .and_then(|fields| number(fields.rsplit_once(" wait=")?.1));
+        let unfinished = said.split_once(": ").and_then(|(wait, text)| {
+            let after = number(text.split_once(" not finished after ")?.1)?;
+            wait.parse::<u64>().ok().filter(|_| after >= 20)
+        });
+        // However long it took, a wait that ended did not stop the game. Its
+        // end may be written behind the fault, a wait seen first there came late.
+        let unfinished = unfinished.filter(|_| self.fault.is_empty());
+        if let Some(wait) = ended.or(unfinished) {
+            self.card_waits.retain(|&(other, _)| other != wait);
+        }
+        if let Some(wait) = unfinished {
+            if self.card_waits.len() == KEPT {
+                self.card_waits.remove(0);
+            }
+            self.card_waits.push((wait, Instant::now()));
+        }
+    }
+
+    /// Whether the log had a long wait for the graphics card, and not its end,
+    /// within the 30 seconds without a frame after which the title's watchdog
+    /// ends a run. The log can lose the end: only [`card_wait_at_fault`] tells
+    /// that the wait was still under way.
+    pub(super) fn waited_on_card(&self) -> bool {
+        self.card_waits
+            .iter()
+            .any(|(_, at)| at.elapsed() <= Duration::from_secs(30))
+    }
+
     fn observe_storage(&mut self, trace: &str) {
         self.stderr_lines += 1;
-        // Only fail_with_read reports a terminal zlib failure. A retry can
-        // succeed, and the request's free-form name is not the file identity.
         if let Some(reason) =
             trace.strip_prefix("warn larp_hle::modules::dstorage: dstorage: request failed: ")
         {
-            if let Some(failure) = ArchiveFailure::parse(reason, self.stderr_lines) {
+            if let Some(failure) =
+                ArchiveFailure::request(reason, self.stderr_lines, self.archive_retry.as_ref())
+            {
+                self.archive_retry
+                    .take_if(|r| r.file == failure.file && r.offset == failure.offset);
                 self.archive_failures = [self.archive_failures[1].take(), Some(failure)];
             } else {
-                self.archive_failures = [None, None];
+                // An unclassified terminal request breaks a run of ambiguous
+                // failures. It doesn't undo an independently confirmed one.
+                self.retain_failures(|p| p.error == ArchiveError::Damaged);
             }
         } else if let Some(fields) = trace.strip_prefix(
             "warn larp_hle::modules::dstorage::inflate_cache: dstorage: retried archive read \
              with zlib-rs archive=\"",
-        ) {
-            // Multiple streaming requests can be in flight for the same archive.
-            if fields.ends_with(" recovered=true")
-                && let Some((file, rest)) = fields.split_once("\" offset=")
-            {
-                let offset = rest
-                    .split_once(' ')
-                    .and_then(|(n, _)| n.parse::<u64>().ok());
-                if self
-                    .archive_failures
-                    .iter()
-                    .flatten()
-                    .any(|p| p.file == file && offset.is_none_or(|n| p.offset == n))
-                {
-                    self.archive_failures = [None, None];
-                }
+        ) && let Some((file, rest)) = fields.split_once("\" offset=")
+            && let Some((offset, fields)) = rest.split_once(' ')
+            && let Ok(offset) = offset.parse::<u64>()
+        {
+            // Other records can be in flight, even at the same offset
+            // in an archive with the same basename.
+            if fields.ends_with(" recovered=true") {
+                self.archive_retry
+                    .take_if(|r| r.file == file && r.offset == offset);
+                self.retain_failures(|p| p.file != file || p.offset != offset);
+            } else {
+                self.archive_retry = ArchiveRetry::failed(file, offset, fields);
             }
         }
     }
 
+    fn retain_failures(&mut self, keep: impl Fn(&ArchiveFailure) -> bool) {
+        for entry in &mut self.archive_failures {
+            *entry = entry.take().filter(&keep);
+        }
+        if self.archive_failures[1].is_none() {
+            self.archive_failures.swap(0, 1);
+        }
+    }
+
+    fn take_archive_fault(&mut self, header: &str) -> Option<(Instant, &'static str)> {
+        use ArchiveError::*;
+        let [first, last] = std::mem::take(&mut self.archive_failures);
+        if !archive_breakpoint(header) {
+            return None;
+        }
+        // Allow for the first-chance stack (up to 40 frames plus registers
+        // and TLS). The crash reporter can stall on either side of the fault.
+        let recent = |f: &ArchiveFailure, window| {
+            f.at.elapsed() <= window && self.stderr_lines - f.line < 64
+        };
+        let last = last?;
+        let hint = match first.filter(|f| recent(f, Duration::from_secs(2))) {
+            Some(a) if a.error == DriveLost && last.error == DriveLost => DRIVE_LOST,
+            Some(a) if a.error == Zeros && last.error == Zeros => {
+                "The game read only zeros from a compressed archive entry twice. Verify your game files and check the storage drive."
+            }
+            Some(a)
+                if a.file == "packs.rpf"
+                    && last.file == "packs.rpf"
+                    && a.error != DriveLost
+                    && last.error != DriveLost =>
+            {
+                "The game could not read packs.rpf. Verify your game files and try again."
+            }
+            Some(a)
+                if matches!(a.error, Decode | Damaged)
+                    && last.error == Decode
+                    && a.file == last.file =>
+            {
+                DAMAGED_ARCHIVE
+            }
+            _ if last.error == Damaged && recent(&last, ARCHIVE_WINDOW) => DAMAGED_ARCHIVE,
+            _ => return None,
+        };
+        Some((Instant::now(), hint))
+    }
+
     pub(super) fn archive_hint(&self, kind: Kind, code: Option<i32>) -> Option<&'static str> {
-        // The title can spend several seconds writing its crash report.
+        let (at, hint) = self.archive_fault?;
+        let window = if hint == DAMAGED_ARCHIVE
+            || self.fault.iter().any(|h| crash_reporter_breakpoint(h))
+        {
+            ARCHIVE_WINDOW
+        } else {
+            Duration::from_secs(15)
+        };
         if kind != Kind::Play
-            || code.map(|c| c as u32) != Some(0x8000_0003)
-            || self.archive_fault?.0.elapsed() > Duration::from_secs(15)
+            || !exited_with(code, 0x8000_0003, crate::platform::WRAPPED)
+            || at.elapsed() > window
         {
             return None;
         }
         let lower = self.fault.join("\n").to_ascii_lowercase();
         (!commit_failure(&lower) && !lower.contains("llvm error: out of memory"))
-            .then_some(self.archive_fault?.1)
+            .then_some(hint)
+    }
+
+    /// The game stopped itself because its 32-bit memory was refused: the
+    /// refusal, then a breakpoint in the game's own code, right after it or
+    /// at the place known for it.
+    pub(super) fn low_memory_crash(&self, kind: Kind, code: Option<i32>, tail: &str) -> bool {
+        let (Kind::Play, Some(code), Some(refused)) = (kind, code, self.low_memory) else {
+            return false;
+        };
+        let lower = tail.to_ascii_lowercase();
+        let site = match primary_exception(code as u32, &lower) {
+            Some((0x8000_0003, site)) => site,
+            None if code as u32 == 0x8000_0003 => fault_site(&lower, 0x8000_0003),
+            _ => None,
+        };
+        let fault_at = self.fault_at.unwrap_or_else(Instant::now);
+        !commit_failure(&lower)
+            && site.is_some_and(|(module, offset)| {
+                module.starts_with("larp-image-")
+                    && module.ends_with(".dll")
+                    && (offset == LOW_HEAP_BREAKPOINT
+                        || fault_at.saturating_duration_since(refused) <= Duration::from_secs(15))
+            })
     }
 
     pub(super) fn startup_error(

@@ -1,8 +1,21 @@
 # Kozmos Cekirdek
 
-Bu kaynak agaci, VODKA v0.7.6'nin (skuza ve katkida bulunanlar, https://github.com/skuza-oss/vodka,
-tag v0.7.6) Kozmos tarafindan degistirilmis halidir. Lisans: GPL-3.0-or-later (LICENSE).
+Bu kaynak agaci, VODKA'nin (skuza ve katkida bulunanlar, https://github.com/skuza-oss/vodka)
+Kozmos tarafindan degistirilmis halidir. Lisans: GPL-3.0-or-later (LICENSE).
 Kozmos kurulumundaki vodka\vodka.exe bu kaynaktan derlenir.
+
+## Degisiklikler (2026-12-30, surum 1.1.4-kozmos1)
+
+- VODKA Continued v1.1.4 tabani uzerine tum Kozmos yamalari tasindi (Legacy olusturucu varsayilan,
+  184 guncel `shader-replace` dosyasi, 8 dilde F10 arayuz ve Kiril/CJK yedek yazi tipi).
+- F9/F10 surum gostergesi `KOZMOS_SURUM` ortam degiskenini okuyacak sekilde guncellendi
+  (`KOZMOS  v1.2.0` / `Kozmos v1.2.0 • VODKA 1.1.4`).
+- `VODKA_PLAY_ONLINE=1` ve `start-mode.txt = free` ile FasterMP / Kozmos TR RP otomatik baglanti
+  akisi `launch-vodka.ps1` ve `kozmos-baslat.sh` betiklerine eklendi.
+- Dusuk giris gecikmesi ve sinematik pop-in azaltma (MFG carpanlarina dokunulmadan):
+  `2 ms` / 500 Hz yoklama, `LARP_MOUSE_RAW_BATCH=1`, `LARP_DSTORAGE_TOPOLOGY_V2=1`,
+  `LARP_DSTORAGE_STARVATION_GUARD=1`, yukseltilmis `stream_budget` tabanlari, 10+ izlek / 16 GB+ RAM
+  sistemlerde `LARP_DSTORAGE_WORKERS=4` ve `>=10 GB` VRAM'de iyilestirilmis golge varsayilanlari.
 
 ## Degisiklikler (2026-12-16, surum 0.7.6-kozmos3)
 

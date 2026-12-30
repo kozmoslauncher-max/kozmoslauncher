@@ -1,0 +1,530 @@
+// VODKA Continued, 2026-12-26. Isolate tests sharing the renderer device and counters. Stage field heaps before mapping.
+//! A stretch of the card's addresses that is dealt out in pieces, with memory behind those that are used ([`Field`]): the structures rays
+//! are traced through, and what is kept beside them.
+//!
+//! A buffer takes addresses only. Memory of the card comes behind it by the block, each with a heap of its own, when a piece lies there, and
+//! goes again some seconds after the last piece did. So the span can be as long as anybody ever wants, and a program that reads past a piece
+//! reads nothing or something else of the same buffer, but never an address that is nobody's. Pieces are dealt out from the front, where
+//! there is memory already if they fit, so what is used stays together and the blocks behind it run empty.
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::time::Instant;
+
+use windows::Win32::Graphics::Direct3D12::*;
+use windows::core::w;
+
+use super::card;
+use super::mapper::{Mapper, Row};
+use super::space::buffer_desc;
+use crate::d3d::err;
+
+const TILE: u64 = 64 << 10;
+/// What has memory or has none: a heap. (Small, as pieces scatter: one keeps all of its block. A heap only the card sees takes 0.2 ms.)
+const BLOCK: u64 = 2 << 20;
+const TILES: u32 = (BLOCK / TILE) as u32;
+/// Pieces begin on multiples of this, as structures have to.
+pub(super) const ALIGN: u64 = 256;
+/// Frames after which no list uses what was given back any more.
+pub(super) const FRAMES: u64 = 6;
+/// Frames a block keeps its memory with nothing in it, if that is not too long ([`card::is_done_with`]). (Whoever drives through a town comes for it
+/// again at once.)
+const KEPT: u64 = 300;
+
+/// See the module. Places are counted from its beginning.
+pub(super) struct Field {
+    device: ID3D12Device,
+    mapper: Arc<Mapper>,
+    resource: ID3D12Resource,
+    pub(super) va: u64,
+    books: Mutex<Books>,
+    // VODKA Continued, 2026-12-28. Count only real heaps, including those
+    // waiting on the mapper. The reserved address span consumes no VRAM.
+    allocated: AtomicU64,
+}
+
+#[derive(Default)]
+struct Block {
+    heap: Option<ID3D12Heap>,
+    /// How many pieces with memory lie in it, wholly or in part.
+    pieces: u32,
+}
+
+/// What of a piece is given back.
+#[derive(Clone, Copy, PartialEq)]
+struct Of {
+    addresses: bool,
+    memory: bool,
+}
+
+struct Books {
+    /// Addresses nobody has: where they begin and how many.
+    free: BTreeMap<u64, u64>,
+    /// Given back in which frame: where, how much, and what of it.
+    leaving: VecDeque<(u64, u64, u64, Of)>,
+    blocks: Box<[Block]>,
+    /// Blocks whose last piece went, in which frame and when.
+    empty: VecDeque<(u64, u32, Instant)>,
+    /// Memory nothing leads to any more once the mapper has come so far.
+    gone: VecDeque<(u64, ID3D12Heap)>,
+    /// Never mapped. A failed request can retry with these, or another piece can use them.
+    spare: Vec<ID3D12Heap>,
+    refused: bool,
+    /// Bytes of addresses dealt out, and blocks with memory.
+    taken: u64,
+    backed: u64,
+}
+
+// SAFETY: D3D12 objects are free-threaded; the rest is a mutex.
+unsafe impl Send for Field {}
+// SAFETY: as above.
+unsafe impl Sync for Field {}
+
+impl Drop for Field {
+    fn drop(&mut self) {
+        self.mapper.settle();
+    }
+}
+
+/// The blocks some bytes lie in.
+fn blocks_of(at: u64, bytes: u64) -> std::ops::Range<usize> {
+    (at / BLOCK) as usize..((at + bytes.max(1) - 1) / BLOCK) as usize + 1
+}
+
+impl Books {
+    /// Addresses for a piece: the first place that is long enough and has memory already, else the first one.
+    fn addresses(&mut self, bytes: u64) -> Option<u64> {
+        let fits = |(_, len): &(&u64, &u64)| **len >= bytes;
+        let ready = |(at, _): &(&u64, &u64)| self.blocks.get(blocks_of(**at, bytes)).is_some_and(|b| b.iter().all(|b| b.heap.is_some()));
+        // (Some thousands at the most, and few are taken in a frame.)
+        let found = self.free.iter().filter(fits).find(ready).or_else(|| self.free.iter().find(fits));
+        let (&at, &len) = found?;
+        self.free.remove(&at);
+        if len > bytes {
+            self.free.insert(at + bytes, len - bytes);
+        }
+        self.taken += bytes;
+        Some(at)
+    }
+
+    fn join(&mut self, at: u64, bytes: u64) {
+        self.taken -= bytes;
+        let (mut at, mut len) = (at, bytes);
+        if let Some((&before, &its)) = self.free.range(..at).next_back()
+            && before + its == at
+        {
+            self.free.remove(&before);
+            (at, len) = (before, its + len);
+        }
+        if let Some(its) = self.free.remove(&(at + len)) {
+            len += its;
+        }
+        self.free.insert(at, len);
+    }
+}
+
+impl Field {
+    /// `span` bytes of addresses, of which the last tile is never dealt out. `structures`: rays are traced through what lies in it. Memory is
+    /// put behind it through `mapper`, for which queues that run lists wait.
+    pub(super) fn new(device: &ID3D12Device, mapper: &Arc<Mapper>, span: u64, structures: bool) -> Result<Field, String> {
+        let desc = buffer_desc(span, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        let state = if structures { D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE } else { D3D12_RESOURCE_STATE_COMMON };
+        let mut resource: Option<ID3D12Resource> = None;
+        // SAFETY: plain creations and a query.
+        unsafe {
+            device.CreateReservedResource(&desc, state, None, &mut resource).map_err(err("a field's addresses"))?;
+            let resource = resource.ok_or("no addresses for a field")?;
+            // (For whoever looks at a capture.)
+            let _ = resource.SetName(if structures { w!("structures for rays") } else { w!("beside the structures") });
+            let books = Books {
+                free: BTreeMap::from([(0, span - TILE)]),
+                leaving: VecDeque::new(),
+                blocks: (0..span.div_ceil(BLOCK)).map(|_| Block::default()).collect(),
+                empty: VecDeque::new(),
+                gone: VecDeque::new(),
+                spare: Vec::new(),
+                refused: false,
+                taken: 0,
+                backed: 0,
+            };
+            Ok(Field {
+                device: device.clone(), mapper: mapper.clone(), va: resource.GetGPUVirtualAddress(), resource,
+                books: Mutex::new(books), allocated: AtomicU64::new(0),
+            })
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Books> {
+        self.books.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn whole(bytes: u64) -> u64 {
+        bytes.max(1).next_multiple_of(ALIGN)
+    }
+
+    /// A piece of the addresses, without memory. `None`: there is none that long.
+    pub(super) fn take_bare(&self, bytes: u64) -> Option<u64> {
+        self.lock().addresses(Self::whole(bytes))
+    }
+
+    fn use_memory(&self, b: &mut Books, at: u64, bytes: u64) -> Result<(), String> {
+        let waking: Vec<usize> = blocks_of(at, bytes)
+            .filter(|&n| b.blocks.get(n).is_some_and(|block| block.heap.is_some() && block.pieces == 0))
+            .collect();
+        self.put_memory(b, at, bytes)?;
+        for n in waking {
+            if let Some(heap) = &b.blocks[n].heap {
+                card::stays(&self.device, heap, true);
+            }
+        }
+        Ok(())
+    }
+
+    /// A piece with memory behind it.
+    pub(super) fn take(&self, bytes: u64) -> Result<u64, String> {
+        let bytes = Self::whole(bytes);
+        let mut b = self.lock();
+        let at = b.addresses(bytes).ok_or("a field has no piece that long")?;
+        self.use_memory(&mut b, at, bytes).inspect_err(|_| b.join(at, bytes))?;
+        Ok(at)
+    }
+
+    /// Memory stands behind these bytes until it is given back ([`Self::leave_memory`], once for each time).
+    pub(super) fn back(&self, at: u64, bytes: u64) -> Result<(), String> {
+        self.use_memory(&mut self.lock(), at, bytes)
+    }
+
+    fn put_memory(&self, b: &mut Books, at: u64, bytes: u64) -> Result<(), String> {
+        self.put_blocks(b, blocks_of(at, bytes), || self.heap())
+    }
+
+    fn heap(&self) -> Result<ID3D12Heap, String> {
+        let desc = D3D12_HEAP_DESC {
+            SizeInBytes: BLOCK,
+            Properties: D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
+            Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS | D3D12_HEAP_FLAG_CREATE_NOT_ZEROED,
+            ..Default::default()
+        };
+        let mut heap: Option<ID3D12Heap> = None;
+        // SAFETY: a plain creation.
+        unsafe { self.device.CreateHeap(&desc, &mut heap) }.map_err(err("a field's memory"))?;
+        let heap = heap.ok_or("no memory for a field")?;
+        card::priority(&self.device, &heap, D3D12_RESIDENCY_PRIORITY_MAXIMUM);
+        Ok(heap)
+    }
+
+    fn put_blocks(&self, b: &mut Books, blocks: std::ops::Range<usize>, mut make: impl FnMut() -> Result<ID3D12Heap, String>) -> Result<(), String> {
+        if blocks.end > b.blocks.len() {
+            return Err("past the end of a field".into());
+        }
+        // A failed piece never leaves, so no frame would free heaps mapped for it.
+        // Get them all first. Keep the last one off the vector for single-block misses.
+        let needed = blocks.clone().filter(|&n| b.blocks[n].heap.is_none()).count();
+        if needed == 0 {
+            blocks.for_each(|n| b.blocks[n].pieces += 1);
+            return Ok(());
+        }
+        let mut create = || make().inspect_err(|_| b.refused = true).inspect(|_| {
+            self.allocated.fetch_add(BLOCK, Relaxed);
+        });
+        while b.spare.len() + 1 < needed {
+            b.spare.push(create()?);
+        }
+        let last = if b.spare.len() < needed { create()? } else { b.spare.pop().expect("enough heaps") };
+        let start = b.spare.len() - (needed - 1);
+        let mut heaps = b.spare.drain(start..).chain([last]);
+        for n in blocks {
+            let block = &mut b.blocks[n];
+            if block.heap.is_none() {
+                let heap = heaps.next().expect("one heap per missing block");
+                self.map(n, Some(&heap));
+                block.heap = Some(heap);
+                b.backed += 1;
+            }
+            block.pieces += 1;
+        }
+        Ok(())
+    }
+
+    /// Puts a heap behind a block, or nothing: then it reads as noughts, and what is written there is lost.
+    fn map(&self, block: usize, heap: Option<&ID3D12Heap>) {
+        self.mapper.map(&self.resource, heap, &[Row { to: block as u32 * TILES, from: 0, tiles: TILES }]);
+    }
+
+    /// Nobody asks for a piece any more; it is dealt out again when no list of this frame's (`now`) can use it.
+    pub(super) fn leave(&self, at: u64, bytes: u64, now: u64) {
+        self.lock().leaving.push_back((now, at, Self::whole(bytes), Of { addresses: true, memory: true }));
+    }
+
+    /// The same of a piece without memory ([`Self::take_bare`]).
+    pub(super) fn leave_bare(&self, at: u64, bytes: u64, now: u64) {
+        self.lock().leaving.push_back((now, at, Self::whole(bytes), Of { addresses: true, memory: false }));
+    }
+
+    /// The same of the memory alone ([`Self::back`]).
+    pub(super) fn leave_memory(&self, at: u64, bytes: u64, now: u64) {
+        self.lock().leaving.push_back((now, at, bytes, Of { addresses: false, memory: true }));
+    }
+
+    pub(super) fn frame(&self, now: u64) {
+        let mut b = self.lock();
+        // Reuse the batch across consecutive refusals. Give back one heap per idle
+        // frame so a brief gap between retries only costs one new heap per idle frame.
+        let unused = if std::mem::take(&mut b.refused) { None } else { b.spare.pop() };
+        while b.leaving.front().is_some_and(|(since, ..)| since + FRAMES <= now) {
+            let (_, at, bytes, of) = b.leaving.pop_front().expect("just seen");
+            if of.memory {
+                for n in blocks_of(at, bytes) {
+                    b.blocks[n].pieces -= 1;
+                    if b.blocks[n].pieces == 0 {
+                        if let Some(heap) = &b.blocks[n].heap {
+                            card::idle(&self.device, heap);
+                        }
+                        b.empty.push_back((now, n as u32, Instant::now()));
+                    }
+                }
+            }
+            if of.addresses {
+                b.join(at, bytes);
+            }
+        }
+        let mut freed = Vec::new();
+        while b.empty.front().is_some_and(|&(since, _, at)| since + KEPT <= now || card::is_done_with(at)) {
+            let (since, n, _) = b.empty.pop_front().expect("just seen");
+            // (Used again since: if it ran empty again, that is written down behind this one.)
+            let again = b.empty.iter().any(|&(later, m, _)| m == n && later > since);
+            if b.blocks[n as usize].pieces == 0
+                && !again
+                && let Some(heap) = b.blocks[n as usize].heap.take()
+            {
+                self.map(n as usize, None);
+                b.backed -= 1;
+                freed.push(heap);
+            }
+        }
+        if !freed.is_empty() {
+            let sent = self.mapper.sent();
+            b.gone.extend(freed.into_iter().map(|h| (sent, h)));
+        }
+        let before = b.gone.len();
+        while b.gone.front().is_some_and(|(sent, _)| *sent <= self.mapper.done()) {
+            b.gone.pop_front();
+        }
+        let released = before - b.gone.len() + usize::from(unused.is_some());
+        if released != 0 {
+            self.allocated.fetch_sub(released as u64 * BLOCK, Relaxed);
+        }
+        drop(b);
+        drop(unused);
+    }
+
+    pub(super) fn allocated(&self) -> u64 {
+        self.allocated.load(Relaxed)
+    }
+
+    /// Bytes dealt out, and bytes of memory.
+    pub(super) fn bytes(&self) -> (u64, u64) {
+        let b = self.lock();
+        (b.taken, (b.backed + b.spare.len() as u64) * BLOCK)
+    }
+
+    /// The buffer itself, for copies.
+    pub(super) fn resource(&self) -> &ID3D12Resource {
+        &self.resource
+    }
+
+    /// Where the last piece that anybody has ends.
+    pub(super) fn end(&self) -> u64 {
+        self.lock().free.last_key_value().map_or(0, |(&at, _)| at)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::testgpu::Gpu;
+
+    #[test]
+    fn pieces_have_memory_and_are_dealt_out_again_later() {
+        let _card_test = crate::d3d::tests::one_at_a_time();
+        let Some(gpu) = Gpu::get() else { return };
+        let f = Field::new(&gpu.device, &Mapper::new(&gpu.device).unwrap(), 64 << 20, false).expect("a field");
+        card::PRIORITIES.take();
+        let a = f.take(100).unwrap();
+        let b = f.take(TILE).unwrap();
+        let c = f.take(BLOCK + 5).unwrap();
+        assert_eq!(card::PRIORITIES.take(), [D3D12_RESIDENCY_PRIORITY_MAXIMUM; 2]);
+        assert_eq!((a, b, c), (0, 256, 256 + TILE), "one behind the other");
+        assert_eq!(f.bytes(), (256 + TILE + BLOCK + 256, 2 * BLOCK));
+        assert_eq!(f.end(), 256 + TILE + BLOCK + 256);
+        // (So big a piece begins in the first block and ends in the second.)
+        gpu.write_buffer(f.resource(), c + BLOCK - 8, &[1, 2, 3, 4, 5, 6, 7, 8]);
+        gpu.write_buffer(f.resource(), b, &[9; 4]);
+        assert_eq!(gpu.read_buffer(f.resource(), c + BLOCK - 8, 8), [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(gpu.read_buffer(f.resource(), b, 4), [9; 4]);
+        // What is given back stays as it is for the lists of some frames, and joins its neighbours then.
+        f.leave(b, TILE, 10);
+        f.leave(a, 100, 10);
+        f.frame(9 + FRAMES);
+        assert_eq!(f.take(8).unwrap(), 512 + TILE + BLOCK);
+        f.frame(10 + FRAMES);
+        assert_eq!(f.take(256 + TILE).unwrap(), 0);
+        // The last tile is nobody's, and what does not fit is refused.
+        assert!(f.take(64 << 20).is_err());
+        let rest = f.take_bare((31 << 20) - 3 * TILE).expect("addresses alone");
+        assert_eq!(f.bytes().1, 2 * BLOCK, "no memory for them yet");
+        f.back(rest + (20 << 20), 4096).unwrap();
+        gpu.write_buffer(f.resource(), rest + (20 << 20), &[7; 16]);
+        assert_eq!(gpu.read_buffer(f.resource(), rest + (20 << 20), 16), [7; 16]);
+        let said = gpu.complaints();
+        assert!(said.is_empty(), "{said:?}");
+    }
+
+    #[test]
+    fn a_failed_piece_maps_nothing_and_its_heaps_expire() {
+        let _card_test = crate::d3d::tests::one_at_a_time();
+        let Some(gpu) = Gpu::get() else { return };
+        let f = Field::new(&gpu.device, &Mapper::new(&gpu.device).unwrap(), 8 * BLOCK, false).unwrap();
+        let at = f.take_bare(4 * BLOCK).unwrap();
+        f.back(at + BLOCK, 256).unwrap();
+        f.mapper.settle();
+        let sent = f.mapper.sent();
+        let mut b = f.lock();
+        let mut calls = 0;
+        let result = f.put_blocks(&mut b, 0..4, || {
+            calls += 1;
+            if calls == 3 { Err("no more memory".into()) } else { f.heap() }
+        });
+        assert_eq!(result.unwrap_err(), "no more memory");
+        assert_eq!(f.mapper.sent(), sent);
+        assert_eq!(b.backed, 1);
+        assert_eq!(b.spare.len(), 2);
+        for (n, block) in b.blocks.iter().enumerate() {
+            assert_eq!(block.heap.is_some(), n == 1);
+            assert_eq!(block.pieces, u32::from(n == 1));
+        }
+        drop(b);
+        assert_eq!(f.bytes(), (4 * BLOCK, 3 * BLOCK));
+        assert_eq!(f.allocated(), 3 * BLOCK, "spare physical heaps still occupy memory");
+        f.frame(1);
+        let mut b = f.lock();
+        let mut tries = 0;
+        assert!(f.put_blocks(&mut b, 0..4, || {
+            tries += 1;
+            Err("still full".into())
+        }).is_err());
+        assert_eq!(tries, 1);
+        assert_eq!(f.mapper.sent(), sent);
+        f.put_blocks(&mut b, 2..3, || panic!("a spare heap should serve")).unwrap();
+        assert_eq!(b.spare.len(), 1);
+        drop(b);
+        f.frame(2);
+        assert_eq!(f.bytes().1, 3 * BLOCK);
+        f.frame(3);
+        assert_eq!(f.bytes().1, 2 * BLOCK);
+        assert_eq!(f.allocated(), 2 * BLOCK);
+        f.leave_memory(at + 2 * BLOCK, 256, 3);
+        f.back(at, 4 * BLOCK).unwrap();
+        assert_eq!(f.bytes(), (4 * BLOCK, 4 * BLOCK));
+        f.leave_memory(at, 4 * BLOCK, 3);
+        f.frame(3 + FRAMES);
+        f.frame(3 + FRAMES + KEPT);
+        assert_eq!(f.bytes(), (4 * BLOCK, BLOCK));
+    }
+
+    #[test]
+    fn memory_goes_some_time_after_the_last_piece() {
+        let _card_test = crate::d3d::tests::one_at_a_time();
+        let Some(gpu) = Gpu::get() else { return };
+        let f = Field::new(&gpu.device, &Mapper::new(&gpu.device).unwrap(), 64 << 20, false).expect("a field");
+        let [low, high, last] = [BLOCK - 256, BLOCK, BLOCK / 2].map(|bytes| f.take(bytes).unwrap());
+        assert_eq!((low, high, last, f.bytes().1), (0, BLOCK - 256, 2 * BLOCK - 256, 3 * BLOCK));
+        gpu.write_buffer(f.resource(), high + 1024, &[5; 8]);
+        f.leave(high, BLOCK, 100);
+        f.frame(100 + FRAMES);
+        // A smaller one fits in its place, where there is memory, so the first two blocks stay in use and the third does by the last piece.
+        let small = f.take(4096).unwrap();
+        assert_eq!(small, high);
+        f.leave(last, BLOCK / 2, 101);
+        f.frame(101 + FRAMES);
+        f.frame(100 + FRAMES + KEPT);
+        assert_eq!(f.bytes().1, 3 * BLOCK, "a moment too early");
+        f.frame(101 + FRAMES + KEPT);
+        assert_eq!(f.bytes(), (BLOCK - 256 + 4096, 2 * BLOCK));
+        assert_eq!(gpu.read_buffer(f.resource(), 2 * BLOCK + 64, 4), [0; 4], "nothing is behind it");
+        f.frame(102 + FRAMES + KEPT);
+        assert!(f.lock().gone.is_empty(), "the heap is gone when the queue has come by");
+        assert_eq!(f.allocated(), f.bytes().1);
+        // What lies there next has memory again. A block that was used in between is not taken for empty since the first time.
+        let again = f.take(2 * BLOCK).unwrap();
+        gpu.write_buffer(f.resource(), again + BLOCK, &[6; 8]);
+        assert_eq!(gpu.read_buffer(f.resource(), again + BLOCK, 8), [6; 8]);
+        f.leave(again, 2 * BLOCK, 1000);
+        f.frame(1000 + FRAMES);
+        let third = f.take(2 * BLOCK).unwrap();
+        assert_eq!(third, again);
+        f.leave(third, 2 * BLOCK, 1200);
+        f.frame(1200 + FRAMES);
+        f.frame(1000 + FRAMES + KEPT);
+        assert!(f.bytes().1 > 2 * BLOCK);
+        f.frame(1200 + FRAMES + KEPT);
+        assert_eq!(f.bytes(), (BLOCK - 256 + 4096, 2 * BLOCK));
+        // Addresses alone, with memory for a part of them.
+        let bare = f.take_bare(20 << 20).unwrap();
+        f.back(bare + BLOCK, 100).unwrap();
+        f.back(bare + BLOCK + 512, 100).unwrap();
+        let with = f.bytes().1;
+        f.leave_memory(bare + BLOCK, 100, 2000);
+        f.frame(2000 + FRAMES);
+        f.frame(2000 + FRAMES + KEPT);
+        assert_eq!(f.bytes().1, with, "the other one is still there");
+        f.leave_memory(bare + BLOCK + 512, 100, 2500);
+        f.leave_bare(bare, 20 << 20, 2500);
+        f.frame(2500 + FRAMES);
+        f.frame(2500 + FRAMES + KEPT);
+        assert_eq!(f.bytes(), (BLOCK - 256 + 4096, 2 * BLOCK));
+        let said = gpu.complaints();
+        assert!(said.is_empty(), "{said:?}");
+    }
+
+    #[test]
+    fn empty_blocks_lower_residency_priority_and_restore_it_when_reused() {
+        let _card_test = crate::d3d::tests::one_at_a_time();
+        let Some(gpu) = Gpu::get() else { return };
+        card::clear_priorities();
+        let f = Field::new(&gpu.device, &Mapper::new(&gpu.device).unwrap(), 16 << 20, true).expect("a field");
+        let first = f.take(1024).expect("first piece");
+        let second = f.take(1024).expect("second piece in same block");
+        let heap = f.lock().blocks[0].heap.clone().expect("block zero heap");
+        assert_eq!(card::heap_priority(&heap), Some((D3D12_RESIDENCY_PRIORITY_MAXIMUM, 1)));
+
+        f.leave(first, 1024, 10);
+        f.frame(10 + FRAMES);
+        assert_eq!(card::heap_priority(&heap), Some((D3D12_RESIDENCY_PRIORITY_MAXIMUM, 1)), "block still holds a piece");
+
+        f.leave(second, 1024, 20);
+        f.frame(20 + FRAMES);
+        assert_eq!(card::heap_priority(&heap), Some((D3D12_RESIDENCY_PRIORITY_LOW, 2)), "empty block drops to low priority");
+
+        let reused = f.take(1024).expect("reused piece");
+        assert_eq!(reused, 0);
+        assert_eq!(card::heap_priority(&heap), Some((D3D12_RESIDENCY_PRIORITY_MAXIMUM, 3)), "reused block restores maximum priority");
+
+        let extra = f.take(1024).expect("another piece in active block");
+        assert_eq!(card::heap_priority(&heap), Some((D3D12_RESIDENCY_PRIORITY_MAXIMUM, 3)), "active block skips redundant priority calls");
+        f.leave(reused, 1024, 30);
+        f.leave(extra, 1024, 30);
+        f.frame(30 + FRAMES);
+        assert_eq!(card::heap_priority(&heap), Some((D3D12_RESIDENCY_PRIORITY_LOW, 4)));
+
+        let bare = f.take_bare(BLOCK).expect("bare range");
+        assert_eq!(bare, 0);
+        f.back(bare, 512).expect("backed again");
+        assert_eq!(card::heap_priority(&heap), Some((D3D12_RESIDENCY_PRIORITY_MAXIMUM, 5)));
+        f.leave_memory(bare, 512, 40);
+        f.leave_bare(bare, BLOCK, 40);
+        f.frame(40 + FRAMES);
+        assert_eq!(card::heap_priority(&heap), Some((D3D12_RESIDENCY_PRIORITY_LOW, 6)));
+        assert_eq!(gpu.complaints(), Vec::<String>::new());
+    }
+}

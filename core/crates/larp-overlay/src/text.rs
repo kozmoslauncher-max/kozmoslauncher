@@ -1,28 +1,28 @@
-//! Archivo, the launcher's typeface: measuring, wrapping and drawing.
+//! Outfit, the launcher's typeface: measuring, wrapping and drawing.
 
 use crate::canvas::Canvas;
 use crate::geometry::Point;
 use crate::theme::Rgb;
-use ab_glyph::{Font, FontRef, GlyphId, point};
+use ab_glyph::{Font, FontRef, GlyphId, VariableFont, point};
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::LazyLock;
+use ttf_parser::gpos::{Device, PairAdjustment, PositioningSubtable};
+use ttf_parser::gsub::{SingleSubstitution, SubstitutionSubtable};
+use ttf_parser::opentype_layout::{LayoutTable, LookupSubtables};
+use ttf_parser::{Face as Face_, Tag};
 
-/// The instances of Archivo the overlays use (weight, width).
+/// The weights of Outfit the overlays use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Face {
-    /// 500, 100%: running text.
+    /// 500: running text.
     Regular,
-    /// 600, 100%: values.
+    /// 600: values, tabs and units.
     SemiBold,
-    /// 700, 100%: group titles.
+    /// 700: group titles.
     Bold,
-    /// 800, 108%: headings.
+    /// 800: headings, the name and the large figures.
     Heading,
-    /// Italic 800, 112%: tabs and units.
-    ItalicBold,
-    /// Italic 900, 118%: the mark and the large figures.
-    ItalicBlack,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -38,31 +38,18 @@ impl TextStyle {
     }
 }
 
-// Normalized per-font via Font::units_per_em() so both Archivo (1000) and Segoe UI (2048) match design sizes.
-const CAP_RATIO: f32 = 0.686;
+const EM: f32 = 1000.0;
+const CAP_HEIGHT: f32 = 700.0;
 
-impl Face {
-    fn font(self) -> &'static FontRef<'static> {
-        static FONTS: LazyLock<[FontRef<'static>; 6]> = LazyLock::new(|| {
-            let files: [&[u8]; 6] = [
-                include_bytes!("../assets/Regular.ttf"),
-                include_bytes!("../assets/SemiBold.ttf"),
-                include_bytes!("../assets/Bold.ttf"),
-                include_bytes!("../assets/Heading.ttf"),
-                include_bytes!("../assets/ItalicBold.ttf"),
-                include_bytes!("../assets/ItalicBlack.ttf"),
-            ];
-            files.map(|bytes| FontRef::try_from_slice(bytes).expect("embedded overlay font"))
-        });
-        &FONTS[self as usize]
-    }
-
-    fn is_bold(self) -> bool {
-        !matches!(self, Face::Regular)
-    }
+/// One weight, with what ab_glyph does not read from the font: figures of equal
+/// width and the kerning in its GPOS table.
+struct Weight {
+    font: FontRef<'static>,
+    digits: [GlyphId; 10],
+    kern: HashMap<(GlyphId, GlyphId), f32>,
 }
 
-fn load_font_file(path: &std::path::Path) -> Option<FontRef<'static>> {
+fn load_system_font(path: &std::path::Path) -> Option<FontRef<'static>> {
     let bytes = std::fs::read(path).ok()?;
     let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
     FontRef::try_from_slice_and_index(leaked, 0)
@@ -70,55 +57,151 @@ fn load_font_file(path: &std::path::Path) -> Option<FontRef<'static>> {
         .ok()
 }
 
-fn cjk_font(bold: bool) -> Option<&'static FontRef<'static>> {
+fn fallback_font(bold: bool, cjk: bool) -> Option<&'static FontRef<'static>> {
+    static CYR: std::sync::OnceLock<Option<[Option<FontRef<'static>>; 2]>> = std::sync::OnceLock::new();
     static CJK: std::sync::OnceLock<Option<[Option<FontRef<'static>>; 2]>> = std::sync::OnceLock::new();
-    let pair = CJK.get_or_init(|| {
-        let windir = std::env::var_os("WINDIR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
-        let reg_candidates = [
-            windir.join("Fonts").join("msyh.ttc"),
-            windir.join("Fonts").join("simsun.ttc"),
-            windir.join("Fonts").join("simhei.ttf"),
-            std::path::PathBuf::from(r"C:\Windows\Fonts\msyh.ttc"),
-            std::path::PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"),
-            std::path::PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
-            std::path::PathBuf::from("/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc"),
-        ];
-        let bold_candidates = [
-            windir.join("Fonts").join("msyhbd.ttc"),
-            std::path::PathBuf::from(r"C:\Windows\Fonts\msyhbd.ttc"),
-            std::path::PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc"),
-            std::path::PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
-        ];
-        let regular = reg_candidates.iter().find_map(|p| load_font_file(p));
-        let strong = bold_candidates.iter().find_map(|p| load_font_file(p));
-        if regular.is_none() && strong.is_none() {
-            None
-        } else {
-            Some([regular, strong])
-        }
-    });
-    let pair = pair.as_ref()?;
-    if bold {
-        pair[1].as_ref().or(pair[0].as_ref())
+    let windir = std::env::var_os("WINDIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+    let pair = if cjk {
+        CJK.get_or_init(|| {
+            let reg = [
+                windir.join("Fonts").join("msyh.ttc"),
+                windir.join("Fonts").join("simhei.ttf"),
+                std::path::PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
+                std::path::PathBuf::from("/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc"),
+            ];
+            let strong = [
+                windir.join("Fonts").join("msyhbd.ttc"),
+                std::path::PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
+            ];
+            let r = reg.iter().find_map(|p| load_system_font(p));
+            let b = strong.iter().find_map(|p| load_system_font(p));
+            if r.is_none() && b.is_none() { None } else { Some([r, b]) }
+        })
     } else {
-        pair[0].as_ref().or(pair[1].as_ref())
+        CYR.get_or_init(|| {
+            let reg = [
+                windir.join("Fonts").join("segoeui.ttf"),
+                windir.join("Fonts").join("arial.ttf"),
+                std::path::PathBuf::from("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+            ];
+            let strong = [
+                windir.join("Fonts").join("segoeuib.ttf"),
+                windir.join("Fonts").join("arialbd.ttf"),
+                std::path::PathBuf::from("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+            ];
+            let r = reg.iter().find_map(|p| load_system_font(p));
+            let b = strong.iter().find_map(|p| load_system_font(p));
+            if r.is_none() && b.is_none() { None } else { Some([r, b]) }
+        })
+    };
+    let pair = pair.as_ref()?;
+    if bold { pair[1].as_ref().or(pair[0].as_ref()) } else { pair[0].as_ref().or(pair[1].as_ref()) }
+}
+
+fn is_cjk_char(c: char) -> bool {
+    matches!(c as u32, 0x2E80..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF)
+}
+
+impl Weight {
+    fn new(weight: f32) -> Self {
+        const FILE: &[u8] = include_bytes!("../../../launcher/src/fonts/outfit.ttf");
+        let mut font = FontRef::try_from_slice(FILE).expect("embedded overlay font");
+        font.set_variation(b"wght", weight);
+        let mut face = Face_::parse(FILE, 0).expect("embedded overlay font");
+        face.set_variation(Tag::from_bytes(b"wght"), weight);
+        let digits = std::array::from_fn(|i| {
+            let plain = font.glyph_id((b'0' + i as u8) as char);
+            tabular(&face, plain).unwrap_or(plain)
+        });
+        // The game's own texts are Latin-1.
+        let glyphs: Vec<_> = (' '..='~').chain('\u{a0}'..='\u{ff}').map(|c| font.glyph_id(c)).chain(digits).collect();
+        let mut kern = HashMap::new();
+        for &left in &glyphs {
+            for &right in &glyphs {
+                if let Some(by) = kerning(&face, left, right).filter(|&by| by != 0.0) {
+                    kern.insert((left, right), by);
+                }
+            }
+        }
+        Self { font, digits, kern }
+    }
+
+    fn glyph_with_fallback(&self, c: char, bold: bool) -> (GlyphId, u8) {
+        if c.is_ascii_digit() {
+            return (self.digits[usize::from(c as u8 - b'0')], 0);
+        }
+        let id = self.font.glyph_id(c);
+        if id.0 != 0 {
+            return (id, 0);
+        }
+        if !c.is_ascii() {
+            let src = if is_cjk_char(c) { 2 } else { 1 };
+            if let Some(ff) = fallback_font(bold, src == 2) {
+                let fid = ff.glyph_id(c);
+                if fid.0 != 0 {
+                    return (fid, src);
+                }
+            }
+        }
+        (self.font.glyph_id('?'), 0)
     }
 }
 
-enum Mark {
-    Glyph { id: GlyphId, cjk: bool },
-    Arrow { left: bool },
+fn lookups<'a>(table: &LayoutTable<'a>, feature: &[u8; 4]) -> impl Iterator<Item = LookupSubtables<'a>> {
+    let table = *table;
+    let found = table.features.into_iter().find(|f| f.tag == Tag::from_bytes(feature));
+    found.into_iter().flat_map(|f| f.lookup_indices).filter_map(move |i| Some(table.lookups.get(i)?.subtables))
+}
+
+fn tabular(face: &Face_, glyph: GlyphId) -> Option<GlyphId> {
+    let id = ttf_parser::GlyphId(glyph.0);
+    lookups(&face.tables().gsub?, b"tnum").flat_map(|t| t.into_iter::<SubstitutionSubtable>()).find_map(|table| {
+        let SubstitutionSubtable::Single(single) = table else { return None };
+        let index = single.coverage().get(id)?;
+        let to = match single {
+            SingleSubstitution::Format1 { delta, .. } => id.0.wrapping_add_signed(delta),
+            SingleSubstitution::Format2 { substitutes, .. } => substitutes.get(index)?.0,
+        };
+        Some(GlyphId(to))
+    })
+}
+
+fn kerning(face: &Face_, left: GlyphId, right: GlyphId) -> Option<f32> {
+    let (left, right) = (ttf_parser::GlyphId(left.0), ttf_parser::GlyphId(right.0));
+    let tables = face.tables();
+    // The first subtable that knows the pair decides, also with a zero.
+    let value = lookups(&tables.gpos?, b"kern").flat_map(|t| t.into_iter::<PositioningSubtable>()).find_map(|table| {
+        let PositioningSubtable::Pair(pair) = table else { return None };
+        let index = pair.coverage().get(left)?;
+        match pair {
+            PairAdjustment::Format1 { sets, .. } => sets.get(index)?.get(right),
+            PairAdjustment::Format2 { classes, matrix, .. } => matrix.get((classes.0.get(left), classes.1.get(right))),
+        }
+    })?.0;
+    let vary = match value.x_advance_device {
+        Some(Device::Variation(at)) => tables.gdef.and_then(|gdef| {
+            gdef.glyph_variation_delta(at.outer_index, at.inner_index, face.variation_coordinates())
+        }),
+        _ => None,
+    };
+    Some(f32::from(value.x_advance) + vary.unwrap_or(0.0))
+}
+
+impl Face {
+    fn weight(self) -> &'static Weight {
+        static WEIGHTS: LazyLock<[Weight; 4]> = LazyLock::new(|| [500.0, 600.0, 700.0, 800.0].map(Weight::new));
+        &WEIGHTS[self as usize]
+    }
 }
 
 // Accumulate advances in font units. Rounding to output pixels only happens
 // at paint time, so changing the output scale cannot change a line break.
 #[derive(Clone, Copy)]
 struct Pen {
-    font: &'static FontRef<'static>,
+    weight: &'static Weight,
     bold: bool,
-    em: f32,
     unit: f32,
     tracking: f32,
     previous: Option<GlyphId>,
@@ -127,14 +210,11 @@ struct Pen {
 
 impl Pen {
     fn new(style: TextStyle) -> Self {
-        let font = style.face.font();
-        let em = font.units_per_em().unwrap_or(1000.0);
         Self {
-            font,
-            bold: style.face.is_bold(),
-            em,
-            unit: style.size.max(0.0) / em,
-            tracking: if style.face == Face::ItalicBlack { -0.01 * em } else { 0.0 },
+            weight: style.face.weight(),
+            bold: !matches!(style.face, Face::Regular),
+            unit: style.size.max(0.0) / EM,
+            tracking: if style.face == Face::Heading { -0.01 * EM } else { 0.0 },
             previous: None,
             advance: 0.0,
         }
@@ -144,43 +224,25 @@ impl Pen {
         self.advance * self.unit
     }
 
-    fn push(&mut self, c: char) -> (Mark, f32) {
-        if matches!(c, '←' | '→') {
-            let x = self.width();
-            self.previous = None;
-            self.advance += self.em;
-            return (Mark::Arrow { left: c == '←' }, x);
-        }
-        let mut id = self.font.glyph_id(c);
-        if id.0 == 0 && !c.is_ascii() {
-            if let Some(cf) = cjk_font(self.bold) {
-                let cid = cf.glyph_id(c);
-                if cid.0 != 0 {
-                    let x = self.width();
-                    self.previous = None;
-                    let cjk_em = cf.units_per_em().unwrap_or(self.em);
-                    self.advance += cf.h_advance_unscaled(cid) * (self.em / cjk_em);
-                    return (Mark::Glyph { id: cid, cjk: true }, x);
-                }
+    /// The glyph for `c` and where it starts.
+    fn push(&mut self, c: char) -> (GlyphId, u8, f32) {
+        let (id, src) = self.weight.glyph_with_fallback(c, self.bold);
+        if src == 0 {
+            if let Some(previous) = self.previous.replace(id) {
+                self.advance += self.weight.kern.get(&(previous, id)).unwrap_or(&0.0) + self.tracking;
             }
-        }
-        if id.0 == 0 {
-            id = self.font.glyph_id('?');
-        }
-        if c.is_ascii_digit() {
-            let cell = self.font.h_advance_unscaled(self.font.glyph_id('0'));
-            let own = self.font.h_advance_unscaled(id);
-            let x = self.width() + (cell - own) * 0.5 * self.unit;
+            let x = self.width();
+            self.advance += self.weight.font.h_advance_unscaled(id);
+            (id, 0, x)
+        } else {
             self.previous = None;
-            self.advance += cell;
-            return (Mark::Glyph { id, cjk: false }, x);
+            let x = self.width();
+            if let Some(ff) = fallback_font(self.bold, src == 2) {
+                let fem = ff.units_per_em().unwrap_or(EM);
+                self.advance += ff.h_advance_unscaled(id) * (EM / fem);
+            }
+            (id, src, x)
         }
-        if let Some(previous) = self.previous.replace(id) {
-            self.advance += self.font.kern_unscaled(previous, id) + self.tracking;
-        }
-        let x = self.width();
-        self.advance += self.font.h_advance_unscaled(id);
-        (Mark::Glyph { id, cjk: false }, x)
     }
 }
 
@@ -255,7 +317,7 @@ pub fn fit(text: &str, style: TextStyle, width: f32) -> String {
 
 /// The baseline that centres capitals and digits of `style` on `middle`.
 pub fn baseline(middle: f32, style: TextStyle) -> f32 {
-    middle + style.size * (CAP_RATIO * 0.5)
+    middle + style.size * (CAP_HEIGHT / EM * 0.5)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -263,7 +325,7 @@ struct Key {
     face: Face,
     size_bits: u32,
     glyph: GlyphId,
-    cjk: bool,
+    src: u8,
     quarter: u8,
 }
 
@@ -277,12 +339,12 @@ struct Mask {
 
 impl Mask {
     fn rasterize(key: Key) -> Self {
-        let font = if key.cjk {
-            cjk_font(key.face.is_bold()).unwrap_or_else(|| key.face.font())
+        let font = if key.src != 0 {
+            fallback_font(!matches!(key.face, Face::Regular), key.src == 2).unwrap_or(&key.face.weight().font)
         } else {
-            key.face.font()
+            &key.face.weight().font
         };
-        let em = font.units_per_em().unwrap_or(1000.0);
+        let em = if key.src != 0 { font.units_per_em().unwrap_or(EM) } else { EM };
         // ab_glyph's scale is ascent minus descent, not the em size.
         let scale = f32::from_bits(key.size_bits) * font.height_unscaled() / em;
         let glyph = key.glyph.with_scale_and_position(scale, point(f32::from(key.quarter) * 0.25, 0.0));
@@ -354,17 +416,6 @@ thread_local! {
     static CACHE: RefCell<Cache> = RefCell::default();
 }
 
-// Archivo Latin has ↑ and ↓ only. Match their shaft and flared tip.
-fn arrow(canvas: &mut Canvas, at: Point, size: f32, left: bool, colour: Rgb) {
-    let shape = [(0.04, -0.04), (0.77, -0.04), (0.71, -0.18), (0.76, -0.18),
-                 (0.96, 0.0), (0.76, 0.18), (0.71, 0.18), (0.77, 0.04), (0.04, 0.04)];
-    let points = shape.map(|(x, y)| {
-        let x = if left { 1.0 - x } else { x };
-        Point::new(at.x + x * size, at.y + (y - CAP_RATIO * 0.5) * size)
-    });
-    canvas.polygon(&points, colour);
-}
-
 /// Draws `text` with its baseline's left end at `at`; its width.
 pub(crate) fn draw(canvas: &mut Canvas, at: Point, text: &str, style: TextStyle, colour: Rgb) -> f32 {
     let scale = canvas.scale();
@@ -377,22 +428,16 @@ pub(crate) fn draw(canvas: &mut Canvas, at: Point, text: &str, style: TextStyle,
     let mut pen = Pen::new(style);
     CACHE.with_borrow_mut(|cache| {
         for c in text.chars() {
-            let (mark, offset) = pen.push(c);
-            let x = at.x + offset;
-            match mark {
-                Mark::Glyph { id: glyph, cjk } => {
-                    let quarters = (x * scale * 4.0).round() as i32;
-                    let key = Key {
-                        face: style.face,
-                        size_bits: pixels.to_bits(),
-                        glyph,
-                        cjk,
-                        quarter: quarters.rem_euclid(4) as u8,
-                    };
-                    cache.paint(key, canvas, quarters.div_euclid(4), y, colour);
-                }
-                Mark::Arrow { left } => arrow(canvas, Point::new(x, at.y), style.size, left, colour),
-            }
+            let (glyph, src, offset) = pen.push(c);
+            let quarters = ((at.x + offset) * scale * 4.0).round() as i32;
+            let key = Key {
+                face: style.face,
+                size_bits: pixels.to_bits(),
+                glyph,
+                src,
+                quarter: quarters.rem_euclid(4) as u8,
+            };
+            cache.paint(key, canvas, quarters.div_euclid(4), y, colour);
         }
     });
     pen.width()
@@ -404,7 +449,7 @@ mod tests {
     use crate::Size;
     use Face::*;
 
-    const FACES: [Face; 6] = [Regular, SemiBold, Bold, Heading, ItalicBold, ItalicBlack];
+    const FACES: [Face; 4] = [Regular, SemiBold, Bold, Heading];
     const BODY: TextStyle = TextStyle::new(Regular, 14.5);
     const WHITE: Rgb = Rgb([255; 3]);
 
@@ -416,8 +461,8 @@ mod tests {
                 assert_eq!(measure(&format!("1{digit}.7 ms"), style), measure("10.7 ms", style));
             }
             assert!(measure("To", style) < measure("T", style) + measure("o", style));
-            for c in "×°…’“”–↑↓".chars() {
-                assert_ne!(face.font().glyph_id(c).0, 0);
+            for c in "×°…’“”–↑↓←→".chars() {
+                assert_ne!(face.weight().font.glyph_id(c).0, 0);
             }
         }
     }

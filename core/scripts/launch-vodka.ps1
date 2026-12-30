@@ -49,6 +49,7 @@ function Restore-KozmosSingleplayerMods {
         }
     }
     Remove-Item env:SIXM_LAUNCH_JOIN -ErrorAction SilentlyContinue
+    Remove-Item env:VODKA_PLAY_ONLINE -ErrorAction SilentlyContinue
     Get-ChildItem -LiteralPath $env:LARP_MODS_DIR -Filter '*.online_hold' -File -ErrorAction SilentlyContinue | ForEach-Object {
         $origName = $_.Name.Substring(0, $_.Name.Length - '.online_hold'.Length)
         $origPath = Join-Path $env:LARP_MODS_DIR $origName
@@ -76,6 +77,7 @@ if ($Online) {
     }
     Copy-Item -LiteralPath $srcSixm -Destination (Join-Path $env:LARP_MODS_DIR 'sixm.dll') -Force
     Copy-Item -LiteralPath $srcHost -Destination (Join-Path $env:LARP_MODS_DIR 'sixm_host.dll') -Force
+    $env:VODKA_PLAY_ONLINE = '1'
     $kzOnlineActivated = $true
 } else {
     Restore-KozmosSingleplayerMods
@@ -101,8 +103,6 @@ Ensure-SettingIniKey 'menu_scale' '85%' 'picture'
 Ensure-SettingIniKey 'overlay_opacity' '85%' 'picture'
 Ensure-SettingIniKey 'ray_reconstruction' 'off' 'picture'
 Ensure-SettingIniKey 'motion_blur' 'off' 'picture'
-Ensure-SettingIniKey 'directional_screen_space_shadow_quality' '0' 'untested'
-Ensure-SettingIniKey 'world_height_shadow_quality' '0' 'untested'
 Ensure-SettingIniKey 'tree_tessellation_enabled' 'off' 'untested'
 $effFrameRate = $opt['frame_rate']
 if ($effFrameRate -in '75', '90', '100', '110') { $effFrameRate = '120' }
@@ -137,6 +137,11 @@ try {
         if ($gb -gt $vramGB) { $vramGB = $gb }
     }
 } catch {}
+
+# Shadow defaults depend on VRAM (>=10 GB -> 1, else 0) so new installs look crisp in cutscenes
+$kzDefaultShadow = if ($vramGB -ge 10.0) { '1' } else { '0' }
+Ensure-SettingIniKey 'directional_screen_space_shadow_quality' $kzDefaultShadow 'untested'
+Ensure-SettingIniKey 'world_height_shadow_quality' $kzDefaultShadow 'untested'
 
 if (-not $isAmd) {
     # NVIDIA / genel: DLSS (Preset K) + Streamline + MFG-Unlocker + XeSS + FSR
@@ -424,6 +429,13 @@ if (Test-Path -LiteralPath $kmSettings -PathType Leaf) {
 
 # v1.1.3 tek seferlik migrasyon: Polis Modu varsayilan kapali (F3'ten canli acilir; kapaliyken Taksi & Polis araci da kapali)
 $kzStateDir = Join-Path $here 'kozmos\state'
+$kzSurumFile = Join-Path $kzStateDir 'kozmos-surum.txt'
+$kzSurumVal = '1.2.0'
+if (Test-Path -LiteralPath $kzSurumFile -PathType Leaf) {
+    $sv = (Get-Content -LiteralPath $kzSurumFile -TotalCount 1).Trim().TrimStart('v', 'V')
+    if ($sv -match '^[0-9]+(\.[0-9]+){1,3}$') { $kzSurumVal = $sv }
+}
+$env:KOZMOS_SURUM = "v$kzSurumVal"
 $kzModIni = Join-Path $kzStateDir 'mod-toggles.ini'
 $kzPolisMig = Join-Path $kzStateDir 'polis-opsiyon-v113.ok'
 if (-not (Test-Path -LiteralPath $kzPolisMig -PathType Leaf)) {
@@ -526,7 +538,8 @@ if (Test-Path -LiteralPath $kzToolsDir -PathType Container) {
         foreach ($pair in @(
             @((Join-Path $kzToolsDir 'online_client'), (Join-Path $here 'kozmos\online\client'), '*'),
             @((Join-Path $kzToolsDir 'ui_keys'), (Join-Path $modsDir 'KozmosKeys\ui'), '*.png'),
-            @((Join-Path $kzToolsDir 'ui_coop'), (Join-Path $modsDir 'KozmosCoop\ui'), '*.png')
+            @((Join-Path $kzToolsDir 'ui_coop'), (Join-Path $modsDir 'KozmosCoop\ui'), '*.png'),
+            @((Join-Path $kzToolsDir 'ui_dubdemo'), (Join-Path $modsDir 'KozmosDubDemo\ui'), '*.png')
         )) {
             $sd = $pair[0]; $dd = $pair[1]; $pat = $pair[2]
             if (Test-Path -LiteralPath $sd -PathType Container) {
@@ -621,15 +634,18 @@ try {
     $isLowRam   = ($ramGB -gt 0 -and $ramGB -le 17.0)
     $isMidRam   = ($ramGB -gt 17.0 -and $ramGB -lt 28.0)
     if ($opt['stream_budget'] -eq 'default') {
-        if ($vramGB -gt 0 -and $vramGB -le 6.5) { $opt['stream_budget'] = '3000' }
-        elseif ($vramGB -gt 0 -and $vramGB -le 8.6) { $opt['stream_budget'] = if ($isLowRam) { '3600' } else { '4200' } }
-        elseif ($vramGB -gt 0 -and $vramGB -le 10.8) { $opt['stream_budget'] = if ($isLowRam) { '4600' } else { '5200' } }
-        elseif ($vramGB -gt 0 -and $vramGB -le 12.8 -and $isLowRam) { $opt['stream_budget'] = '5600' }
+        if ($vramGB -gt 0 -and $vramGB -le 6.5) { $opt['stream_budget'] = '3400' }
+        elseif ($vramGB -gt 0 -and $vramGB -le 8.6) { $opt['stream_budget'] = if ($isLowRam) { '4000' } else { '4600' } }
+        elseif ($vramGB -gt 0 -and $vramGB -le 10.8) { $opt['stream_budget'] = '5400' }
     }
-    # Adaptif mip korumasi yalnizca dusuk VRAM (<=8.6 GB) veya dusuk RAM (<=17 GB) sistemlerde acilir;
-    # 12-24 GB kartlarda yol/zemin dokulari hicbir zaman gereksiz bulaniklasmaz.
-    if (-not $env:LARP_ADAPTIVE_MIP_LIMITS -and ($isLowVram -or $isLowRam)) { $env:LARP_ADAPTIVE_MIP_LIMITS = '1' }
-    # VODKA 0.9.2 DirectStorage iyilestirmeleri: surus sirasinda FIFO kuyruk ve bekleyen okuma korumasi acik,
+    # Adaptif mip korumasi yalnizca dusuk VRAM (<=8.6 GB) veya dusuk RAM (<=14 GB) sistemlerde acilir;
+    # 10-24 GB kartlarda yol/zemin ve sinematik dokulari hicbir zaman gereksiz bulaniklasmaz.
+    if (-not $env:LARP_ADAPTIVE_MIP_LIMITS -and ($isLowVram -or ($ramGB -gt 0 -and $ramGB -le 14.0))) { $env:LARP_ADAPTIVE_MIP_LIMITS = '1' }
+    # Kozmos v1.2.0 dusuk giris gecikmesi + DirectStorage topoloji/aclik korumasi (MFG'ye dokunmaz)
+    if (-not $env:LARP_MOUSE_RAW_BATCH) { $env:LARP_MOUSE_RAW_BATCH = '1' }
+    if (-not $env:LARP_DSTORAGE_TOPOLOGY_V2) { $env:LARP_DSTORAGE_TOPOLOGY_V2 = '1' }
+    if (-not $env:LARP_DSTORAGE_STARVATION_GUARD) { $env:LARP_DSTORAGE_STARVATION_GUARD = '1' }
+    # VODKA 1.1.4 DirectStorage iyilestirmeleri: surus sirasinda FIFO kuyruk ve bekleyen okuma korumasi acik,
     # multi-saniye donma yapan disk zlib yazimi varsayilan olarak kapali tutulur (yalniz kullanici isterse cap verilir).
     if (-not $env:LARP_DSTORAGE_BARRIER_PRIO) { $env:LARP_DSTORAGE_BARRIER_PRIO = '1' }
     if (-not $env:LARP_DSTORAGE_SHIELD) { $env:LARP_DSTORAGE_SHIELD = '1' }
@@ -646,8 +662,8 @@ try {
         elseif ($cacheFreeGB -ge 35.0) { $env:LARP_DSTORAGE_ZLIB_CAP_MB = '12288' }
         else { $env:LARP_DSTORAGE_ZLIB_CAP_MB = '8192' }
     }
-    # DirectStorage akis isci sayisi: 10..12 is parcacikli ve >=22 GB RAM sistemlerde 2 yerine 4 isci (1-2 sn model/yol pop-in engeli)
-    if (-not $env:LARP_DSTORAGE_WORKERS -and $cpuThreads -ge 10 -and $cpuThreads -le 12 -and $ramGB -ge 22.0) {
+    # DirectStorage akis isci sayisi: >=10 is parcacikli ve >=16 GB RAM sistemlerde 4 isci (sinematik ve surus pop-in engeli)
+    if (-not $env:LARP_DSTORAGE_WORKERS -and $cpuThreads -ge 10 -and $ramGB -ge 16.0) {
         $env:LARP_DSTORAGE_WORKERS = '4'
     }
     # Streamline DLSS-G / FG aktifken LARP_VSYNC=1'in 101ms flipMetering kilitlenmesini engelle
@@ -657,9 +673,9 @@ try {
     if ($vramGB -gt 0 -and $vramGB -le 8.6) {
         Remove-Item Env:LARP_KEPT_MIPS_MB -ErrorAction SilentlyContinue
     }
-    # RAM katmani: <=17.5 GB sistemlerde sadece cizilmis PSO'lari RAM'de tut (sayfalama takilmasini onler)
+    # RAM katmani: <=17.5 GB sistemlerde sadece golge PSO'larini on yukleme disinda birak (sinematik patates model riskini dusurur)
     if (-not $env:LARP_PRELOAD_NO_DEPTH -and $ramGB -gt 0 -and $ramGB -le 17.5) {
-        $env:LARP_PRELOAD_NO_DEPTH = 'drawn'
+        $env:LARP_PRELOAD_NO_DEPTH = 'shadows'
     }
     if ($isLowRam) {
         if (-not $env:LARP_HOST_RAM_FLOOR_MB) { $env:LARP_HOST_RAM_FLOOR_MB = '768' }
@@ -794,6 +810,26 @@ try {
             try {
                 New-Item -ItemType Directory -Path (Split-Path -Parent $fgCleanFlag) -Force | Out-Null
                 [System.IO.File]::WriteAllText($fgCleanFlag, "ok`r`n", [System.Text.UTF8Encoding]::new($false))
+            } catch {}
+        }
+        # v1.2.0 tek seferlik sinematik golge kalitesi iyilestirmesi (>=10 GB VRAM kartlarda 0 -> 1)
+        $shadowV120Flag = Join-Path $here 'kozmos\state\shadow-cutscene-v120.ok'
+        if (-not (Test-Path -LiteralPath $shadowV120Flag -PathType Leaf)) {
+            if ($vramGB -ge 10.0) {
+                if ($stNew -match '(?m)^\s*directional_screen_space_shadow_quality\s*=') {
+                    $stNew = [regex]::Replace($stNew, '(?m)^(\s*directional_screen_space_shadow_quality\s*=\s*)0(\s*)$', '${1}1$2')
+                } elseif ($stNew -match '(?im)^\s*\[untested\]\s*\r?\n') {
+                    $stNew = [regex]::Replace($stNew, '(?im)^(\s*\[untested\]\s*\r?\n)', "`${1}directional_screen_space_shadow_quality = 1`r`n", 1)
+                }
+                if ($stNew -match '(?m)^\s*world_height_shadow_quality\s*=') {
+                    $stNew = [regex]::Replace($stNew, '(?m)^(\s*world_height_shadow_quality\s*=\s*)0(\s*)$', '${1}1$2')
+                } elseif ($stNew -match '(?im)^\s*\[untested\]\s*\r?\n') {
+                    $stNew = [regex]::Replace($stNew, '(?im)^(\s*\[untested\]\s*\r?\n)', "`${1}world_height_shadow_quality = 1`r`n", 1)
+                }
+            }
+            try {
+                New-Item -ItemType Directory -Path (Split-Path -Parent $shadowV120Flag) -Force | Out-Null
+                [System.IO.File]::WriteAllText($shadowV120Flag, "ok`r`n", [System.Text.UTF8Encoding]::new($false))
             } catch {}
         }
         if ($console -eq 'series-x' -and $vramGB -ge 8.8) {

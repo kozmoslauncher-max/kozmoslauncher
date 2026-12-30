@@ -33,3 +33,5 @@ __pycache__/
 .env
 *.log
 GITHUB-YUKLEME-REHBERI.txt
+KozmosKapiKey.inc
+kapi_secret.txt

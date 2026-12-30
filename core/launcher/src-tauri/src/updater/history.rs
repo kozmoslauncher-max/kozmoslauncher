@@ -1,79 +1,119 @@
 //! Release selection is repeated at install time. The UI supplies a tag, never URLs.
 use super::*;
 use serde::de::DeserializeOwned;
+use serde_json::value::RawValue;
 
-// v0.4.15 introduced the shared launcher/core build stamp.
-const FIRST_PAIRED_BUILD: &str = "0.4.15";
+// The first release under this name. Earlier ones look for updates at an address
+// that is gone and hold programs with other names, so they have to be installed by hand.
+const FIRST_RELEASE: &str = "1.0.0";
+const TAG: &str = "vodka-continued-";
 
-fn stable(tag: &str) -> Option<SemVer> {
-    let version = parse_semver(tag)?;
-    (tag == format!("v{}.{}.{}", version.major, version.minor, version.patch)).then_some(version)
+/// Says in the launcher's bytes which release it is, for [`verify_release`].
+/// `scripts/build-release.ps1` checks that it is there.
+static RELEASE_MARK: &str = concat!("VODKA-CONTINUED-RELEASE:", env!("CARGO_PKG_VERSION"), ";");
+
+/// Release tags are stricter than the version strings used for comparisons.
+/// Only canonical ASCII SemVer without build metadata may enter a URL.
+pub(super) fn release_tag(tag: &str) -> Option<SemVer> {
+    let number = tag.strip_prefix(TAG)?;
+    let (core, pre) = number.split_once('-').map_or((number, None), |(c, p)| (c, Some(p)));
+    let version = parse_semver(number)?;
+    if core != format!("{}.{}.{}", version.major, version.minor, version.patch)
+        || version < parse_semver(FIRST_RELEASE).unwrap()
+    {
+        return None;
+    }
+    if let Some(pre) = pre {
+        for id in pre.split('.') {
+            if id.is_empty()
+                || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                || (id.len() > 1 && id.starts_with('0') && id.bytes().all(|b| b.is_ascii_digit()))
+            {
+                return None;
+            }
+        }
+    }
+    Some(version)
 }
 
-fn rollback_version(tag: &str) -> Result<SemVer> {
-    let version = stable(tag).context("Choose a stable release tag such as v0.6.2")?;
-    ensure!(
-        version >= parse_semver(FIRST_PAIRED_BUILD).unwrap()
-            && version < parse_semver(CURRENT_VERSION).context("Invalid launcher version")?,
-        "Choose an older VODKA release from v{FIRST_PAIRED_BUILD} onward"
-    );
-    Ok(version)
+pub(super) fn stable(tag: &str) -> Option<SemVer> {
+    release_tag(tag).filter(|v| v.pre.is_empty())
 }
 
-pub(super) fn response_text(response: reqwest::blocking::Response, limit: u64) -> Result<String> {
+fn channel_version(tag: &str, channel: UpdateChannel) -> Option<SemVer> {
+    match channel {
+        UpdateChannel::Stable => stable(tag),
+        UpdateChannel::Beta => release_tag(tag),
+    }
+}
+
+/// The version shown in the picker can include a single leading v.
+pub(super) fn tag_of(shown: &str) -> String {
+    format!("{TAG}{}", shown.strip_prefix('v').unwrap_or(shown))
+}
+
+fn selectable(version: &SemVer, current: &SemVer, channel: UpdateChannel) -> bool {
+    match channel {
+        UpdateChannel::Stable => version.pre.is_empty() && version < current,
+        UpdateChannel::Beta => version != current,
+    }
+}
+
+fn selected_tag(shown: &str, current: &str, channel: UpdateChannel) -> Result<String> {
+    let tag = tag_of(shown);
+    let version = channel_version(&tag, channel).context("Invalid release for this update channel")?;
+    let current = parse_semver(current).context("Invalid launcher version")?;
+    ensure!(selectable(&version, &current, channel), "Choose another release on this channel");
+    Ok(tag)
+}
+
+pub(super) fn response_text(response: Response, limit: u64, name: &str) -> Result<String> {
+    ensure!(allowed_response_url(response.url()), "Unexpected release host");
+    let mut bytes = Vec::new();
+    response
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| download_error(name, &error))?;
     ensure!(
-        allowed_update_url(response.url().as_str()),
-        "Unexpected release host"
-    );
-    let mut text = String::new();
-    response.take(limit + 1).read_to_string(&mut text)?;
-    ensure!(
-        text.len() as u64 <= limit,
+        bytes.len() as u64 <= limit,
         "Release response exceeds size limit"
     );
-    Ok(text)
+    String::from_utf8(bytes).context("Response body is not valid UTF-8")
 }
 
-fn fetch<T: DeserializeOwned>(source: Source, suffix: &str) -> Result<T> {
+fn fetch<T: DeserializeOwned>(suffix: &str) -> Result<T> {
+    // Keep the full release mark in the launcher binary for offline verification.
+    std::hint::black_box(RELEASE_MARK);
     let client = http_client(Duration::from_secs(20))?;
-    let mut request = client.get(format!("{}{suffix}", source.api()));
-    if source == Source::GitHub {
-        request = request
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28");
-    } else {
-        request = request.header("Accept", "application/json");
-    }
-    let name = source.name();
-    let response = request
-        .send()
-        .with_context(|| format!("Checking {name} for releases"))?;
-    ensure!(
-        response.status().is_success(),
-        "{name} returned HTTP {}",
-        response.status()
-    );
-    serde_json::from_str(&response_text(response, 8 * 1024 * 1024)?)
-        .with_context(|| format!("Parsing {name} release metadata"))
+    let request = client.get(format!("{RELEASE_API}{suffix}")).header("Accept", "application/json");
+    let name = "release metadata";
+    let response = download_response(request.send(), name)?;
+    serde_json::from_str(&response_text(response, 8 * 1024 * 1024, name)?)
+        .with_context(|| format!("Parsing {RELEASE_HOST} release metadata"))
 }
 
-fn info(source: Source, release: GitHubRelease, requested: Option<&str>) -> Result<UpdateInfo> {
+fn info(
+    release: ReleaseMetadata,
+    requested: Option<&str>,
+    channel: UpdateChannel,
+) -> Result<(SemVer, UpdateInfo)> {
     let tag = release.tag_name.as_str();
+    let parsed = channel_version(tag, channel).context("Invalid release for this update channel")?;
     ensure!(
-        !release.draft && !release.prerelease && stable(tag).is_some(),
-        "Expected a stable release"
+        !release.draft && release.prerelease != parsed.pre.is_empty(),
+        "Unexpected release status"
     );
     if let Some(expected) = requested {
         ensure!(
             tag == expected,
             "Requested {expected}, but {} returned {tag}",
-            source.name()
+            RELEASE_HOST
         );
     }
-    let page = source.page();
+    let page = RELEASE_PAGE;
     let release_url = format!("{page}/tag/{tag}");
     ensure!(release.html_url == release_url, "Unexpected release page");
-    let asset = |name: &str| -> Result<&GitHubAsset> {
+    let asset = |name: &str| -> Result<&ReleaseAsset> {
         let mut matches = release
             .assets
             .iter()
@@ -91,17 +131,18 @@ fn info(source: Source, release: GitHubRelease, requested: Option<&str>) -> Resu
         );
         Ok(file)
     };
-    let zip = asset(ASSET_NAME)?;
-    let sums = asset(CHECKSUMS_NAME)?;
+    let (zip, sums) = (asset(ASSET_NAME)?, asset(CHECKSUMS_NAME)?);
     ensure!(
         (1..=MAX_RELEASE_ZIP).contains(&zip.size) && (1..=65536).contains(&sums.size),
         "Invalid release asset size"
     );
-    let latest_version = tag[1..].to_owned();
-    Ok(UpdateInfo {
+    let version = tag[TAG.len()..].to_owned();
+    let info = UpdateInfo {
+        channel,
+        prerelease: release.prerelease,
         current_version: CURRENT_VERSION.to_owned(),
-        update_available: is_newer(CURRENT_VERSION, &latest_version),
-        latest_version,
+        update_available: is_newer(CURRENT_VERSION, &version),
+        latest_version: version,
         release_name: release
             .name
             .filter(|n| !n.trim().is_empty())
@@ -111,56 +152,67 @@ fn info(source: Source, release: GitHubRelease, requested: Option<&str>) -> Resu
         asset_url: Some(zip.browser_download_url.clone()),
         asset_size: Some(zip.size),
         checksums_url: Some(sums.browser_download_url.clone()),
-        source: source.name().to_owned(),
-    })
-}
-
-pub(super) fn release(source: Source, tag: Option<&str>) -> Result<UpdateInfo> {
-    let suffix = match tag {
-        Some(tag) => {
-            ensure!(stable(tag).is_some(), "Invalid release tag");
-            format!("/tags/{tag}")
-        }
-        None => "/latest".to_owned(),
+        source: RELEASE_HOST.to_owned(),
     };
-    info(source, fetch(source, &suffix)?, tag)
+    Ok((parsed, info))
 }
 
-pub(super) fn rollback(tag: &str) -> Result<UpdateInfo> {
-    rollback_version(tag)?;
-    release(Source::GitHub, Some(tag)).or_else(|github| {
-        release(Source::Mirror, Some(tag)).map_err(|mirror| {
-            anyhow!("Could not verify {tag}. GitHub: {github:#}. Mirror: {mirror:#}")
-        })
-    })
+pub(super) fn exact_release(tag: &str, channel: UpdateChannel) -> Result<UpdateInfo> {
+    ensure!(channel_version(tag, channel).is_some(), "Invalid release tag");
+    let release = fetch(&format!("/tags/{tag}"))?;
+    Ok(info(release, Some(tag), channel)?.1)
 }
 
-fn eligible(source: Source, releases: Vec<GitHubRelease>) -> Vec<UpdateInfo> {
+pub(super) fn selected_release(shown: &str, channel: UpdateChannel) -> Result<UpdateInfo> {
+    let tag = selected_tag(shown, CURRENT_VERSION, channel)?;
+    exact_release(&tag, channel).with_context(|| format!("Could not verify {shown}"))
+}
+
+// A malformed record must not hide other valid releases on the same page.
+// Decode the raw entries separately so duplicate fields still fail validation.
+fn release_list(entries: Vec<Box<RawValue>>) -> Vec<ReleaseMetadata> {
+    entries.into_iter().filter_map(|entry| serde_json::from_str(entry.get()).ok()).collect()
+}
+
+fn validated(
+    releases: Vec<ReleaseMetadata>,
+    channel: UpdateChannel,
+) -> std::collections::BTreeMap<SemVer, UpdateInfo> {
     let mut versions = std::collections::BTreeMap::new();
     for release in releases {
-        if let Ok(version) = rollback_version(&release.tag_name)
-            && let Ok(info) = info(source, release, None)
-        {
+        if let Ok((version, info)) = info(release, None, channel) {
             versions.entry(version).or_insert(info);
         }
     }
-    versions.into_values().rev().collect()
+    versions
 }
 
-fn list(source: Source) -> Result<Vec<UpdateInfo>> {
-    let suffix = match source {
-        Source::GitHub => "?per_page=100",
-        Source::Mirror => "?limit=100",
-    };
-    Ok(eligible(source, fetch(source, suffix)?))
+fn latest_beta(releases: Vec<ReleaseMetadata>) -> Result<UpdateInfo> {
+    validated(releases, UpdateChannel::Beta)
+        .into_values()
+        .next_back()
+        .context("No valid release found on the beta channel")
 }
 
-pub fn previous_releases() -> Result<Vec<UpdateInfo>> {
-    list(Source::GitHub).or_else(|github| {
-        list(Source::Mirror).map_err(|mirror| {
-            anyhow!("Could not list releases. GitHub: {github:#}. Mirror: {mirror:#}")
-        })
-    })
+pub fn check_for_channel(channel: UpdateChannel) -> Result<UpdateInfo> {
+    match channel {
+        UpdateChannel::Stable => Ok(info(fetch("/latest")?, None, channel)?.1),
+        UpdateChannel::Beta => latest_beta(release_list(fetch("?limit=100")?)),
+    }
+}
+
+fn eligible(releases: Vec<ReleaseMetadata>, current: &str, channel: UpdateChannel) -> Result<Vec<UpdateInfo>> {
+    let current = parse_semver(current).context("Invalid launcher version")?;
+    Ok(validated(releases, channel)
+        .into_iter()
+        .rev()
+        .filter(|(version, _)| selectable(version, &current, channel))
+        .map(|(_, info)| info)
+        .collect())
+}
+
+pub fn previous_releases_for_channel(channel: UpdateChannel) -> Result<Vec<UpdateInfo>> {
+    eligible(release_list(fetch("?limit=100")?), CURRENT_VERSION, channel)
 }
 
 // The checksum authenticates the ZIP against the release metadata. Check the
@@ -198,7 +250,7 @@ pub(super) fn launcher_backup(bytes: &[u8]) -> bool {
 }
 
 pub(super) fn verify_pair(tag: &str, core: &[u8], launcher: &[u8]) -> Result<()> {
-    let version = rollback_version(tag)?;
+    let version = release_tag(&tag_of(tag)).context("Invalid release tag")?;
     ensure!(
         build_stamp(core)? == build_stamp(launcher)?,
         "Launcher and runner builds do not match"
@@ -222,84 +274,244 @@ pub(super) fn verify_pair(tag: &str, core: &[u8], launcher: &[u8]) -> Result<()>
     Ok(())
 }
 
+/// A package published under another version's tag would install, and then be
+/// offered again at every start.
+pub(super) fn verify_release(version: &str, launcher: &[u8]) -> Result<()> {
+    let mark = format!("VODKA-CONTINUED-RELEASE:{version};");
+    ensure!(
+        launcher.windows(mark.len()).any(|bytes| bytes == mark.as_bytes()),
+        "The download is not Vodka Continued v{version}"
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use UpdateChannel::{Beta, Stable};
 
-    fn fixture(source: Source, tag: &str) -> GitHubRelease {
-        GitHubRelease {
+    fn fixture(tag: &str) -> ReleaseMetadata {
+        ReleaseMetadata {
             tag_name: tag.into(),
             name: None,
             body: None,
-            html_url: format!("{}/tag/{tag}", source.page()),
+            html_url: format!("{}/tag/{tag}", RELEASE_PAGE),
             draft: false,
-            prerelease: false,
+            prerelease: tag.strip_prefix(TAG).is_some_and(|v| v.contains('-')),
             assets: [ASSET_NAME, CHECKSUMS_NAME]
-                .map(|name| GitHubAsset {
+                .map(|name| ReleaseAsset {
                     name: name.into(),
                     size: 42,
-                    browser_download_url: format!("{}/download/{tag}/{name}", source.page()),
+                    browser_download_url: format!("{}/download/{tag}/{name}", RELEASE_PAGE),
                 })
                 .into(),
         }
     }
 
     #[test]
-    fn accepts_only_canonical_paired_older_versions() {
+    fn release_tags_require_canonical_semver_under_this_name() {
         for tag in [
-            "0.5.0",
-            "v0.5",
-            "v00.5.0",
-            "V0.5.0",
-            "v0.5.0 ",
-            "v0.5.0/../",
-            "v0.5.0+local",
-            "v0.5.1-beta",
-            "v0.4.14",
-            "v999.0.0",
-            &format!("v{CURRENT_VERSION}"),
+            "", "latest", "1.0.0", "v1.0.0", "v0.9.2-vram.1.2.3", "native-renderer-test-1.2.3",
+            "Vodka-continued-1.0.0", "vodka-continued-v1.2.3", "vodka-continued-0.9.9",
+            "vodka-continued-1.0.0-rc.1", "vodka-continued-1.0", "vodka-continued-01.2.3",
+            "vodka-continued-1.02.3", "vodka-continued-1.2.03", "vodka-continued-1.2.3.4",
+            "vodka-continued-1.2.3 ", "vodka-continued-1.2.3/../", "vodka-continued-1.2.3+local",
+            "vodka-continued-1.2.3-beta.01", "vodka-continued-1.2.3-beta..1",
+            "vodka-continued-1.2.3-beta.", "vodka-continued-1.2.3-.beta", "vodka-continued-1.2.3-",
+            "vodka-continued-1.2.3-beta.2+local", "vodka-continued-1.2.3-beta.2/../x",
+            "vodka-continued-1.2.3-beta%2f", "vodka-continued-1.2.3-beta_1",
+            "vodka-continued-1.2.3-béta", "vodka-continued-1.2.3-beta.2\n",
         ] {
-            assert!(rollback_version(tag).is_err(), "{tag}");
+            assert!(release_tag(tag).is_none(), "{tag}");
         }
-        assert!(rollback_version("v0.4.15").is_ok());
+        assert!(stable("vodka-continued-1.0.0").is_some());
+        for number in ["1.2.3-beta.0", "1.2.3-0A.9", "1.2.3-rc-x.Y", "1.2.3-0.999999999999999999999"] {
+            let tag = tag_of(number);
+            assert!(release_tag(&tag).is_some(), "{tag}");
+            assert!(stable(&tag).is_none(), "{tag}");
+        }
+    }
+
+    #[test]
+    fn explicit_selection_rechecks_channel_and_excludes_the_running_build() {
+        let current = "1.1.4-beta.3";
+        for channel in [Beta, Stable] {
+            for text in [
+                "v1.0.0/../x", "vv1.0.0", "v 1.0.0", "", "latest", "vodka-continued-1.1.3",
+                "1.1.4-beta.03", "1.1.4-beta.3", "v1.1.4-beta.3", "0.9.0", "1.1.3+build",
+            ] {
+                assert!(selected_tag(text, current, channel).is_err(), "{text}");
+            }
+            for text in ["1.1.3", "v1.1.3"] {
+                assert_eq!(selected_tag(text, current, channel).unwrap(), "vodka-continued-1.1.3");
+            }
+        }
+        for shown in ["1.1.4-beta.2", "1.1.4-beta.10", "1.1.4", "1.2.0"] {
+            assert!(selected_tag(shown, current, Stable).is_err());
+            assert_eq!(selected_tag(shown, current, Beta).unwrap(), tag_of(shown));
+        }
+        assert!(selected_tag("1.1.4", "1.1.4", Stable).is_err());
+        assert!(selected_tag("1.9.0", "1.10.0", Stable).is_ok());
+    }
+
+    #[test]
+    fn stable_never_auto_downgrades_or_accepts_a_prerelease() {
+        let found = |tag: &str| info(fixture(tag), None, Stable).map(|(_, i)| i.update_available);
+        let finished = CURRENT_VERSION.split('-').next().unwrap();
+        assert_eq!(found(&format!("{TAG}{finished}")).unwrap(), CURRENT_VERSION.contains('-'));
+        assert!(!found("vodka-continued-1.0.0").unwrap());
+        assert!(found("vodka-continued-999.0.0-beta.1").is_err());
+        assert!(found("vodka-continued-999.0.0").unwrap());
+        assert!(found("v9.9.9").is_err());
+        assert!(found("v0.9.2-vram.1.2.3").is_err());
+        for flag in [true, false] {
+            let mut release = fixture("vodka-continued-1.2.3");
+            release.draft = flag;
+            release.prerelease = !flag;
+            assert!(info(release, None, Stable).is_err());
+        }
+    }
+
+    #[test]
+    fn beta_check_uses_highest_valid_semver_including_final_releases() {
+        let releases = || {
+            let mut draft = fixture("vodka-continued-2.0.0");
+            draft.draft = true;
+            let mut incomplete = fixture("vodka-continued-1.9.1");
+            drop(incomplete.assets.pop());
+            let mut mislabeled = fixture("vodka-continued-1.9.0-beta.1");
+            mislabeled.prerelease = false;
+            vec![
+                draft, incomplete, mislabeled, fixture("native-renderer-test-9.0.0"),
+                fixture("vodka-continued-1.1.4-beta.2"), fixture("vodka-continued-1.1.4-beta.10"),
+                fixture("vodka-continued-1.1.3"),
+            ]
+        };
+        let latest = latest_beta(releases()).unwrap();
+        assert_eq!(latest.latest_version, "1.1.4-beta.10");
+        assert_eq!(latest.update_available, is_newer(CURRENT_VERSION, "1.1.4-beta.10"));
+        let serialized = serde_json::to_value(&latest).unwrap();
+        assert_eq!(serialized["channel"], "beta");
+        assert_eq!(serialized["prerelease"], true);
+        assert_eq!(serialized["latestVersion"], latest.latest_version);
+        let mut final_release = releases();
+        final_release.push(fixture("vodka-continued-1.1.4"));
+        let latest = latest_beta(final_release).unwrap();
+        assert_eq!(latest.latest_version, "1.1.4");
+        assert!(!latest.prerelease);
+        assert_eq!(latest.channel, Beta);
+        assert!(latest_beta(vec![fixture("v0.9.2-vram.1.2.3")]).is_err());
+        assert!(!latest_beta(vec![fixture("vodka-continued-1.0.0")]).unwrap().update_available);
+    }
+
+    #[test]
+    fn confirmation_pins_the_displayed_channel_and_version_before_download() {
+        let approval: UpdateApproval = serde_json::from_str(
+            r#"{"channel":"beta","version":"1.1.4"}"#,
+        ).unwrap();
+        let found = |version: &str, channel| info(fixture(&tag_of(version)), None, channel).unwrap().1;
+        approval.verify(&found("1.1.4", Beta)).unwrap();
+        assert!(approval.verify(&found("1.1.5-beta.1", Beta)).is_err());
+        assert!(approval.verify(&found("1.1.4", Stable)).is_err());
+    }
+
+    #[test]
+    fn release_list_skips_invalid_and_ambiguous_records() {
+        let records = serde_json::from_str(r#"[
+            null,
+            {"tag_name":"vodka-continued-1.2.0"},
+            {"tag_name":"vodka-continued-1.1.9","draft":true,"draft":false,"prerelease":false},
+            {"tag_name":"vodka-continued-1.1.4-beta.2","draft":false,"prerelease":true}
+        ]"#).unwrap();
+        let releases = release_list(records);
+        assert_eq!(releases.len(), 1);
+        assert_eq!(releases[0].tag_name, "vodka-continued-1.1.4-beta.2");
+    }
+
+    #[test]
+    fn beta_picker_offers_newer_and_older_versions_without_duplicates() {
+        let releases = || [
+            "1.1.4-beta.2", "1.1.4-beta.10", "1.1.4-beta.3", "1.1.3",
+            "1.1.4-beta.a", "1.1.4-beta", "1.1.4", "1.1.4-beta.10", "1.1.3",
+        ].map(|v| fixture(&tag_of(v))).into();
+        let versions = |channel| eligible(releases(), "1.1.4-beta.3", channel).unwrap()
+            .into_iter().map(|i| i.latest_version).collect::<Vec<_>>();
+        assert_eq!(versions(Stable), ["1.1.3"]);
+        assert_eq!(versions(Beta), [
+            "1.1.4", "1.1.4-beta.a", "1.1.4-beta.10", "1.1.4-beta.2", "1.1.4-beta", "1.1.3",
+        ]);
+    }
+
+    #[test]
+    fn a_package_under_another_versions_tag_is_refused() {
+        // The mark is in the program itself, not only in this test.
+        let own = fs::read(std::env::current_exe().unwrap()).unwrap();
+        verify_release(CURRENT_VERSION, &own).unwrap();
+        assert!(RELEASE_MARK.contains(CURRENT_VERSION));
+        let launcher = b"MZ..VODKA-CONTINUED-RELEASE:1.2.1;..";
+        verify_release("1.2.1", launcher).unwrap();
+        let beta = b"MZ..VODKA-CONTINUED-RELEASE:1.2.1-beta.10;..";
+        verify_release("1.2.1-beta.10", beta).unwrap();
+        for other in ["1.2.1", "1.2.1-beta.1", "1.2.1-beta.2"] {
+            assert!(verify_release(other, beta).is_err());
+        }
+        assert!(verify_release("1.2.1-beta.10", launcher).is_err());
+        for other in ["1.2.2", "1.2.10", "1.2", "11.2.1", "2.1"] {
+            assert!(verify_release(other, launcher).is_err(), "{other}");
+        }
     }
 
     #[test]
     fn history_excludes_incomplete_drafts_and_duplicates_and_sorts_numerically() {
-        let source = Source::GitHub;
         let mut input: Vec<_> = [
-            "v0.4.15", "v0.5.0", "v0.4.15", "v0.4.10", "v0.5.1", "v0.5.2", "v0.5.3", "v0.5.4",
+            "vodka-continued-1.0.0", "vodka-continued-1.9.0", "vodka-continued-1.10.0", "vodka-continued-1.0.0",
+            "v0.9.2-vram.1.2.3", "v0.9.2", "v0.4.15", "vodka-continued-0.5.0", "vodka-continued-2.0.0",
         ]
-        .map(|tag| fixture(source, tag))
+        .map(|tag| fixture(tag))
         .into();
-        input[4].draft = true;
-        input[5].prerelease = true;
-        input[6].assets.pop();
-        input[7].assets.remove(0);
-        assert_eq!(
-            eligible(source, input)
-                .into_iter()
-                .map(|i| i.latest_version)
-                .collect::<Vec<_>>(),
-            ["0.5.0", "0.4.15"]
-        );
+        let names = |list| eligible(list, "2.0.0", Stable).unwrap().into_iter().map(|i| i.latest_version).collect::<Vec<_>>();
+        assert_eq!(names(std::mem::take(&mut input)), ["1.10.0", "1.9.0", "1.0.0"]);
+        let broken: [fn(&mut ReleaseMetadata); 4] = [
+            |r| r.draft = true,
+            |r| r.prerelease = true,
+            |r| drop(r.assets.pop()),
+            |r| drop(r.assets.remove(0)),
+        ];
+        for spoil in broken {
+            let mut release = fixture("vodka-continued-1.0.0");
+            spoil(&mut release);
+            assert!(names(vec![release]).is_empty());
+        }
     }
 
     #[test]
-    fn mirror_must_match_requested_tag_and_all_urls() {
-        let mirror = Source::Mirror;
-        let tag = "v0.5.0";
-        assert!(info(mirror, fixture(mirror, tag), Some(tag)).is_ok());
-        assert!(info(mirror, fixture(mirror, tag), Some("v0.5.1")).is_err());
-        let mut bad = fixture(mirror, tag);
-        bad.assets[1].browser_download_url = fixture(Source::GitHub, tag)
-            .assets
-            .remove(1)
-            .browser_download_url;
-        assert!(info(mirror, bad, Some(tag)).is_err());
-        let mut dup = fixture(mirror, tag);
-        dup.assets.push(fixture(mirror, tag).assets.remove(0));
-        assert!(info(mirror, dup, Some(tag)).is_err());
+    fn exact_metadata_must_match_the_tag_flags_page_urls_names_and_sizes() {
+        let broken: [fn(&mut ReleaseMetadata); 11] = [
+            |r| r.draft = true,
+            |r| r.prerelease = !r.prerelease,
+            |r| r.html_url.push_str("?other"),
+            |r| r.assets[0].browser_download_url.push_str("?other"),
+            |r| r.assets[1].browser_download_url = "https://example.org/SHA256SUMS.txt".into(),
+            |r| r.assets[0].name = ASSET_NAME.to_uppercase(),
+            |r| r.assets.push(fixture(&r.tag_name).assets.remove(0)),
+            |r| r.assets[0].size = 0,
+            |r| r.assets[0].size = MAX_RELEASE_ZIP + 1,
+            |r| r.assets[1].size = 0,
+            |r| r.assets[1].size = 65537,
+        ];
+        for (tag, channel) in [
+            ("vodka-continued-1.2.0", Stable),
+            ("vodka-continued-1.2.0", Beta),
+            ("vodka-continued-1.2.0-beta.2", Beta),
+        ] {
+            assert!(info(fixture(tag), Some(tag), channel).is_ok());
+            assert!(info(fixture(tag), Some("vodka-continued-1.2.0-beta.1"), channel).is_err());
+            for spoil in broken {
+                let mut release = fixture(tag);
+                spoil(&mut release);
+                assert!(info(release, Some(tag), channel).is_err());
+            }
+        }
     }
 
     #[test]
@@ -309,13 +521,21 @@ mod tests {
         for c in "VS_VERSION_INFO\0\0".encode_utf16() {
             exe.extend(c.to_le_bytes());
         }
-        for word in [0xfeef04bdu32, 0x10000, 5, 0, 5, 0] {
+        for word in [0xfeef04bdu32, 0x10000, 1 << 16 | 2, 3 << 16, 1 << 16 | 2, 3 << 16] {
             exe.extend(word.to_le_bytes());
         }
-        verify_pair("v0.5.0", core, &exe).unwrap();
-        assert!(verify_pair("v0.5.1", core, &exe).is_err());
+        verify_pair("v1.2.3", core, &exe).unwrap();
+        verify_pair("1.2.3-beta.2", core, &exe).unwrap();
+        assert!(verify_pair("1.2.4-beta.2", core, &exe).is_err());
+        assert!(verify_pair("1.2.3-beta.02", core, &exe).is_err());
+        // Another version in the launcher's own resource.
+        let at = exe.len() - 4;
+        exe[at] ^= 1;
+        assert!(verify_pair("v1.2.3", core, &exe).is_err());
+        exe[at] ^= 1;
         exe[20] = b'f';
-        assert!(verify_pair("v0.5.0", core, &exe).is_err());
+        assert!(verify_pair("1.2.3-beta.2", core, &exe).is_err());
+        assert!(verify_pair("v1.2.3", core, &exe).is_err());
         assert!(build_stamp(b"MZ...VODKA-BUILD-ID:dev;").is_err());
     }
 
@@ -323,33 +543,31 @@ mod tests {
     fn missing_or_null_title_and_notes_use_the_release_tag() {
         for nullable in [false, true] {
             let mut json = serde_json::json!({
-                "tag_name":"v0.5.0", "draft":false, "prerelease":false,
-                "html_url":"https://github.com/skuza-oss/vodka/releases/tag/v0.5.0"
+                "tag_name":"vodka-continued-1.2.0", "draft":false, "prerelease":false,
+                "html_url":"https://git.gtahub.st/ClemEsBot1/vodka-continued/releases/tag/vodka-continued-1.2.0"
             });
             if nullable {
                 json["name"] = serde_json::Value::Null;
                 json["body"] = serde_json::Value::Null;
             }
-            let mut release: GitHubRelease = serde_json::from_value(json).unwrap();
-            release.assets = fixture(Source::GitHub, "v0.5.0").assets;
-            let result = info(Source::GitHub, release, None).unwrap();
-            assert_eq!(result.release_name, "v0.5.0");
+            let mut release: ReleaseMetadata = serde_json::from_value(json).unwrap();
+            release.assets = fixture("vodka-continued-1.2.0").assets;
+            let (_, result) = info(release, None, Stable).unwrap();
+            assert_eq!(result.release_name, "vodka-continued-1.2.0");
             assert_eq!(result.notes, "");
         }
     }
 
     #[test]
-    #[ignore = "Live read-only request to both release hosts"]
-    fn official_history_and_mirror_tags_are_usable() {
-        for source in [Source::GitHub, Source::Mirror] {
-            let history = list(source).unwrap();
-            let first = history.first().expect("no eligible versions");
-            let tag = format!("v{}", first.latest_version);
-            let exact = release(source, Some(&tag)).unwrap();
-            assert_eq!(first.asset_url, exact.asset_url);
-            assert_eq!(first.checksums_url, exact.checksums_url);
-            assert_eq!(first.asset_size, exact.asset_size);
-            println!("{source:?}: {} releases through {tag}", history.len());
-        }
+    #[ignore = "Live read-only request to GTA Hub"]
+    fn gtahub_history_and_exact_tags_are_usable() {
+        let history = previous_releases_for_channel(Stable).unwrap();
+        // Empty until a second release with an updater is out.
+        let Some(first) = history.first() else { return };
+        let tag = tag_of(&format!("v{}", first.latest_version));
+        let exact = exact_release(&tag, Stable).unwrap();
+        assert_eq!(first.asset_url, exact.asset_url);
+        assert_eq!(first.checksums_url, exact.checksums_url);
+        assert_eq!(first.asset_size, exact.asset_size);
     }
 }

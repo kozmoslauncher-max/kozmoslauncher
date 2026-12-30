@@ -398,11 +398,18 @@ enum WheelDir {
     Down,
 }
 
+#[derive(Clone, Copy)]
+struct ActiveWheelPulse {
+    dir: WheelDir,
+    radial: bool,
+    until: u64,
+}
+
 #[derive(Default)]
 struct WheelPulse {
     rest: i32,
     queue: VecDeque<WheelDir>,
-    active: Option<(WheelDir, u64)>,
+    active: Option<ActiveWheelPulse>,
     free_at: u64,
 }
 
@@ -436,7 +443,25 @@ impl WheelPulse {
         self.free_at = 0;
     }
 
-    fn poll_for(&mut self, now_ms: u64, cfg: mnk::NativeActionSettings) -> Option<WheelDir> {
+    fn poll_slots(
+        &mut self, now_ms: u64, cfg: mnk::NativeActionSettings, radial: bool,
+    ) -> [bool; 4] {
+        let mut slots = [false; 4];
+        if let Some(dir) = self.poll_for(now_ms, cfg, radial) {
+            let slot = match (dir, radial) {
+                (WheelDir::Down, false) => SLOT_WHEEL_NEXT_FOOT,
+                (WheelDir::Up, false) => SLOT_WHEEL_PREV_FOOT,
+                (WheelDir::Down, true) => SLOT_WHEEL_NEXT_HUD,
+                (WheelDir::Up, true) => SLOT_WHEEL_PREV_HUD,
+            };
+            slots[slot] = true;
+        }
+        slots
+    }
+
+    fn poll_for(
+        &mut self, now_ms: u64, cfg: mnk::NativeActionSettings, radial: bool,
+    ) -> Option<WheelDir> {
         // Forget claimed notches so leaving the pilot seat cannot replay them.
         if cfg.reserve_wheel_up || cfg.reserve_wheel_down {
             let reserved = |dir| match dir {
@@ -446,28 +471,29 @@ impl WheelPulse {
             if (self.rest > 0 && cfg.reserve_wheel_up) || (self.rest < 0 && cfg.reserve_wheel_down) {
                 self.rest = 0;
             }
-            if self.active.is_some_and(|(dir, _)| reserved(dir)) {
+            if self.active.is_some_and(|pulse| reserved(pulse.dir)) {
                 self.active = None;
             }
             self.queue.retain(|&dir| !reserved(dir));
         }
-        self.poll(now_ms)
+        self.poll(now_ms, radial)
     }
 
-    fn poll(&mut self, now_ms: u64) -> Option<WheelDir> {
-        if let Some((dir, until)) = self.active {
-            if now_ms < until {
-                return Some(dir);
+    fn poll(&mut self, now_ms: u64, radial: bool) -> Option<WheelDir> {
+        if let Some(pulse) = self.active {
+            if now_ms < pulse.until && radial == pulse.radial {
+                return Some(pulse.dir);
             }
+            // A route change ends this press early but keeps its original release gap.
             self.active = None;
             // A long frame sees the release itself: the next notch waits for
             // a later frame, or the slot would see one press for both.
-            self.free_at = (until + WHEEL_GAP_MS).max(now_ms + 1);
+            self.free_at = (pulse.until + WHEEL_GAP_MS).max(now_ms + 1);
         }
         if now_ms >= self.free_at
             && let Some(dir) = self.queue.pop_front()
         {
-            self.active = Some((dir, now_ms + WHEEL_HOLD_MS));
+            self.active = Some(ActiveWheelPulse { dir, radial, until: now_ms + WHEEL_HOLD_MS });
             return Some(dir);
         }
         None
@@ -747,6 +773,28 @@ pub fn install_for(blake3_hex: &str, base: usize) {
 // Input-update hook (runs on the game's own input-update thread)
 // ---------------------------------------------------------------------------
 
+// The input hook catches Rust panics. Balance the title's recursive lock
+// on that path too, on the same thread that acquired it.
+#[must_use]
+struct ControlLock {
+    address: usize,
+    unlock: extern "win64" fn(usize),
+    _thread: std::marker::PhantomData<*mut ()>,
+}
+
+impl ControlLock {
+    fn acquire(address: usize, lock: extern "win64" fn(usize), unlock: extern "win64" fn(usize)) -> Self {
+        lock(address);
+        Self { address, unlock, _thread: std::marker::PhantomData }
+    }
+}
+
+impl Drop for ControlLock {
+    fn drop(&mut self) {
+        (self.unlock)(self.address);
+    }
+}
+
 unsafe extern "C" fn input_update(_regs: *mut Regs) {
     let base = BASE.load(Ordering::Acquire);
     if base == 0 {
@@ -781,7 +829,8 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
         unsafe {
             let lock: extern "win64" fn(usize) = std::mem::transmute(base + LOCK_FN);
             let unlock: extern "win64" fn(usize) = std::mem::transmute(base + UNLOCK_FN);
-            lock(base + SYSTEM_LOCK);
+            // Release the engine state before the title lock, including on unwind.
+            let _controls = ControlLock::acquire(base + SYSTEM_LOCK, lock, unlock);
             let mut st = engine_state();
             let header = controls_header(base as u64);
             st.observe_layout_table(world, header);
@@ -867,8 +916,6 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
             if AIRCRAFT_FIRE_READY.swap(fire_ready, Ordering::AcqRel) != fire_ready {
                 tracing::info!(active = fire_ready, "native actions: aircraft fire route changed");
             }
-            drop(st);
-            unlock(base + SYSTEM_LOCK);
         }
 
         if subscribed {
@@ -1576,6 +1623,21 @@ unsafe fn ensure_aircraft_dispatch(base: usize, mapping: u64, set: u64, slot: us
     unsafe { record_value(find_insert, base, source) }.is_some_and(registered)
 }
 
+/// The context (owner, stamp) that the PC-only mappings are created in: the first active
+/// `INPUT_JUMP` mapping's, of `(owner, stamp, active)`. While a save loads there are only
+/// inactive ones. The mappings are created once and stay in the context they were given, so
+/// with none active the next scan ([`SCAN_CADENCE`]) looks again.
+fn jump_anchor(jumps: impl IntoIterator<Item = (u64, u8, bool)>) -> Option<(u64, u8)> {
+    jumps.into_iter().find(|&(_, _, active)| active).map(|(owner, stamp, _)| (owner, stamp))
+}
+
+#[test]
+fn pc_only_mappings_wait_for_an_active_jump_mapping() {
+    assert_eq!(jump_anchor([]), None);
+    assert_eq!(jump_anchor([(0x1000, 1, false), (0x2000, 2, false)]), None, "loading: no active one yet");
+    assert_eq!(jump_anchor([(0x1000, 1, false), (0x3000, 3, true), (0x4000, 4, true)]), Some((0x3000, 3)));
+}
+
 /// Patches existing mappings for our surgical PC actions and creates mappings for the
 /// two PC-only weapon-cycle controls (`INPUT_NEXT_WEAPON` / `INPUT_PREV_WEAPON`).
 unsafe fn bind_actions(
@@ -1770,22 +1832,16 @@ unsafe fn bind_actions(
     if st.created.len() < CREATED_TARGETS.len()
         && let Some(jump_ctl) = st.jump_ctl
     {
-        let mut anchor: Option<(u64, u8)> = None;
-        for &m in cands {
+        let anchor = jump_anchor(cands.iter().filter_map(|&m| {
             let ctl = unsafe { ((m + 0x18) as *const u16).read_unaligned() };
             if ctl != jump_ctl {
-                continue;
+                return None;
             }
             let owner = unsafe { ((m + 0x08) as *const u64).read_unaligned() };
             let stamp = unsafe { ((m + 0x1a) as *const u8).read() };
             let active = unsafe { ((m + 0x41) as *const u8).read() } == 1;
-            if ptr_ok(owner) && (anchor.is_none() || active) {
-                anchor = Some((owner, stamp));
-                if active {
-                    break;
-                }
-            }
-        }
+            ptr_ok(owner).then_some((owner, stamp, active))
+        }));
         if let Some((ctx, stamp)) = anchor {
             let ctor: extern "win64" fn(usize, usize, *const u8) -> usize =
                 unsafe { std::mem::transmute(base + MAPPING_CTOR) };
@@ -1981,11 +2037,11 @@ unsafe fn feed_slots(
     let radial = in_world && crate::mouselook::radial_wheel_active();
     let cinematic = in_world && crate::vehicle::is_cinematic_camera_active();
 
-    let wheel_dir = if in_world && cfg.wheel_weapon_switch && !unlocked {
-        wheel_pulse().poll_for(now_ms(), cfg)
+    let wheel = if in_world && cfg.wheel_weapon_switch && !unlocked {
+        wheel_pulse().poll_slots(now_ms(), cfg, radial)
     } else {
         wheel_pulse().clear();
-        None
+        [false; 4]
     };
 
     let vehicle_aim_allowed = in_world
@@ -2012,10 +2068,10 @@ unsafe fn feed_slots(
     };
     let yaw_enabled = in_world && aircraft_yaw_bound();
     let desired: [bool; SLOT_COUNT] = [
-        wheel_dir == Some(WheelDir::Down) && !radial, // SLOT_WHEEL_NEXT_FOOT
-        wheel_dir == Some(WheelDir::Up) && !radial,   // SLOT_WHEEL_PREV_FOOT
-        wheel_dir == Some(WheelDir::Down) && radial,  // SLOT_WHEEL_NEXT_HUD
-        wheel_dir == Some(WheelDir::Up) && radial,    // SLOT_WHEEL_PREV_HUD
+        wheel[SLOT_WHEEL_NEXT_FOOT],
+        wheel[SLOT_WHEEL_PREV_FOOT],
+        wheel[SLOT_WHEEL_NEXT_HUD],
+        wheel[SLOT_WHEEL_PREV_HUD],
         in_world && vk_down(cfg.headlights),          // SLOT_HEADLIGHTS
         in_world && vk_down(cfg.quick_throw),         // SLOT_QUICK_THROW
         in_world && vk_down(cfg.switch_shoulder),     // SLOT_SWITCH_SHOULDER
@@ -2055,6 +2111,31 @@ unsafe fn feed_slots(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn control_lock_releases_on_return_and_unwind() {
+        use std::sync::atomic::AtomicUsize;
+        static DEPTH: AtomicUsize = AtomicUsize::new(0);
+
+        extern "win64" fn lock(address: usize) {
+            DEPTH.fetch_add(address, Ordering::Relaxed);
+        }
+        extern "win64" fn unlock(address: usize) {
+            DEPTH.fetch_sub(address, Ordering::Relaxed);
+        }
+
+        for fail in [false, true, false] {
+            let result = std::panic::catch_unwind(|| {
+                let _controls = ControlLock::acquire(1, lock, unlock);
+                assert_eq!(DEPTH.load(Ordering::Relaxed), 1);
+                if fail {
+                    panic!("interrupted input scan");
+                }
+            });
+            assert_eq!(result.is_err(), fail);
+            assert_eq!(DEPTH.load(Ordering::Relaxed), 0);
+        }
+    }
 
     #[test]
     fn layout_scan_uses_active_single_pad_inputs_and_prefers_the_original_button() {
@@ -2506,13 +2587,56 @@ mod tests {
             };
             let mut p = WheelPulse::default();
             p.scroll(2 * delta + delta / 2);
-            assert!(p.poll(1000).is_some());
-            assert_eq!(p.poll_for(1001, cfg), None);
+            assert!(p.poll(1000, false).is_some());
+            assert_eq!(p.poll_for(1001, cfg, false), None);
             assert_eq!(p.rest, 0);
-            assert_eq!(p.poll(1002), None);
+            assert_eq!(p.poll(1002, false), None);
             p.scroll(-delta);
-            assert_eq!(p.poll_for(1003, cfg), Some(expected));
+            assert_eq!(p.poll_for(1003, cfg, false), Some(expected));
         }
+    }
+
+    fn check_wheel_route_change(delta: i32, radial: bool, first: usize, next: usize) {
+        let mut p = WheelPulse::default();
+        let cfg = mnk::NativeActionSettings::default();
+        p.scroll(delta);
+        let mut previous = [false; 4];
+        let mut presses = Vec::new();
+        for (ms, route) in [(0, radial), (40, !radial), (70, radial), (99, radial)] {
+            let slots = p.poll_slots(ms, cfg, route);
+            for (slot, &down) in slots.iter().enumerate() {
+                if down && !previous[slot] {
+                    presses.push((ms, slot));
+                }
+            }
+            if ms >= 40 {
+                assert_eq!(slots, [false; 4], "at {ms} ms");
+            }
+            previous = slots;
+        }
+        assert_eq!(presses, [(0, first)]);
+
+        // Queue on the original route, then change routes at dequeue.
+        p.scroll(delta);
+        assert_eq!(p.poll_slots(100, cfg, radial), [false; 4]);
+        assert_eq!(p.poll_slots(159, cfg, radial), [false; 4]);
+        let mut expected = [false; 4];
+        expected[next] = true;
+        assert_eq!(p.poll_slots(160, cfg, !radial), expected);
+        assert_eq!(p.poll_slots(259, cfg, !radial), expected);
+        assert_eq!(p.poll_slots(260, cfg, !radial), [false; 4]);
+    }
+
+    #[test]
+    fn wheel_pulse_cannot_move_from_foot_to_radial_or_resume_on_foot() {
+        check_wheel_route_change(-120, false, SLOT_WHEEL_NEXT_FOOT, SLOT_WHEEL_NEXT_HUD);
+        check_wheel_route_change(120, false, SLOT_WHEEL_PREV_FOOT, SLOT_WHEEL_PREV_HUD);
+    }
+
+    #[test]
+    fn wheel_pulse_cannot_move_from_radial_to_foot_or_resume_in_radial() {
+        check_wheel_route_change(-120, true, SLOT_WHEEL_NEXT_HUD, SLOT_WHEEL_NEXT_FOOT);
+        check_wheel_route_change(120, true, SLOT_WHEEL_PREV_HUD, SLOT_WHEEL_PREV_FOOT);
     }
 
     #[test]
@@ -2520,47 +2644,47 @@ mod tests {
         let mut p = WheelPulse::default();
         // Two downward notches queued.
         p.scroll(-240);
-        assert_eq!(p.poll(1000), Some(WheelDir::Down));
-        assert_eq!(p.poll(1050), Some(WheelDir::Down));
-        assert_eq!(p.poll(1099), Some(WheelDir::Down));
+        assert_eq!(p.poll(1000, false), Some(WheelDir::Down));
+        assert_eq!(p.poll(1050, false), Some(WheelDir::Down));
+        assert_eq!(p.poll(1099, false), Some(WheelDir::Down));
         // Released at 1100 ms; stays in 60 ms gap until 1160 ms.
-        assert_eq!(p.poll(1100), None);
-        assert_eq!(p.poll(1159), None);
+        assert_eq!(p.poll(1100, false), None);
+        assert_eq!(p.poll(1159, false), None);
         // Second notch starts at 1160 ms and holds for 100 ms.
-        assert_eq!(p.poll(1160), Some(WheelDir::Down));
-        assert_eq!(p.poll(1259), Some(WheelDir::Down));
-        assert_eq!(p.poll(1260), None);
+        assert_eq!(p.poll(1160, false), Some(WheelDir::Down));
+        assert_eq!(p.poll(1259, false), Some(WheelDir::Down));
+        assert_eq!(p.poll(1260, false), None);
 
         // Direction reversal clears opposite-direction backlog.
         p.scroll(-360);
         p.scroll(120);
-        assert_eq!(p.poll(1400), Some(WheelDir::Up));
-        assert_eq!(p.poll(1600), None);
+        assert_eq!(p.poll(1400, false), Some(WheelDir::Up));
+        assert_eq!(p.poll(1600, false), None);
     }
 
     #[test]
     fn a_long_frame_keeps_two_wheel_notches_apart() {
         let mut p = WheelPulse::default();
         p.scroll(-240);
-        assert_eq!(p.poll(1000), Some(WheelDir::Down));
+        assert_eq!(p.poll(1000, false), Some(WheelDir::Down));
         // One frame outlasts both the press and its gap.
-        assert_eq!(p.poll(1160), None);
-        assert_eq!(p.poll(1161), Some(WheelDir::Down));
-        assert_eq!(p.poll(1261), None);
+        assert_eq!(p.poll(1160, false), None);
+        assert_eq!(p.poll(1161, false), Some(WheelDir::Down));
+        assert_eq!(p.poll(1261, false), None);
     }
 
     #[test]
     fn a_repeated_long_frame_poll_still_shows_release_before_the_next_notch() {
         let mut p = WheelPulse::default();
         p.scroll(-240);
-        assert_eq!(p.poll(1000), Some(WheelDir::Down));
+        assert_eq!(p.poll(1000, false), Some(WheelDir::Down));
         // Two reads at the same late stamp both see the release.
-        assert_eq!(p.poll(1160), None);
-        assert_eq!(p.poll(1160), None);
+        assert_eq!(p.poll(1160, false), None);
+        assert_eq!(p.poll(1160, false), None);
         // One millisecond on, exactly one queued notch appears.
-        assert_eq!(p.poll(1161), Some(WheelDir::Down));
-        assert_eq!(p.poll(1261), None);
-        assert_eq!(p.poll(1500), None);
+        assert_eq!(p.poll(1161, false), Some(WheelDir::Down));
+        assert_eq!(p.poll(1261, false), None);
+        assert_eq!(p.poll(1500, false), None);
     }
 
     #[test]

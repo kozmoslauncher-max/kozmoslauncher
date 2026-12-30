@@ -3,12 +3,13 @@ import { backendText } from '../backend-text'
 import { defaultUpscalerMode, icons, launchFields } from '../controls'
 import { flashCopied, setNotice } from '../feedback'
 import { t } from '../i18n'
-import { el, isBulkSetupFix, settingValue, tx } from '../render'
+import { el, isBulkSetupFix, larpRootDir, settingValue, shaderFolderIssue, tx } from '../render'
 import { state, type NoticeAction } from '../state'
 import { type ProcessStatus } from '../types'
 import { esc, renderChoices, renderSwitch } from '../ui'
 import { type Page } from '../views'
 import { LogBuffer, logSearch, matchesLog, type StoredLogLine } from './log-buffer'
+import { ModLoadSummary } from './mod-load-summary'
 
 function refineFailureNotice({ kind, message: raw, startupError, total }: ProcessStatus): { text: string; actions: NoticeAction[] } {
   // Keep native crash details in Logs. Only the current child's diagnosis
@@ -51,6 +52,21 @@ function refineFailureNotice({ kind, message: raw, startupError, total }: Proces
       actions: total === 0 ? [{ label: 'Choose Folder', action: 'notice-pick-game', primary: true }, logs] : [logs],
     }
   }
+  if (raw.startsWith('Incompatible lighting-tile shaders: ')) {
+    const custom = state.config.paths.shaderReplace
+    const root = larpRootDir()
+    // On Linux an environment variable can select another folder.
+    const issue = shaderFolderIssue()
+    const folder = custom || (root && !state.config.linux && root + (root.includes('\\') ? '\\' : '/') + 'shader-replace')
+    return {
+      text: backendText(raw) + (folder ? ' ' + t('Shader folder in use: {0}', folder) : issue ? ' ' + backendText(issue.detail) : ''),
+      actions: issue?.fix
+        ? [{ label: 'Use bundled shaders', action: 'setup-shader-folder', primary: true }, logs]
+        : custom
+          ? [{ label: 'Open System', action: 'notice-open-setup', primary: true }, logs]
+          : [{ ...logs, primary: true }],
+    }
+  }
   // Refine the backend's diagnosis, never a code embedded in a panic or quoted game output.
   // In particular, 0xC0000409 alone says nothing about VRAM (#216).
   const isPagefileOom = /^Windows ran out of virtual memory \/ pagefile/i.test(raw)
@@ -62,9 +78,17 @@ function refineFailureNotice({ kind, message: raw, startupError, total }: Proces
   if (gpuCode) {
     // Only the canonical Play diagnosis carries a separate removal reason.
     // Neither a hang nor a reset establishes memory pressure.
-    const reason = kind === 'play'
-      ? /^GPU failure \(0x887A0005\)\. (DXGI_ERROR_DEVICE_HUNG \(0x887A0006\)|DXGI_ERROR_DEVICE_RESET \(0x887A0007\))\.$/.exec(raw)?.[1]
-      : undefined
+    const match = kind === 'play'
+      ? /^GPU failure \(0x887A0005\)\. (([A-Z_]+) \(0x887A([0-9A-F]{4})\))\.$/.exec(raw)
+      : null
+    const names: Record<string, string> = {
+      '0001': 'DXGI_ERROR_INVALID_CALL',
+      '0006': 'DXGI_ERROR_DEVICE_HUNG',
+      '0007': 'DXGI_ERROR_DEVICE_RESET',
+      '0020': 'DXGI_ERROR_DRIVER_INTERNAL_ERROR',
+      '002B': 'DXGI_ERROR_ACCESS_DENIED',
+    }
+    const reason = match && match[3] !== '0005' && match[2] === (names[match[3]] ?? 'HRESULT') ? match[1] : undefined
     const details = kind === 'play' && !state.config.launch.gpuCrashDiagnostics
       ? launchFields.find(field => field.key === 'gpuCrashDiagnostics') : undefined
     let text = t('GPU failure (0x{0})', gpuCode.toUpperCase())
@@ -83,11 +107,11 @@ function refineFailureNotice({ kind, message: raw, startupError, total }: Proces
 
   if (isPagefileOom) {
     const pf = state.setupChecks.find(c => c.id === 'pagefile')
-    if (pf?.fix) {
+    if (pf?.review) {
       return {
-        text: t('Windows ran out of virtual memory (os error 1455). {0} Click below to set your pagefile to System Managed, then restart Windows.', backendText(pf.detail)),
+        text: t('Windows ran out of virtual memory (os error 1455). {0} Review the suggested pagefile change below, then restart Windows.', backendText(pf.detail)),
         actions: [
-          { label: 'Set Pagefile to System Managed', action: 'setup-pagefile', primary: true },
+          { label: 'Review pagefile fix', action: 'setup-pagefile', primary: true },
           { label: 'Open System', action: 'notice-open-setup' },
           { label: 'Open Logs Folder', action: 'open-logs' },
         ],
@@ -150,6 +174,9 @@ function refineFailureNotice({ kind, message: raw, startupError, total }: Proces
 }
 
 function showProcessResult(status: DiagnosticStatus): void {
+  // Every hosted Play exit comes through here, including crashes. A run
+  // can publish several active statuses, so status identity is not a run ID.
+  if (status.kind === 'play') resetModSummary()
   // Guided setup renders the same diagnosis and recovery inside its shader step.
   if (status.crash) return
   if (status.kind === 'shaders' && status.failed && state.firstRunPending &&
@@ -174,10 +201,26 @@ const filters = [
 let logBuffer = new LogBuffer()
 let nextToRender = 0
 let pendingFrame: number | undefined
+let modSummary: ModLoadSummary | undefined = new ModLoadSummary()
+let modTimer: number | undefined
+let modToast: HTMLElement | undefined
+
+function resetModSummary(): void {
+  if (modTimer !== undefined) window.clearTimeout(modTimer)
+  modTimer = undefined
+  modSummary = new ModLoadSummary()
+  modToast?.remove()
+  modToast = undefined
+}
+
+function playing(): boolean {
+  const run = state.process
+  return !!run?.active && run.kind === 'play' && !run.native && !run.preparing
+}
 
 function renderLogActions(): string {
   return `<div class="console-actions log-header-actions">
-    <button type="button" class="btn sm primary" data-action="copy-diagnostics">${icons.copy}<span>${tx('Copy diagnostics')}</span></button>
+    <button type="button" class="btn sm" data-action="copy-diagnostics">${icons.copy}<span>${tx('Copy diagnostics')}</span></button>
     <button type="button" class="btn sm" data-action="open-logs">${icons.folder}<span>${tx('Open Logs Folder')}</span></button>
   </div>`
 }
@@ -263,10 +306,34 @@ function createLogRowElement(line: StoredLogLine, highlights?: RegExp): HTMLDivE
 
 function appendLogs(batch: DiagnosticLogLine[], timestamp: string): void {
   logBuffer.append(batch, timestamp)
-  if (state.tab !== 'Logs' || pendingFrame !== undefined) return
+  // Adapted from https://git.gtahub.st/joshdude/PengVIn (GPL-3.0-or-later),
+  // 988fe7da and 92932246. Normalize complete CSI controls once on ingestion
+  // so search, highlighting and copy share identical text even for older hosts.
+  const lines = logBuffer.lines
+  const summary = playing() ? modSummary : undefined
+  let changed = false
+  for (let i = Math.max(0, lines.length - batch.length); i < lines.length; i++) {
+    const line = lines[i]
+    if (/[\x1b\x9b]/.test(line.text)) {
+      const suffix = line.text.endsWith(' [truncated]') ? ' [truncated]' : ''
+      const body = line.text.slice(0, line.text.length - suffix.length)
+      line.text = body.replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g, '') + suffix
+    }
+    if (summary?.add(line)) changed = true
+  }
+  if (summary && changed) {
+    if (modTimer !== undefined) window.clearTimeout(modTimer)
+    modTimer = window.setTimeout(() => {
+      if (summary !== modSummary) return
+      modTimer = undefined
+      modSummary = undefined
+      if (playing()) modToast = showLogToast(summary.text())
+    }, 1000)
+  }
+  if (state.subTab !== 'Logs' || pendingFrame !== undefined) return
   pendingFrame = requestAnimationFrame(() => {
     pendingFrame = undefined
-    if (state.tab === 'Logs') paintLogs(false)
+    if (state.subTab === 'Logs') paintLogs(false)
   })
 }
 
@@ -354,14 +421,15 @@ const logsPage: Page = {
   render: renderLogs, mounted: mountLogs,
 }
 
-function showDiagnosticsToast(): void {
+function showLogToast(text: string): HTMLElement {
   el('diagnostics-toast')?.remove()
   const toast = document.createElement('div')
   toast.id = 'diagnostics-toast'
   toast.setAttribute('role', 'status')
   document.body.append(toast)
-  toast.textContent = t('Diagnostics copied with personal paths removed')
+  toast.textContent = text
   window.setTimeout(() => toast.remove(), 3200)
+  return toast
 }
 
 let diagnosticsError: typeof state.notice
@@ -377,7 +445,7 @@ async function runLogAction(name: string, triggerBtn?: HTMLButtonElement): Promi
         if (name === 'report-issue') await reportIssue()
         else {
           await copyDiagnostics(state.config)
-          showDiagnosticsToast()
+          showLogToast(t('Diagnostics copied with personal paths removed'))
         }
       } catch (error) {
         setNotice(error, true)

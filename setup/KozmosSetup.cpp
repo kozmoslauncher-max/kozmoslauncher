@@ -35,7 +35,7 @@
 #include "KozmosSafe.h"   // 8 GB VRAM / AMD guvenli profil (launcher ile ortak)
 #include "KozmosClean.h"  // kayitlara dokunmadan cakisim / eski shader temizligi
 #ifndef KOZMOS_VERSION
-#define KOZMOS_VERSION L"1.1.5"
+#define KOZMOS_VERSION L"1.2.0"
 #endif
 #include "kz_fx.h"
 
@@ -49,7 +49,7 @@ using namespace Gdiplus;
 #pragma comment(lib, "uuid.lib")
 #endif
 
-static const char* kVodkaVersion = "0.9.2-kozmos1";  // Kozmos Cekirdek (pakette gelir; VODKA v0.9.2 tabanli)
+static const char* kVodkaVersion = "1.1.4-kozmos1";  // Kozmos Cekirdek (pakette gelir; Vodka Continued v1.1.4 tabanli)
 // Kozmos Menu (MIT lisansli menu tabani + Kozmos temasi/Turkcesi); pakete dahil, test edilip onaylanan surum
 static const char* kMenuVersion = "0.12.0-alpha";
 static const char* kMenuZipSha = "cae30419f28cccc600ffda81b626aa2141324d5e43047840299684163c37ce50";
@@ -1166,15 +1166,25 @@ static DWORD WINAPI InstallThread(LPVOID) {
         std::wstring vicerpf = d + L"\\kozmos\\tools\\vicerpf.exe";
         std::wstring namesDemo = d + L"\\kozmos\\tools\\names_demo.txt";
         std::wstring demoSrc = d + L"\\kozmos\\dublaj_demo";
+        std::wstring demoVerFile = demoSrc + L"\\demo-version.txt";
+        std::wstring demoStateFile = d + L"\\kozmos\\state\\dublaj-demo-built.txt";
+        auto trimAscii = [](std::string s) {
+            while (!s.empty() && (s.back() == '\r' || s.back() == '\n' || s.back() == ' ' || s.back() == '\t')) s.pop_back();
+            size_t i = 0; while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
+            return s.substr(i);
+        };
+        std::string wantDemoVer = Exists(demoVerFile) ? trimAscii(ReadTextFile(demoVerFile)) : "";
+        std::string haveDemoVer = Exists(demoStateFile) ? trimAscii(ReadTextFile(demoStateFile)) : "";
+        bool demoUpToDate = Exists(demoOutRpf) && (wantDemoVer.empty() || haveDemoVer == wantDemoVer);
         if (kzl::g_lang != kzl::L_TR) {
             if (Exists(rpfOn)) MoveFileExW(rpfOn.c_str(), rpfOff.c_str(), MOVEFILE_REPLACE_EXISTING);
             SetStep(4, 2, T(L"Atland\u0131 (se\u00E7ilen dil T\u00FCrk\u00E7e de\u011Fil)"));
         } else if (fullArchive) {
             SetStep(4, 2, T(L"Mevcut tam T\u00FCrk\u00E7e dublaj ar\u015Fivi korundu"));
-        } else if (Exists(demoOutRpf)) {
+        } else if (demoUpToDate) {
             WriteText(d + L"\\mods\\KozmosRpfMods.ini", "game_dir=" + U8(g_gameDir) + "\r\nrpf_dir=" + U8(d + L"\\kozmos\\rpf") + "\r\n");
             if (Exists(rpfOff) && !Exists(rpfOn)) MoveFileExW(rpfOff.c_str(), rpfOn.c_str(), MOVEFILE_REPLACE_EXISTING);
-            SetStep(4, 2, T(L"Prolog T\u00FCrk\u00E7e dublaj haz\u0131r"));
+            SetStep(4, 2, T(L"T\u00FCrk\u00E7e dublaj haz\u0131r (\u00E7at\u0131 & telefon sahnesine kadar)"));
         } else if (Exists(vicerpf) && IsDir(demoSrc)) {
             std::wstring probe = d;
             while (!probe.empty() && !IsDir(probe)) probe = Parent(probe);
@@ -1192,7 +1202,8 @@ static DWORD WINAPI InstallThread(LPVOID) {
                                     d + L"\\kozmos\\rpf\" \"" + g_gameDir + L"\" \"" + demoSrc + L"\"";
                 DWORD c = RunHidden(cmd, d, 20 * 60 * 1000);
                 if (c == 0 && Exists(demoOutRpf)) {
-                    SetStep(4, 2, T(L"Prolog T\u00FCrk\u00E7e dublaj haz\u0131r (hapishane sahnesine kadar)"));
+                    if (!wantDemoVer.empty()) WriteText(demoStateFile, wantDemoVer + "\r\n");
+                    SetStep(4, 2, T(L"T\u00FCrk\u00E7e dublaj haz\u0131r (\u00E7at\u0131 & telefon sahnesine kadar)"));
                 } else {
                     if (Exists(rpfOn)) MoveFileExW(rpfOn.c_str(), rpfOff.c_str(), MOVEFILE_REPLACE_EXISTING);
                     SetStep(4, 3, T(L"Dublaj paketlenemedi (log'a bak); T\u00FCrk\u00E7e altyaz\u0131 etkin"));

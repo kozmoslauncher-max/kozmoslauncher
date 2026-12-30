@@ -77,6 +77,8 @@ if [[ -f "$KOZMOS_ROOT/kozmos/kozmos.ini" ]]; then
 fi
 export KOZMOS_DIL="${KZ_DIL_INI:-${KOZMOS_DIL:-${DIL:-tr-tr}}}"
 export KOZMOS_AYAR_TUSU="${KOZMOS_AYAR_TUSU:-f10}"
+KZ_SURUM_RAW=$(head -n1 "$KOZMOS_ROOT/kozmos-surum.txt" 2>/dev/null | tr -d '[:space:]' | sed 's/^[vV]//' || true)
+export KOZMOS_SURUM="v${KZ_SURUM_RAW:-1.2.0}"
 export LARP_RESOLUTION="${RESOLUTION:-1600x900}"
 export LARP_PROMPTS="keys"
 export LARP_TRAINER="1"
@@ -88,6 +90,9 @@ export LARP_MOTION_BLUR="0"
 export LARP_ALLOCATOR_RESETS="${LARP_ALLOCATOR_RESETS:-1}"
 export LARP_DSTORAGE_BARRIER_PRIO="${LARP_DSTORAGE_BARRIER_PRIO:-1}"
 export LARP_DSTORAGE_SHIELD="${LARP_DSTORAGE_SHIELD:-1}"
+export LARP_MOUSE_RAW_BATCH="${LARP_MOUSE_RAW_BATCH:-1}"
+export LARP_DSTORAGE_TOPOLOGY_V2="${LARP_DSTORAGE_TOPOLOGY_V2:-1}"
+export LARP_DSTORAGE_STARVATION_GUARD="${LARP_DSTORAGE_STARVATION_GUARD:-1}"
 if [[ -d $KOZMOS_ROOT/shader-replace ]]; then
     export LARP_SHADER_REPLACE="${LARP_SHADER_REPLACE:-$KOZMOS_ROOT/shader-replace}"
 fi
@@ -133,8 +138,10 @@ fi
 cpu_threads=$(nproc 2>/dev/null || echo 16)
 mem_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo 2>/dev/null || echo 0)
 if (( mem_kb > 0 && mem_kb <= 18350080 )); then
-    export LARP_PRELOAD_NO_DEPTH="${LARP_PRELOAD_NO_DEPTH:-drawn}"
-    export LARP_ADAPTIVE_MIP_LIMITS="${LARP_ADAPTIVE_MIP_LIMITS:-1}"
+    export LARP_PRELOAD_NO_DEPTH="${LARP_PRELOAD_NO_DEPTH:-shadows}"
+    if (( mem_kb <= 14680064 )); then
+        export LARP_ADAPTIVE_MIP_LIMITS="${LARP_ADAPTIVE_MIP_LIMITS:-1}"
+    fi
 elif [[ ${CONSOLE:-} == "series-s" ]]; then
     export LARP_ADAPTIVE_MIP_LIMITS="${LARP_ADAPTIVE_MIP_LIMITS:-1}"
 fi
@@ -145,10 +152,10 @@ elif (( cpu_threads <= 12 )); then
     export LARP_THIN_THREADS="${LARP_THIN_THREADS:-4}"
     export LARP_IN_WORLD_PIPELINE_WORKERS="${LARP_IN_WORLD_PIPELINE_WORKERS:-2}"
     export LARP_THIN_LARGEST_FIRST="${LARP_THIN_LARGEST_FIRST:-1}"
-    if (( mem_kb >= 22500000 )); then
-        export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-4}"
-    fi
-else
+fi
+if (( cpu_threads >= 10 && mem_kb >= 16777216 )); then
+    export LARP_DSTORAGE_WORKERS="${LARP_DSTORAGE_WORKERS:-4}"
+elif (( cpu_threads > 12 )); then
     export LARP_IN_WORLD_PIPELINE_WORKERS="${LARP_IN_WORLD_PIPELINE_WORKERS:-3}"
 fi
 
@@ -267,6 +274,7 @@ restore_singleplayer_mods() {
     local mods_dir="$KOZMOS_ROOT/mods"
     [[ -d $mods_dir ]] || return 0
     rm -f -- "$mods_dir/sixm.dll" "$mods_dir/sixm_host.dll"
+    unset SIXM_LAUNCH_JOIN VODKA_PLAY_ONLINE || true
     local f orig
     for f in "$mods_dir"/*.online_hold; do
         [[ -e $f ]] || continue
@@ -293,6 +301,13 @@ if [[ $ENABLE_ONLINE == 1 ]]; then
     done
     cp -f -- "$ONLINE_CLIENT_DIR/sixm.dll" "$KOZMOS_ROOT/mods/sixm.dll"
     cp -f -- "$ONLINE_CLIENT_DIR/sixm_host.dll" "$KOZMOS_ROOT/mods/sixm_host.dll"
+    export VODKA_PLAY_ONLINE=1
+    if [[ -n ${KOZMOS_ONLINE_JOIN_ADDR:-} ]]; then
+        mkdir -p -- "${XDG_DATA_HOME:-$HOME/.local/share}/larp/mods-data/sixm"
+        printf '%s c11f56ac47a6b9a7fcfc720a1c54e33e8a098c8941aa63c6802243cfe547fca8 any\n' "$KOZMOS_ONLINE_JOIN_ADDR" > "${XDG_DATA_HOME:-$HOME/.local/share}/larp/mods-data/sixm/launch-join.txt"
+        printf 'free' > "${XDG_DATA_HOME:-$HOME/.local/share}/larp/mods-data/sixm/start-mode.txt"
+        export SIXM_LAUNCH_JOIN=1
+    fi
     ONLINE_ACTIVATED=1
     trap 'restore_singleplayer_mods' EXIT INT TERM
 else

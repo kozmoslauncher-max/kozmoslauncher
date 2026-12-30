@@ -34,7 +34,7 @@ def hygiene(text, name):
     require(not BAD.search(text), "public copy: " + name)
 
 def versions(repo, version):
-    require(re.fullmatch(r"\d+\.\d+\.\d+(?:-(?:beta|rc)\.\d+)?", version), "bad version")
+    require(re.fullmatch(r"\d+\.\d+\.\d+(?:-(?:beta|rc|native)\.\d+)?", version), "bad version")
     for file, name in MANIFESTS.items():
         path = repo / file
         if name:
@@ -128,7 +128,7 @@ def provenance(build, pkg):
 def translation(dist, manifest):
     # Compare the checked private shader-manifest output with the embedded table.
     # The shader-key subcommand verifies table checksums and the source digest.
-    exe = dist / "vodka-win64/vodka.exe"
+    exe = dist / "vodka-continued-win64/vodka-continued.exe"
     with tempfile.TemporaryDirectory() as temp:
         out = native([exe, "shader-key", "--diff", manifest.parent, "--require-equal"], cwd=temp)
     require(re.search(r"key manifest [0-9a-f]{16} profiles \S+ programs [1-9]\d*", out),
@@ -147,7 +147,7 @@ def preparation(path, pkg):
 def installer(dist, pkg):
     # Inspect NSIS without executing the installer. Only extract known payload paths.
     setup = dist / SETUP
-    listing = native(["7z", "l", "-slt", "-ba", "-sccUTF-8", setup])
+    listing = native(["7z", "l", "-tNSIS", "-slt", "-ba", "-sccUTF-8", setup])
     names = [s.replace("\\", "/") for s in re.findall(r"(?m)^Path = ([^\r\n]+)", listing)]
     files = {f["path"] for f in pkg["files"]}
     require(len(names) == len(set(names)) and files <= set(names) and
@@ -155,8 +155,13 @@ def installer(dist, pkg):
                                    "$PLUGINSDIR/nsDialogs.dll", "$PLUGINSDIR/System.dll"},
             "installer inventory")
     with tempfile.TemporaryDirectory() as temp:
-        native(["7z", "x", "-y", "-sccUTF-8", "-o" + temp, setup, *sorted(files)])
-        proof.verify_package(pkg, Path(temp))
+        # A full shader inventory can exceed the Windows command line limit.
+        selection = Path(temp) / "files.txt"
+        selection.write_text("\n".join(sorted(files)) + "\n", "utf-8")
+        payload = Path(temp) / "payload"
+        native(["7z", "x", "-tNSIS", "-y", "-sccUTF-8", "-scsUTF-8",
+                "-o" + str(payload), setup, "@" + str(selection)])
+        proof.verify_package(pkg, payload)
 
 PINS = "disk_formats translation_inputs pipeline_keys replacement_inputs shipped_replacements".split()
 VENDOR = ["vendor::tests::" + n for n in ("policy_lint_rejects_direct_vendor_checks",
@@ -198,7 +203,7 @@ def tests(dist, results):
         ("shader_cache", ["-p", "larp-gpu", "--lib"], CACHE, True)]:
         suite_env = env
         if name == "v072_cache_compat":
-            suite_env = dict(env, VODKA_SHADER_REPLACE_DIR=str(dist / "vodka-win64/shader-replace"))
+            suite_env = dict(env, VODKA_SHADER_REPLACE_DIR=str(dist / "vodka-continued-win64/shader-replace"))
         results.append(cargo_suite(name, target, wanted, suite_env, exact))
 
 def prologue(path, pkg, checks):
@@ -268,11 +273,13 @@ def release(dist, evidence, output, profile=None):
         baseline, manifest = provenance(source("build"), pkg)
         step = "REBUILD"
         def verify_dist():
+            setups = {p.name for p in dist.iterdir() if p.name.lower().endswith("-setup.exe")}
+            require(setups == {SETUP}, "expected only " + SETUP)
             for key, name in (("zip", ZIP), ("setup", SETUP), ("checksums", "SHA256SUMS.txt")):
                 require(proof.sha(source(key)) == proof.sha(proof.local(dist, name)), "stale " + key)
             require(inspect_package(dist / ZIP, pkg["revision"], pkg["version"], True) == pkg, "stale package")
             for name in ("README.md", "CHANGELOG.md", "LICENSE"):
-                require(proof.sha(dist / "vodka-win64" / name) == proof.sha(REPO / name), "stale copy " + name)
+                require(proof.sha(dist / "vodka-continued-win64" / name) == proof.sha(REPO / name), "stale copy " + name)
         verify_dist()
         installer(dist, pkg)
         checks.append(proof.check(step, "release"))

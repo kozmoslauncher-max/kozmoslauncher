@@ -180,6 +180,11 @@ inline bool Allowed(const std::string& low) {
         if (rest.find('\\') == std::string::npos && EndsWith(rest, ".ini")) return false;
         return true;
     }
+    if (StartsWith(low, "mods\\kozmosdubdemo\\")) {
+        std::string rest = low.substr(19);
+        if (rest.find('\\') == std::string::npos && EndsWith(rest, ".ini")) return false;
+        return true;
+    }
     if (StartsWith(low, "mods\\kozmoscoop\\")) {
         std::string rest = low.substr(16);
         if (rest.find('\\') == std::string::npos && EndsWith(rest, ".ini")) return false;

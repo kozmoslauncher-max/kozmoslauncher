@@ -24,18 +24,25 @@ use crate::config::GAME_EXE;
 mod diagnose;
 use diagnose::*;
 mod environment;
+#[cfg(windows)]
+mod native;
+#[cfg(windows)]
+pub(crate) use native::EXE as NATIVE_EXE;
 use crate::platform::LaunchContext;
 #[cfg(target_os = "linux")]
 pub(crate) use environment::dry_check;
-#[cfg(windows)]
 pub(crate) use environment::is_managed_larp_env;
+pub(crate) use environment::LAUNCH_RT;
 use environment::*;
 mod evidence;
 use evidence::*;
+mod gpu_details;
 mod output;
 pub(crate) use output::Output;
 use output::read_lines;
 mod plan;
+#[cfg(windows)]
+pub(crate) use plan::export_playtest_plan;
 use plan::*;
 mod preparation;
 use preparation::*;
@@ -54,7 +61,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Play => "Play",
             Self::Shaders => "Prepare Shaders",
@@ -71,6 +78,10 @@ struct Status {
     message: String,
     done: Option<u64>,
     total: Option<u64>,
+    /// The game is to start in this run, but shaders are being prepared for it first.
+    preparing: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    waiting_for_game: bool,
     failed: bool,
     cancelled: bool,
     startup_error: Option<StartupError>,
@@ -85,6 +96,10 @@ pub struct Line {
 
 #[derive(Default)]
 struct Active {
+    #[cfg(windows)]
+    native_stop: Option<std::os::windows::io::OwnedHandle>,
+    #[cfg(windows)]
+    native_shortcuts: Option<crate::native_shortcuts::Channel>,
     kind: Option<Kind>,
     cancelled: bool,
 }
@@ -111,3 +126,25 @@ mod tests_preparation;
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests_linux;
+
+/// The Play command for a VIrage benchmark: the same environment and core
+/// arguments as Play, without saving settings or reserving the runner.
+#[cfg(windows)]
+pub(crate) fn benchmark_command(mut config: Config) -> Result<Command> {
+    config.validate()?;
+    let ctx = LaunchContext::new(&mut config, Kind::Play)?;
+    let root = runtime_dir(&config.paths.larp_exe)?;
+    let hardware = crate::hardware::detect();
+    configure_for_vendor(&mut config, Kind::Play, hardware.vendor_id)?;
+    if native::chosen(&config, Kind::Play) {
+        let any_radeon = config::custom_env(&config.launch.custom_env)?
+            .iter()
+            .any(|(name, value)| name == native::ANY_RADEON && value == "1");
+        if let Some(why) = native::refused(&hardware.arch, &hardware.os, any_radeon) {
+            anyhow::bail!(why);
+        }
+        native::ensure_ready(&root, false, || Ok(()), crate::cpu::incompatibility)?;
+        return plan::planned_with_writes(&ctx, &config, &root, Kind::Play, false, false);
+    }
+    planned(&ctx, &config, &root, Kind::Play, false)
+}

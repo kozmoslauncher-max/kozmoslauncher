@@ -47,10 +47,12 @@ fn marked_v3(mut reader: impl Read) -> io::Result<bool> {
     let mut buf = vec![0; 64 * 1024];
     let mut carry = 0;
     loop {
-        let n = reader.read(&mut buf[carry..])?;
-        if n == 0 {
-            return Ok(false);
-        }
+        let n = match reader.read(&mut buf[carry..]) {
+            Ok(0) => return Ok(false),
+            Ok(n) => n,
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        };
         let end = carry + n;
         if buf[..end]
             .windows(V3_MARKER.len())
@@ -76,12 +78,100 @@ fn check(missing: &[&str], inspect: impl FnOnce() -> io::Result<bool>) -> Option
 }
 
 pub fn incompatibility(exe: &Path) -> Option<String> {
-    check(&unavailable(), || marked_v3(std::fs::File::open(exe)?))
+    incompatibility_for(exe, &unavailable())
+}
+
+pub(crate) fn incompatibility_for(exe: &Path, missing: &[&str]) -> Option<String> {
+    check(missing, || marked_v3(std::fs::File::open(exe)?))
+}
+
+/// The processor's name as its maker writes it, for reports: which cores a PC
+/// has decides much about loading and frame times.
+pub(crate) fn name() -> Option<String> {
+    clean_name(&raw_name()?)
+}
+
+fn clean_name(raw: &str) -> Option<String> {
+    let name = raw.trim_matches('\0').split_whitespace().collect::<Vec<_>>().join(" ");
+    let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+    (!name.is_empty()).then_some(name)
+}
+
+#[cfg(windows)]
+fn raw_name() -> Option<String> {
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+    use windows::core::w;
+    let mut data = [0u16; 128];
+    let mut size = std::mem::size_of_val(&data) as u32;
+    // SAFETY: static names, and `size` is the writable byte capacity of the buffer.
+    unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"),
+            w!("ProcessorNameString"),
+            RRF_RT_REG_SZ,
+            None,
+            Some(data.as_mut_ptr().cast()),
+            Some(&mut size),
+        )
+    }
+    .ok()
+    .ok()?;
+    Some(String::from_utf16_lossy(&data[..(size as usize / 2).min(data.len())]))
+}
+
+#[cfg(not(windows))]
+fn raw_name() -> Option<String> {
+    let text = std::fs::read_to_string("/proc/cpuinfo").ok()?;
+    let line = text.lines().find(|line| line.starts_with("model name"))?;
+    Some(line.split_once(':')?.1.to_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use io::ErrorKind::{Interrupted, PermissionDenied};
+
+    #[derive(Clone)]
+    struct ScriptedRead(std::vec::IntoIter<Result<&'static [u8], io::ErrorKind>>);
+
+    impl Read for ScriptedRead {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let bytes = self.0.next().unwrap_or(Ok(&[]))?;
+            buf[..bytes.len()].copy_from_slice(bytes);
+            Ok(bytes.len())
+        }
+    }
+
+    #[test]
+    fn interrupted_read_preserves_a_split_marker() {
+        let (prefix, suffix) = V3_MARKER.split_at(V3_MARKER.len() / 2);
+        let reader = ScriptedRead(vec![Ok(prefix), Err(Interrupted), Ok(suffix)].into_iter());
+        assert_eq!(
+            check(&["avx2"], || marked_v3(reader)).as_deref(),
+            Some("This build needs an x86-64-v3 CPU. Unavailable features: AVX2.")
+        );
+    }
+
+    #[test]
+    fn interrupted_reads_keep_eof_and_permanent_errors_distinct() {
+        let unmarked = ScriptedRead(vec![Ok(&b"v2"[..]), Err(Interrupted)].into_iter());
+        assert!(!marked_v3(unmarked.clone()).unwrap());
+        assert!(check(&["avx2"], || marked_v3(unmarked)).is_none());
+
+        let denied = ScriptedRead(vec![Err(Interrupted), Err(PermissionDenied)].into_iter());
+        assert_eq!(marked_v3(denied.clone()).unwrap_err().kind(), PermissionDenied);
+        assert!(check(&["avx2"], || marked_v3(denied)).is_none());
+    }
+
+    #[test]
+    fn a_processor_name_is_one_plain_line() {
+        assert_eq!(clean_name("12th Gen Intel(R) Core(TM)  i7-12650H   \0\0").as_deref(), Some("12th Gen Intel(R) Core(TM) i7-12650H"));
+        assert_eq!(clean_name("a\nb\u{7}").as_deref(), Some("a b"));
+        assert_eq!(clean_name(" \0"), None);
+        assert_eq!(clean_name(&"x".repeat(200)).unwrap().len(), 80);
+        assert!(name().is_none_or(|name| !name.contains('\n')));
+    }
 
     #[test]
     fn unsupported_cpu_only_blocks_identified_v3_runners() {

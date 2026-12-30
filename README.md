@@ -1,6 +1,6 @@
 # KOZMOS — GTA VI PC Türkçe Arayüz, Başlatıcı ve Mod Paketi
 
-> **English Summary:** Kozmos is a free, open-source Turkish localization, launcher, installer, mod suite, and Linux compatibility toolkit for the GTA VI PC compatibility port. The current [latest release](https://github.com/kozmoslauncher-max/kozmoslauncher/releases/latest) (`v1.1.5`) runs **Kozmos Çekirdek `0.9.2-kozmos2` (VODKA v0.9.2 base)** with **full parity in-game `F10` & Launcher Controls/Keybindings**, **in-memory `.zip` Windows installer (no `tar.exe` dependency)**, **fixed optional Police Mod `T` key / pause-menu guard**, **backward-compatible one-click `KozmosUpdate.zip` for all previous launchers**, **184 updated `shader-replace` files**, native **`2X` Frame Generation + `VRS off`**, and **full 8-language localization**. **This repository contains zero copyrighted game files (`.rpf`, game executables, etc.).** Verify downloads against [`SHA256SUMS.txt`](SHA256SUMS.txt). **YouTube:** https://www.youtube.com/@kozmoslaunchers | **Discord:** https://discord.gg/xC7tJPDtSa
+> **English Summary:** Kozmos is a free, open-source Turkish localization, launcher, installer, mod suite, and Linux compatibility toolkit for the GTA VI PC compatibility port. The current [latest release](https://github.com/kozmoslauncher-max/kozmoslauncher/releases/latest) (`v1.2.0`) runs **Kozmos Çekirdek `1.1.4-kozmos1` (VODKA v1.1.4 base)** with **one-click Kozmos TR RP Online auto-connect**, **500 Hz low-latency input & reduced cutscene pop-in (MFG intact)**, **Turkish Dubbing v2 (`v2-chase-roof`, 3,127 audio files + full-screen transition card)**, **184 updated `shader-replace` files**, **full parity in-game `F10` & Launcher Controls/Keybindings**, and **full 8-language localization**. **This repository contains zero copyrighted game files (`.rpf`, game executables, etc.).** Verify downloads against [`SHA256SUMS.txt`](SHA256SUMS.txt). **YouTube:** https://www.youtube.com/@kozmoslaunchers | **Discord:** https://discord.gg/xC7tJPDtSa
 
 ---
 
@@ -8,7 +8,7 @@
 
 Kozmos, ücretsiz ve açık kaynaklı bir Türkçe yerelleştirme, başlatıcı ve mod paketi projesi. Doğrudan bilgisayar uyumluluk katmanı üzerinde geliştiriliyor; amaç oyun resmî olarak PC'ye çıktığında da başlatıcı, çeviri ve mod tarafının hazır hâlde olması.
 
-- **Güncel Sürüm (`v1.1.5`):** `F10` oyun içi ayarlar menüsü ve Launcher `KONTROLLER` sekmesi tamamen eşitlendi: hazır tuş düzeni profilleri (`Kozmos Özel`, `GTA V Klasik`, `Varsayılan`), tek tıkla eksik/bozuk tuş düzeltme, 2. tuş ekleme, fare tekeri ve `Delete` ile temizleme, tüm etkinleştirme/hassasiyet/sürüş/uçuş ayarları ile oyundaki tüm tuşlar ve Kozmos kısayolları (8 dilde) tek yerde toplandı. Ayrıca `KozmosSetup.exe` artık `tar.exe` gerektirmeden gömülü `.zip` arşivini bellekten açıyor (Windows 10/11 uyumlu), Polis Modu'nun kapalıyken veya `ESC` / oyun menüleri / `F10` / `F4` / `F3` / `F2` / `Home` açıkken `T` tuşuyla telsiz açması düzeltildi ve `KozmosUpdate.zip` eski Launcher sürümlerinden (`v1.0.1`+) tek tıkla güncellenecek şekilde düzenlendi. Önceki sürümlerdeki `184` güncel `shader-replace` dosyası, `2X` kare oluşturma / teker kayma düzeltmesi ve 8 dilde tam `F10` arayüzü aynen devam ediyor.
+- **Güncel Sürüm (`v1.2.0`):** **Kozmos Çekirdek `1.1.4-kozmos1`** (VODKA Continued `v1.1.4` tabanı, Legacy oluşturucu varsayılan, 184 güncel `shader-replace` dosyası) yayınlandı. Launcher'daki **ONLINE** sekmesinden tek tıkla **Kozmos TR Roleplay** sunucusuna otomatik bağlanma eklendi (`VODKA_PLAY_ONLINE=1`). MFG çarpanlarına dokunulmadan `500 Hz` (`2 ms`) giriş yoklama, `LARP_MOUSE_RAW_BATCH=1`, DirectStorage v2/starvation guard, yükseltilmiş `stream_budget` tabanları ve `10 GB+` VRAM gölge varsayılanlarıyla daha düşük gecikme ve daha keskin ara sahneler sağlandı. **Türkçe Dublaj v2 (`v2-chase-roof`)** çatı tamiri / telefon sahnesine kadar genişletildi (`3.127` ses dosyası + tek seferlik tam ekran geçiş kartı). `F9` göstergesi artık `KOZMOS  v1.2.0`, `F10` altbilgisi `Kozmos v1.2.0 • VODKA 1.1.4` gösterir; `kozmos-linux-v1.tar.gz` aynı çekirdek ve ayarlarla yeniden paketlendi.
 - **Canlı Oynanış Kaydı:** https://www.youtube.com/watch?v=N_wPW6cdJAY&t=155s
 - **YouTube:** https://www.youtube.com/@kozmoslaunchers
 - **Discord (duyuru, geri bildirim ve destek):** https://discord.gg/xC7tJPDtSa
@@ -46,16 +46,17 @@ Kozmos, ücretsiz ve açık kaynaklı bir Türkçe yerelleştirme, başlatıcı 
 
 | Klasör | Bileşen | Lisans / Köken |
 |---|---|---|
-| `core/` | **Kozmos Çekirdek** (`0.9.2-kozmos2`) | [VODKA v0.9.2](https://github.com/skuza-oss/vodka) (**GPL-3.0**) çatalı. 8 dilde `F10` arayüzü ve açıklamalar, gelişmiş `F10` Kontroller / Tuş Atamaları, `184` güncel `shader-replace` dosyası, akıllı RAM/VRAM korumaları ve `launch-vodka.ps1` iyileştirmeleri. |
+| `core/` | **Kozmos Çekirdek** (`1.1.4-kozmos1`) | [VODKA v1.1.4](https://github.com/skuza-oss/vodka) (**GPL-3.0**) çatalı. 8 dilde `F10` arayüzü ve açıklamalar, `KOZMOS_SURUM` göstergesi, gelişmiş `F10` Kontroller / Tuş Atamaları, `184` güncel `shader-replace` dosyası, düşük gecikme / akış iyileştirmeleri ve `launch-vodka.ps1` güncellemeleri. |
 | `mods/KozmosMenu/` | **KozmosMenu** (`F4`) | [Kerosene `0.12.0-alpha`](https://github.com/ACDevkit/Kerosene) (**MIT**) + Kozmos yaması. |
 | `launcher/` | **Kozmos Launcher** (`Kozmos.exe`) | 8 dilde başlatıcı, donanım simülasyonu, mod yöneticisi, kayıt yedekleme ve tanılama (`miniz` — MIT). |
 | `setup/` | **Kozmos Kurulum** (`KozmosSetup.exe`) | Tek dosya kurulum sihirbazı (`miniz` — MIT). |
 | `updater/` | **Kozmos Güncelleyici** (`KozmosUpdater.exe`) | SHA-256 doğrulamalı güncelleyici (`miniz` — MIT). |
-| `linux/` | **Linux Desteği** | `kozmos-kur.sh` (`v1.1.5` / `0.9.2-kozmos2`) ve `kozmos-baslat.sh`. |
+| `linux/` | **Linux Desteği** | `kozmos-kur.sh` ve `kozmos-baslat.sh` (`v1.2.0` / `1.1.4-kozmos1`). |
 | `mods/KozmosSpotify/` | **Kozmos Müzik** | Oyun içi radyo/müzik arayüzü. |
 | `mods/KozmosKeys/` | **Kozmos Mod Yöneticisi** | `F3` canlı mod anahtarı paneli, sinyal (`1/2/3`) ve `V` kamera köprüsü. |
 | `mods/KozmosCoop/` | **Kozmos Co-op Beta** | Deneysel eşli oturum eklentisi (`F2`). |
 | `mods/KozmosRpfMods/` | **Kozmos RPF Mod Yükleyici** | Profil tabanlı RPF yama köprüsü (`MinHook` — BSD-2-Clause). |
+| `mods/KozmosDubDemo/` | **Türkçe Dublaj Geçiş Kartı** | `v2-chase-roof` telefon sahnesi bitince tek seferlik tam ekran geçiş ekranı. |
 
 *Teşekkür ve atıflar:* **VIbrant FR**, **Homestead (Seven)**, **ViceHook (MIT)**, **SDL3 (zlib)**, **MFG Unlocker**.
 

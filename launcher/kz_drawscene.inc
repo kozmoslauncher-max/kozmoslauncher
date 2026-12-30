@@ -328,24 +328,25 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                 const REAL keysH = std::min(108.0f * s, std::max(92.0f * s, rowH * 0.36f));
                 const REAL previewH = rowH - keysH - gap;
 
-                // Left Top: Kozmos TR Roleplay — Yakında / Geliştirme Önizlemesi
+                // Left Top: Kozmos TR Roleplay — Live Server Auto-Join
                 {
                     ui::GlassCard(g, px, rowY, leftW, previewH, 11.0f * s);
                     ui::Text(g, L"Kozmos TR Roleplay", cHeadF, px + 24.0f * s, rowY + 16.0f * s, textBr);
 
-                    const wchar_t* soonTxt = T(L"YAKINDA  \u2022  GEL\u0130\u015ET\u0130RME S\u00DCR\u00DCYOR");
+                    const wchar_t* soonTxt = T(L"AKT\u0130F  \u2022  CANLI SUNUCU");
                     Font soonF(df, std::max(8.4f, 8.8f * s), ds, UnitPoint);
                     REAL swBadge = ui::TextW(g, soonTxt, soonF) + 22.0f * s;
                     REAL sxBadge = px + leftW - 24.0f * s - swBadge;
-                    SolidBrush sbBg(ui::A(ui::kGold, 28));
-                    Pen sbBd(ui::A(ui::kGold, 130), 1.0f);
+                    SolidBrush sbBg(ui::A(ui::kGreen, 32));
+                    Pen sbBd(ui::A(ui::kGreen, 140), 1.0f);
+                    SolidBrush liveBr(ui::kGreen);
                     ui::FillRound(g, sxBadge, rowY + 15.0f * s, swBadge, 23.0f * s, 11.5f * s, sbBg);
                     ui::StrokeRound(g, sxBadge, rowY + 15.0f * s, swBadge, 23.0f * s, 11.5f * s, sbBd);
-                    g.DrawString(soonTxt, -1, &soonF, RectF(sxBadge, rowY + 15.0f * s, swBadge, 23.0f * s), &sfCenter, &goldBr);
+                    g.DrawString(soonTxt, -1, &soonF, RectF(sxBadge, rowY + 15.0f * s, swBadge, 23.0f * s), &sfCenter, &liveBr);
 
                     StringFormat sfWrap; sfWrap.SetTrimming(StringTrimmingEllipsisWord);
                     REAL descY = rowY + 50.0f * s;
-                    g.DrawString(T(L"Kendi T\u00FCrk Roleplay sunucumuzun geli\u015Ftirilmesi h\u0131z kesmeden devam ediyor. A\u00E7\u0131ld\u0131\u011F\u0131nda oyun i\u00E7i F8 listesinden veya tek t\u0131kla do\u011Frudan kat\u0131labileceksin."),
+                    g.DrawString(T(L"Kozmos TR Roleplay sunucumuz canl\u0131! Yukar\u0131dan Oyna butonuna basarak sunucuya tek t\u0131kla otomatik ba\u011Flanabilirsin."),
                                  -1, &rowSubF, RectF(px + 24.0f * s, descY, leftW - 48.0f * s, 54.0f * s), &sfWrap, &subBr);
 
                     // 3 Feature Preview Chips
@@ -442,27 +443,27 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                 Font bodyF(bf, std::max(9.8f, 10.2f * s), bs, UnitPoint);
                 const ui::AccentTheme& th = ui::Theme();
 
-                // Left: v1.1.0 Update Notes Card
+                // Left: v1.2.0 Update Notes Card
                 ui::GlassCard(g, px, py, leftW, ph, 11.0f * s);
                 REAL pad = 26.0f * s;
                 REAL ly = py + pad;
-                ui::Text(g, T(L"Kozmos v1.1.5 Yenilikler"), titleF, px + pad, ly - 2.0f * s, textBr);
+                ui::Text(g, T(L"Kozmos v1.2.0 Yenilikler"), titleF, px + pad, ly - 2.0f * s, textBr);
                 ui::Text(g, T(L"G\u00FCncelleme notlar\u0131 ve son geli\u015Ftirmeler"), subF, px + pad, ly + 33.0f * s, subBr);
                 ly += 66.0f * s;
 
                 struct Note { const wchar_t* tag; const wchar_t* head; const wchar_t* desc; Color col; };
                 const Note notes[4] = {
-                    {L"KURULUM & G\u00DCNCELLEME", L"Windows 10/11 Kurulum & Tek T\u0131k G\u00FCncelleme",
-                     L"Kurulum ar\u015Fivi art\u0131k do\u011Frudan bellekten a\u00E7\u0131l\u0131r (tar.exe gerektirmez). Eski s\u00FCr\u00FCmlerden tek t\u0131kla g\u00FCncelleme d\u00FCzeltildi.",
+                    {L"KOZMOS TR RP", L"Tek T\u0131kla Online Ba\u011Flant\u0131",
+                     L"Launcher Online'a bas\u0131nca Kozmos TR RP sunucusuna otomatik ba\u011Flan\u0131r; d\u0131\u015Far\u0131dan giri\u015Flere TR/EN Discord y\u00F6nlendirmesi.",
                      th.bright},
-                    {L"POL\u0130S MODU", L"T Tu\u015Fu ve Men\u00FC Korumas\u0131",
-                     L"Polis Modu kapal\u0131yken ve ESC/oyun men\u00FCs\u00FC, F10, F4, F3 veya F2 a\u00E7\u0131kken T tu\u015Fu art\u0131k telsizi a\u00E7maz.",
+                    {L"\u00C7EK\u0130RDEK 1.1.4", L"Vodka Continued 1.1.4 + D\u00FC\u015F\u00FCk Gecikme",
+                     L"500 Hz giri\u015F yoklama, ham fare toplama ve DirectStorage v2 ile tu\u015F tepkisi h\u0131zland\u0131; MFG korundu.",
                      ui::kGreen},
-                    {L"\u00C7EV\u0130R\u0130 & F10", L"8 Dilde Tam Aray\u00FCz ve A\u00E7\u0131klamalar",
-                     L"Oyun i\u00E7i F10 Grafik, Ekran, Kontroller ve Geli\u015Fmi\u015F sekmelerindeki t\u00FCm sa\u011F panel a\u00E7\u0131klamalar\u0131 8 dile tamamland\u0131.",
+                    {L"S\u0130NEMAT\u0130K & AKICILIK", L"Daha Keskin Ara Sahneler",
+                     L"Geni\u015Fletilen ak\u0131\u015F b\u00FCt\u00E7esi, 4 DirectStorage i\u015F\u00E7isi ve iyile\u015Ftirilen g\u00F6lgelerle sinematik ge\u00E7 y\u00FCklenmeleri azalt\u0131ld\u0131.",
                      Color(255, 108, 172, 255)},
-                    {L"\u00C7EK\u0130RDEK", L"Kozmos \u00C7ekirdek 0.9.2-kozmos1",
-                     L"184 g\u00FCncel shader-replace dosyas\u0131yla yol, \u0131\u015F\u0131k, g\u00F6lge ve teker/ara\u00E7 yan y\u00FCzey kaymas\u0131 d\u00FCzeltildi (2X kare olu\u015Fturma, VRS kapal\u0131).",
+                    {L"T\u00DCRK\u00C7E DUBLAJ v2", L"Hapishane, Donnie & \u00C7at\u0131 Sahnesine Kadar",
+                     L"3.127 ses dosyas\u0131yla geni\u015Fletilen T\u00FCrk\u00E7e dublaj + yeni tam ekran Nano Banana 3 ge\u00E7i\u015F kart\u0131.",
                      ui::kGold}
                 };
                 for (int i = 0; i < 4; ++i) {
@@ -1082,7 +1083,7 @@ static void DrawScene(HWND hwnd, HDC hdcWin) {
                 int total = static_cast<int>(g_profiles.size());
                 const ProfileInfo* p = (g_selectedIdx >= 0 && g_selectedIdx < total) ? &g_profiles[g_selectedIdx] : nullptr;
                 std::wstring curV = kzpk::InstalledVersion(g_baseDir, KOZMOS_VERSION);
-                std::wstring coreV = kz::S.updInstalled.empty() ? std::wstring(L"0.9.2-kozmos1") : kz::S.updInstalled;
+                std::wstring coreV = kz::S.updInstalled.empty() ? std::wstring(L"1.1.4-kozmos1") : kz::S.updInstalled;
 
                 // Top Full-Width GTA VI Hero Banner (cached for silky 60+ FPS!)
                 {

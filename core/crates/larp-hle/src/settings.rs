@@ -1,3 +1,4 @@
+// VODKA Continued, 2026-12-28. Use the same rain fallback for the game and the menu.
 //! The layer's settings for the title (`larp_game::settings`): the
 //! settings file beside the saves, the values it gives put into the
 //! title's settings blocks at the title's own points, and the menu over
@@ -73,12 +74,14 @@ fn definitions() -> impl Iterator<Item = &'static Setting> {
     SETTINGS.iter().chain(panels::EXTRA)
 }
 
+/// The frame rate limit with none chosen ([`Setting::layer_default`]).
+const DEFAULT_FRAME_RATE: f64 = larp_game::settings::DEFAULT_FRAME_RATE as f64;
+
 fn layer_default(def: &Setting) -> Option<&'static str> {
     match def.key {
-        "panel_position" => Some("top-left"),
         "menu_scale" => Some("85%"),
         "overlay_opacity" => Some("85%"),
-        _ => def.target.layer_default(),
+        _ => def.layer_default(),
     }
 }
 
@@ -110,6 +113,8 @@ impl Opt {
             .as_ref()
             .map(|e| e.1)
             .or_else(|| self.running.map(|i| self.def.choices[i].value))
+            // The title's own limit is 30. Many players took that for a slow PC.
+            .or_else(|| (self.def.key == "frame_rate").then_some(DEFAULT_FRAME_RATE))
     }
 
     // A live block may already contain our zero from native TAAU. Use
@@ -263,12 +268,7 @@ pub fn full_reflections() -> bool {
 static RAIN_FIX: AtomicU8 = AtomicU8::new(0);
 static RAIN_HOOK: AtomicBool = AtomicBool::new(false);
 
-/// Interpret LARP_RAIN_FIX the same way at hook installation and in F10.
-pub fn rain_fix_default(value: Option<&str>) -> bool {
-    !value.map(str::trim).is_some_and(|v| {
-        v == "0" || v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("false")
-    })
-}
+pub use larp_game::settings::rain_fix_default;
 
 /// None follows the launcher, so its environment value never locks F10.
 pub fn rain_fix() -> Option<bool> {
@@ -400,20 +400,22 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         },
         // One of the title's sizes, by its text (`2560x1440`).
         Target::OutputSize { .. } => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim())).map(|c| c.value),
-        // The levels down, 0 to 2 (0 or 1 for a switch), or one of the
-        // option's own values.
+        // The levels down or the view, 0 to 2, or one of the option's own
+        // values.
         Target::TextureDetail | Target::FirstPerson => match text.trim() {
             "0" => Some(0.0),
             "1" => Some(1.0),
-            "2" if s.target == Target::TextureDetail => Some(2.0),
+            "2" => Some(2.0),
             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
         },
         Target::TextureSharpness => larp_gpu::parse_texture_sharpness(&text).map(f64::from),
         Target::RayReconstruction
         | Target::ScreenEffect(_)
         | Target::Hdr
+        | Target::AntiLag
         | Target::FramePacing
         | Target::AnisotropicFiltering
+        | Target::ShadowSmoothing
         | Target::FullReflections
         | Target::RawReflections => {
             match text.trim().to_ascii_lowercase().as_str() {
@@ -508,6 +510,7 @@ fn ours(def: &Setting, value: Option<f64>) {
             Some(2.0) => Mode::Boost,
             _ => Mode::On,
         }),
+        Target::AntiLag => larp_gpu::antilag::set(value == Some(1.0)),
         Target::FrameWarp => larp_gpu::framewarp::set_mode(larp_gpu::framewarp::Mode::from_u8(
             value.unwrap_or(0.0) as u8,
         )),
@@ -538,9 +541,10 @@ fn ours(def: &Setting, value: Option<f64>) {
         // Read once, with the first sampler and with the device.
         Target::TextureSharpness => larp_gpu::ask_texture_sharpness(value.unwrap_or(0.0) as u32),
         Target::AnisotropicFiltering => larp_gpu::ask_aniso16(value != Some(0.0)),
+        Target::ShadowSmoothing => larp_gpu::shader_replace::ask_smooth_shadows(value != Some(0.0)),
         Target::FullReflections => FULL_REFLECTIONS.store(value == Some(1.0), Ordering::Relaxed),
         Target::RawReflections => larp_gpu::rrraw::ask(value == Some(1.0)),
-        Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
+        Target::FirstPerson => crate::firstperson::set(crate::firstperson::View::from_value(value)),
         Target::FirstPersonFov => FIRST_PERSON_FOV.store(value.unwrap_or(0.0) as u8, Ordering::Relaxed),
         // Read once, at the first translation; the aim vignette by `apps/larp` through
         // [`screen_effect_kept`].
@@ -597,6 +601,7 @@ fn ours_status(def: &Setting) -> String {
         }
         Target::RainFix => String::new(),
         Target::Reflex => larp_gpu::reflex::status(),
+        Target::AntiLag => larp_gpu::antilag::status(),
         Target::FrameWarp | Target::FrameWarpReach => larp_gpu::framewarp::status(),
         Target::FrameGeneration => larp_gpu::dlssfg::status(),
         Target::Upscaler | Target::UpscalerScale => larp_gpu::dlss::status(),
@@ -641,6 +646,7 @@ fn ours_status(def: &Setting) -> String {
         | Target::FramePacing
         | Target::TextureSharpness
         | Target::AnisotropicFiltering
+        | Target::ShadowSmoothing
         | Target::FullReflections
         | Target::ScreenEffect(_)
         | Target::DrawScale
@@ -741,12 +747,13 @@ pub fn prepare_options(path: &Path) {
     });
     let file = file::File::parse(text.as_deref().unwrap_or_default());
     for o in options(path, &file) {
-        // The sharpness chooses between a program and its replacement. The last three decide
+        // The sharpness and the smoothing choose a program's replacement. The last three decide
         // together whether the game runs with raw reflections, which leave one replacement out.
         if matches!(
             o.def.target,
             Target::ScreenEffect(_)
                 | Target::AnisotropicFiltering
+                | Target::ShadowSmoothing
                 | Target::TextureSharpness
                 | Target::Upscaler
                 | Target::RayReconstruction
@@ -1113,6 +1120,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             )),
             Target::UpscalerScale
             | Target::Reflex
+            | Target::AntiLag
             | Target::FrameWarp
             | Target::FrameWarpReach
             | Target::FramePacing
@@ -1135,6 +1143,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::TextureDetail
             | Target::TextureSharpness
             | Target::AnisotropicFiltering
+            | Target::ShadowSmoothing
             | Target::FullReflections
             | Target::RawReflections
             | Target::FirstPerson
@@ -1176,6 +1185,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             }
             Target::UpscalerScale
             | Target::Reflex
+            | Target::AntiLag
             | Target::FrameWarp
             | Target::FrameWarpReach
             | Target::FramePacing
@@ -1198,6 +1208,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::TextureDetail
             | Target::TextureSharpness
             | Target::AnisotropicFiltering
+            | Target::ShadowSmoothing
             | Target::FullReflections
             | Target::RawReflections
             | Target::FirstPerson
@@ -1544,10 +1555,33 @@ fn listed_within(w: u32, h: u32) -> (u32, u32) {
         .unwrap_or((1280, 720))
 }
 
-/// The stock 4K output draws the HUD directly. A hosted ultrawide
+/// The stock 4K output draws the HUD directly, unless a plane of its own is
+/// asked for there (`larp_game::settings::plane_at_4k`). A hosted ultrawide
 /// target can replace even that initial output with a separate plane.
-fn ui_plane_for(output: (u32, u32), approved: Option<(u32, u32)>) -> Option<(u32, u32)> {
-    approved.or_else(|| (output != (3840, 2160)).then_some((3840, 2160)))
+fn ui_plane_for(output: (u32, u32), approved: Option<(u32, u32)>, plane_at_4k: bool) -> Option<(u32, u32)> {
+    approved.or_else(|| (output != (3840, 2160) || plane_at_4k).then_some((3840, 2160)))
+}
+
+/// Writes the UI overlay plane fields (`uiOverlay` +0x638 and `uiResolution`
+/// +0x63C, +0x640) for a settled non-zero output size `run`.
+///
+/// # Safety
+/// `block` must be a writable settings block of [`BLOCK_SIZE`] bytes.
+unsafe fn apply_ui_plane(block: *mut u8, run: (u32, u32), approved: Option<(u32, u32)>, plane_at_4k: bool) {
+    if run.0 == 0 || run.1 == 0 {
+        return;
+    }
+    let Some((w, h)) = ui_plane_for(run, approved, plane_at_4k) else {
+        // SAFETY: inside the block, by the caller. A flag saved at another size would stay on.
+        unsafe { write(block, 0x638, Kind::Bool, 0.0) };
+        return;
+    };
+    // SAFETY: inside the block (the table), by the caller.
+    unsafe {
+        write(block, 0x638, Kind::Bool, 1.0);
+        write(block, 0x63C, Kind::U32, f64::from(w));
+        write(block, 0x640, Kind::U32, f64::from(h));
+    }
 }
 
 /// Retail b99f876b: the UI plane (the video settings' `uiOverlay` +0x638 and
@@ -1560,7 +1594,8 @@ fn ui_plane_for(output: (u32, u32), approved: Option<(u32, u32)>) -> Option<(u32
 /// detour of the settings apply as a fork that forces 3840x2160 here, and
 /// maps its UI from that size; at 4K it is
 /// off, as the stock budget expects (a flag the title saved from a run at
-/// another size would otherwise stay on). The size is the run's, from its
+/// another size would otherwise stay on), unless `LARP_4K_UI_PLANE=1` asks for
+/// it in both places. The size is the run's, from its
 /// first apply: the title makes its back buffers once.
 ///
 /// # Safety
@@ -1591,16 +1626,7 @@ unsafe fn ui_layout(block: *mut u8, first: bool) {
                 println!("ui layout      dedicated map plane requested {w}x{h}");
             }
         }
-        if run.0 == 0 || run.1 == 0 {
-            return;
-        }
-        if let Some((w, h)) = ui_plane_for(run, guard.ui_plane) {
-            write(block, 0x638, Kind::Bool, 1.0);
-            write(block, 0x63C, Kind::U32, f64::from(w));
-            write(block, 0x640, Kind::U32, f64::from(h));
-        } else {
-            write(block, 0x638, Kind::Bool, 0.0);
-        }
+        apply_ui_plane(block, run, guard.ui_plane, larp_game::settings::plane_at_4k());
     }
 }
 
@@ -2242,7 +2268,11 @@ mod tests {
         rate.env = None;
         rate.title = Some(40.0);
         rate.running = parse(rate.def, "default").unwrap();
-        assert_eq!(rate.written(), None);
+        // None chosen is ours, not the title's.
+        assert_eq!(rate.written(), Some(60.0));
+        assert_eq!(rate.block_value(false, rate.title), Some(60.0));
+        assert_eq!(rate.def.layer_default(), Some("60"));
+        assert_eq!(rate.text(None), "default (60)");
         assert_eq!(rate.title, Some(40.0));
     }
 
@@ -2272,6 +2302,16 @@ mod tests {
         assert_eq!(parse(def, "NIS"), Some(Some(2)));
         assert_eq!(parse(def, "2"), Some(Some(2)));
         assert_eq!(parse(def, "3"), None);
+    }
+
+    #[test]
+    fn anti_lag_takes_its_two_values_by_text_or_number() {
+        let s = SETTINGS.iter().find(|s| s.key == "anti_lag").expect("the anti-lag option");
+        assert_eq!(parse(s, "off"), Some(Some(0)));
+        assert_eq!(parse(s, "on"), Some(Some(1)));
+        assert_eq!(parse(s, "0"), Some(Some(0)));
+        assert_eq!(parse(s, "1"), Some(Some(1)));
+        assert_eq!(parse(s, "boost"), None);
     }
 
     #[test]
@@ -2770,11 +2810,12 @@ mod tests {
     #[test]
     fn ui_plane_follows_the_approved_budget_or_the_stock_layout() {
         let scaled = Some((5160, 2160));
-        assert_eq!(ui_plane_for((3840, 2160), scaled), scaled);
-        assert_eq!(ui_plane_for((3440, 1440), scaled), scaled);
-        assert_eq!(ui_plane_for((3840, 2160), None), None);
-        assert_eq!(ui_plane_for((3440, 1440), None), Some((3840, 2160)));
-        assert_eq!(ui_plane_for((1920, 1080), None), Some((3840, 2160)));
+        assert_eq!(ui_plane_for((3840, 2160), scaled, false), scaled);
+        assert_eq!(ui_plane_for((3440, 1440), scaled, false), scaled);
+        assert_eq!(ui_plane_for((3840, 2160), None, false), None);
+        assert_eq!(ui_plane_for((3840, 2160), None, true), Some((3840, 2160)));
+        assert_eq!(ui_plane_for((3440, 1440), None, false), Some((3840, 2160)));
+        assert_eq!(ui_plane_for((1920, 1080), None, false), Some((3840, 2160)));
     }
 
     #[test]
@@ -2982,6 +3023,34 @@ mod tests {
         assert_eq!(parse(def, "off"), Some(Some(0)));
         assert_eq!(parse(def, "on"), Some(Some(1)));
         assert_eq!(parse(def, "unknown"), None);
+    }
+
+    #[test]
+    fn ui_layout_has_a_plane_of_its_own_at_4k_only_when_asked() {
+        let mut block = vec![0u8; BLOCK_SIZE];
+        let b = block.as_mut_ptr();
+        unsafe {
+            apply_ui_plane(b, (0, 0), None, true);
+            assert_eq!(read(b, 0x638, Kind::Bool), 0.0);
+
+            for size in [(1920, 1080), (2560, 1440), (3840, 2160)] {
+                write(b, 0x638, Kind::Bool, 0.0);
+                write(b, 0x63C, Kind::U32, 0.0);
+                write(b, 0x640, Kind::U32, 0.0);
+                apply_ui_plane(b, size, None, true);
+                assert_eq!(read(b, 0x638, Kind::Bool), 1.0, "{size:?}");
+                assert_eq!(read(b, 0x63C, Kind::U32), 3840.0, "{size:?}");
+                assert_eq!(read(b, 0x640, Kind::U32), 2160.0, "{size:?}");
+            }
+
+            // A flag left on from another size goes off again.
+            apply_ui_plane(b, (3840, 2160), None, false);
+            assert_eq!(read(b, 0x638, Kind::Bool), 0.0);
+            apply_ui_plane(b, (3840, 2160), Some((5160, 2160)), false);
+            assert_eq!(read(b, 0x638, Kind::Bool), 1.0);
+            assert_eq!(read(b, 0x63C, Kind::U32), 5160.0);
+            assert_eq!(read(b, 0x640, Kind::U32), 2160.0);
+        }
     }
 
     #[test]

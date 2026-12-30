@@ -1,16 +1,13 @@
 //! Backups live beside the active tree on the same filesystem:
 //! <data>/7952987A/saves-backup-v1-<Unix nanoseconds>/{backup.json,saves/}.
 //! Old saves-backup-<Unix nanoseconds> directories contain the tree directly.
-//! Only successfully published v1 backups participate in automatic retention.
+//! Nothing here deletes a backup.
 
 use super::*;
-use std::time::Duration;
 
 const PREFIX: &str = "saves-backup-v1-";
 const LEGACY: &str = "saves-backup-";
 const RECORD: &str = "backup.json";
-const KEEP: usize = 10;
-const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Record {
@@ -26,6 +23,8 @@ pub struct Backup {
     pub(super) path: PathBuf,
     pub(super) created: u64,
     pub(super) slots: usize,
+    /// Slots the game would show after a restore. Only `lookup` counts them.
+    pub(super) readable: usize,
     pub(super) reason: String,
 }
 
@@ -64,11 +63,15 @@ pub(super) fn lookup(title: &Path, id: &str) -> Result<Backup> {
         let slots = story_slots(&root).0;
         (root, slots, "Before import".into())
     };
+    // A restore needs every recorded slot.
+    let (shown, _, others) = shown_slots(&path);
+    let readable = if shown + others == slots { shown } else { 0 };
     Ok(Backup {
         id: id.into(),
         path,
         created: nanos / 1_000_000_000,
         slots,
+        readable,
         reason,
     })
 }
@@ -94,26 +97,6 @@ pub(super) fn list(title: &Path) -> Result<Vec<Backup>> {
     Ok(backups)
 }
 
-fn prune(title: &Path, now: Duration, protected: &str) -> Result<()> {
-    // Best effort, only after success. Never age out an old-format backup,
-    // the newest backup, or one younger than a day (including clock rollback).
-    for backup in list(title)?
-        .into_iter()
-        .filter(|b| b.id.starts_with(PREFIX))
-        .skip(KEEP)
-    {
-        let stamp = Duration::from_nanos(timestamp(&backup.id).unwrap());
-        if backup.id == protected || now.saturating_sub(stamp) < DAY {
-            continue;
-        }
-        let root = title.join(&backup.id);
-        if fs::read_dir(&root)?.count() == 2 {
-            fs::remove_dir_all(&root)?;
-        }
-    }
-    Ok(())
-}
-
 fn prepare(title: &Path, reason: Reason, slots: usize, copy: Option<&Path>) -> Result<Backup> {
     let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?;
     let id = format!("{PREFIX}{}", stamp.as_nanos());
@@ -127,8 +110,14 @@ fn prepare(title: &Path, reason: Reason, slots: usize, copy: Option<&Path>) -> R
     };
     let staging = tempfile::tempdir_in(title)?;
     if let Some(current) = copy {
-        copy_tree(current, &staging.path().join("saves"))
+        let staged = staging.path().join("saves");
+        copy_tree(current, &staged)
             .with_context(|| format!("Backing up {}", current.display()))?;
+        // Restore requires the copied tree to match the recorded count.
+        ensure!(
+            story_slots(&staged).0 == slots,
+            "The number of save slots changed during backup. Please try again."
+        );
     }
     fs::write(staging.path().join(RECORD), serde_json::to_vec(&record)?)
         .with_context(|| format!("Writing backup record for {}", root.display()))?;
@@ -139,17 +128,9 @@ fn prepare(title: &Path, reason: Reason, slots: usize, copy: Option<&Path>) -> R
         path: root.join("saves"),
         created: stamp.as_secs(),
         slots,
+        readable: 0,
         reason,
     })
-}
-
-fn finish(title: &Path, backup: &Backup) {
-    if let Ok(now) = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)
-        && let Err(error) = prune(title, now, &backup.id)
-    {
-        // A completed import must not look like a failed one and prompt a retry.
-        eprintln!("Could not remove old save backups: {error:#}");
-    }
 }
 
 pub(super) fn snapshot(title: &Path, reason: Reason) -> Result<Backup> {
@@ -159,9 +140,7 @@ pub(super) fn snapshot(title: &Path, reason: Reason) -> Result<Backup> {
         "No saves to back up at {}",
         current.display()
     );
-    let backup = prepare(title, reason, story_slots(&current).0, Some(&current))?;
-    finish(title, &backup);
-    Ok(backup)
+    prepare(title, reason, story_slots(&current).0, Some(&current))
 }
 
 pub(crate) fn before_update(base: &Path, version: &str) -> Result<()> {
@@ -174,9 +153,68 @@ pub(crate) fn before_update(base: &Path, version: &str) -> Result<()> {
     let title = crate::config::absolute(&dir)?.join(TITLE);
     if regular_directory(&title.join("saves"))? {
         crate::config::data_dir(&dir)?;
-        snapshot(&title, Reason::Update(version.into()))?;
+        snapshot(&title, Reason::Update(version.into()))
+            .map_err(|error| full_drive(error, &dir))?;
     }
     Ok(())
+}
+
+/// The native renderer plays with the same saves and is an experiment. They are
+/// copied before each start, unless the last such copy is the same.
+#[cfg(windows)]
+pub(crate) fn before_native(data_dir: &Path) -> Result<()> {
+    let title = crate::config::absolute(data_dir)?.join(TITLE);
+    let saves = title.join("saves");
+    if !regular_directory(&saves)? {
+        return Ok(());
+    }
+    let reason = Reason::Native.description();
+    let last = list(&title)?.into_iter().find(|b| b.reason == reason);
+    if last.is_some_and(|b| {
+        b.slots == story_slots(&b.path).0 && same_tree(&saves, &b.path).unwrap_or(false)
+    }) {
+        return Ok(());
+    }
+    snapshot(&title, Reason::Native)?;
+    Ok(())
+}
+
+/// Whether both folders hold the same files with the same bytes.
+#[cfg(windows)]
+fn same_tree(a: &Path, b: &Path) -> io::Result<bool> {
+    let names = |dir: &Path| -> io::Result<std::collections::BTreeMap<_, _>> {
+        fs::read_dir(dir)?.map(|e| e.and_then(|e| Ok((e.file_name(), e.file_type()?.is_dir())))).collect()
+    };
+    let all = names(a)?;
+    if all != names(b)? {
+        return Ok(false);
+    }
+    for (name, dir) in all {
+        let (a, b) = (a.join(&name), b.join(&name));
+        let same = if dir {
+            same_tree(&a, &b)?
+        } else {
+            fs::metadata(&a)?.len() == fs::metadata(&b)?.len() && fs::read(&a)? == fs::read(&b)?
+        };
+        if !same {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+pub(super) fn full_drive(error: anyhow::Error, dir: &Path) -> anyhow::Error {
+    let full = error
+        .chain()
+        .filter_map(|cause| cause.downcast_ref::<io::Error>())
+        .any(|cause| cause.kind() == io::ErrorKind::StorageFull);
+    if !full {
+        return error;
+    }
+    anyhow::anyhow!(
+        "The drive that holds {} is full. Free up space there and try the update again.",
+        dir.display()
+    )
 }
 
 // Only remove the record if we know no displaced saves remain. Never entrust
@@ -196,11 +234,20 @@ pub(super) fn install(staged: &Path, title: &Path, reason: Reason) -> Result<Opt
         "Installing the imported saves"
     };
     let active = title.join("saves");
+    let import = matches!(reason, Reason::Import(_));
     let backup = if regular_directory(&active)? {
         let backup = prepare(title, reason, story_slots(&active).0, None)?;
-        if let Err(error) = fs::rename(&active, &backup.path) {
+        // The last moment to notice a save that arrived during the copy.
+        let empty = match title.parent() {
+            Some(data_dir) if import => check_importable(data_dir),
+            _ => Ok(()),
+        };
+        if let Err(error) = empty.and_then(|()| {
+            fs::rename(&active, &backup.path)
+                .with_context(|| format!("Backing up {}", active.display()))
+        }) {
             discard_empty(title, &backup);
-            return Err(error).with_context(|| format!("Backing up {}", active.display()));
+            return Err(error);
         }
         Some(backup)
     } else {
@@ -212,12 +259,8 @@ pub(super) fn install(staged: &Path, title: &Path, reason: Reason) -> Result<Opt
         backup.as_ref().map(|b| b.path.as_path()),
         action,
     );
-    if let Some(b) = &backup {
-        if result.is_ok() {
-            finish(title, b);
-        } else {
-            discard_empty(title, b);
-        }
+    if let (Err(_), Some(b)) = (&result, &backup) {
+        discard_empty(title, b);
     }
     result?;
     Ok(backup)
@@ -243,39 +286,50 @@ pub(super) fn restore(title: &Path, id: &str) -> Result<Option<String>> {
         .map(|b| b.id))
 }
 
-#[test]
-fn retention_only_removes_managed_backups_outside_both_protections() {
-    let temp = tempfile::tempdir().unwrap();
-    let title = temp.path();
-    let make = |stamp: Duration| {
-        let id = format!("{PREFIX}{}", stamp.as_nanos());
-        let root = title.join(&id);
-        fs::create_dir_all(root.join("saves")).unwrap();
-        let record = Record {
-            id,
-            slots: 0,
-            reason: "Manual backup".into(),
-        };
-        fs::write(root.join(RECORD), serde_json::to_vec(&record).unwrap()).unwrap();
-        root
-    };
-    let now = DAY * 30;
-    let old = make(DAY);
-    let legacy = title.join("saves-backup-1234");
-    fs::create_dir(&legacy).unwrap();
-    let foreign = make(DAY * 2);
-    fs::write(foreign.join("notes"), b"personal").unwrap();
-    let damaged = make(DAY * 3);
-    fs::write(damaged.join(RECORD), b"torn").unwrap();
-    let recent = make(now - DAY + Duration::from_secs(1));
-    for i in 0..KEEP {
-        make(now + Duration::from_secs(i as u64));
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_changed_slot_count_does_not_publish_an_incomplete_snapshot() {
+        let temp = tempfile::tempdir().unwrap();
+        let title = temp.path();
+        let saves = title.join("saves");
+        fs::create_dir(&saves).unwrap();
+        // The last slot disappeared between counting and copying.
+        assert!(prepare(title, Reason::Manual, 1, Some(&saves)).is_err());
+        assert!(list(title).unwrap().is_empty());
+        assert!(saves.is_dir());
+        assert_eq!(snapshot(title, Reason::Manual).unwrap().slots, 0);
     }
-    prune(title, now, "").unwrap();
-    assert!(!old.exists());
-    assert!(legacy.exists() && foreign.exists() && damaged.exists() && recent.exists());
-    assert_eq!(list(title).unwrap().len(), KEEP + 3);
-    prune(title, now + DAY * 2, "").unwrap();
-    assert!(!recent.exists());
-    assert_eq!(list(title).unwrap().len(), KEEP + 2);
+
+    #[cfg(windows)]
+    #[test]
+    fn an_unrestorable_record_cannot_suppress_a_native_backup() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path();
+        let title = data.join(TITLE);
+        let slot = title.join("saves/profile/game/SARC0001/save");
+        fs::create_dir_all(slot.parent().unwrap()).unwrap();
+        fs::write(&slot, b"original").unwrap();
+        before_native(data).unwrap();
+        let first = list(&title).unwrap().remove(0);
+        assert_eq!(first.slots, 1);
+        let file = title.join(&first.id).join(RECORD);
+        let mut record: Record = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        record.slots = 2;
+        fs::write(&file, serde_json::to_vec(&record).unwrap()).unwrap();
+        assert!(restore(&title, &first.id).is_err());
+        assert_eq!(fs::read(&slot).unwrap(), b"original");
+
+        before_native(data).unwrap();
+        before_native(data).unwrap();
+        let backups = list(&title).unwrap();
+        assert_eq!(backups.len(), 2);
+        assert_eq!(backups[1].id, first.id);
+        assert_eq!(backups[1].slots, 2);
+        fs::write(&slot, b"changed").unwrap();
+        restore(&title, &backups[0].id).unwrap();
+        assert_eq!(fs::read(&slot).unwrap(), b"original");
+    }
 }

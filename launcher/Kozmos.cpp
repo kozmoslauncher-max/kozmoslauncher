@@ -977,6 +977,7 @@ static bool PollPlayLogBootStatus(const std::wstring& logPath, const FILETIME& l
 
 static bool g_launchOnlineMode = false;
 static void ReadLaunchPrefs(bool& seriesS, bool& intro);
+static void EnsureDublajDemoUpToDate();
 static void LaunchWithProfile(HWND hwnd, int profileIdx) {
     if (profileIdx >= 0 && profileIdx < static_cast<int>(g_profiles.size())) {
         const std::wstring targetName = g_profiles[profileIdx].name;
@@ -1030,6 +1031,9 @@ static void LaunchWithProfile(HWND hwnd, int profileIdx) {
     // Include -Intro so the official GTA VI intro animation plays cleanly
     bool isOnlineLaunch = g_launchOnlineMode;
     g_launchOnlineMode = false;
+    if (!isOnlineLaunch) {
+        EnsureDublajDemoUpToDate();
+    }
     wchar_t cmdLine[1024] = {};
     wsprintfW(
         cmdLine,
@@ -1045,7 +1049,16 @@ static void LaunchWithProfile(HWND hwnd, int profileIdx) {
     si.dwFlags = STARTF_USESHOWWINDOW;
     si.wShowWindow = SW_HIDE;
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(nullptr, cmdLine, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, g_baseDir.c_str(), &si, &pi)) {
+    if (isOnlineLaunch) {
+        SetEnvironmentVariableW(L"SIXM_LAUNCH_JOIN", L"1");
+        SetEnvironmentVariableW(L"VODKA_PLAY_ONLINE", L"1");
+    }
+    BOOL created = CreateProcessW(nullptr, cmdLine, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, g_baseDir.c_str(), &si, &pi);
+    if (isOnlineLaunch) {
+        SetEnvironmentVariableW(L"SIXM_LAUNCH_JOIN", nullptr);
+        SetEnvironmentVariableW(L"VODKA_PLAY_ONLINE", nullptr);
+    }
+    if (!created) {
         SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         MessageBoxW(hwnd, L"PowerShell ba\u015Flat\u0131lamad\u0131!", L"KOZMOS \u2022 GTA VI", MB_OK | MB_ICONERROR);
         DestroyWindow(hwnd);
@@ -1621,6 +1634,7 @@ static void UpdateScaleAndCaches(HWND hwnd, int w, int h) {
 }
 
 // Otomatik guncelleme aciksa ve yeni surum varsa once cekirdegi guncelle, sonra oyunu baslat
+static void EnsureDublajDemoUpToDate();
 static void LaunchOrUpdateGame(HWND hwnd, int idx) {
     std::string u = kz::ReadAll(g_baseDir + L"\\kozmos\\updater.ini");
     bool autoUpd = kz::IniGet(u, "auto_update", "0") == "1";
@@ -1650,6 +1664,53 @@ static void StartGame(HWND hwnd, int idx) {
     }
     LaunchOrUpdateGame(hwnd, idx);
 }
+static void EnsureDublajDemoUpToDate() {
+    if (kzl::g_lang != kzl::L_TR) return;
+    if (kz::Exists(L"D:\\KozmosDublaj\\rpf\\pack\\story000\\story000.rpf")) return;
+    std::wstring verFile = g_baseDir + L"\\kozmos\\dublaj_demo\\demo-version.txt";
+    if (!kz::Exists(verFile)) return;
+    std::string wantVer = kz::Trim(kz::ReadAll(verFile));
+    if (wantVer.empty()) return;
+    std::wstring stateFile = g_baseDir + L"\\kozmos\\state\\dublaj-demo-built.txt";
+    std::string haveVer = kz::Trim(kz::ReadAll(stateFile));
+    std::wstring demoOutRpf = g_baseDir + L"\\kozmos\\rpf\\pack\\story000\\story000.rpf";
+    if (haveVer == wantVer && kz::Exists(demoOutRpf)) return;
+
+    std::wstring vicerpf = g_baseDir + L"\\kozmos\\tools\\vicerpf.exe";
+    std::wstring namesDemo = g_baseDir + L"\\kozmos\\tools\\names_demo.txt";
+    std::wstring demoSrc = g_baseDir + L"\\kozmos\\dublaj_demo";
+    std::wstring gameDir = kz::W(kz::Trim(kz::ReadAll(g_baseDir + L"\\game-dir.txt")));
+    if (!kz::Exists(vicerpf) || !kz::Exists(namesDemo) || !kz::IsDir(demoSrc) || gameDir.empty() || !kz::IsDir(gameDir)) return;
+
+    ULARGE_INTEGER freeB{};
+    std::wstring probe = g_baseDir.substr(0, 3);
+    if (!GetDiskFreeSpaceExW(probe.c_str(), &freeB, nullptr, nullptr) || freeB.QuadPart < 22ull * 1024 * 1024 * 1024) return;
+
+    EnsureDirTree(g_baseDir + L"\\kozmos\\rpf");
+    EnsureDirTree(g_baseDir + L"\\kozmos\\state");
+    kz::WriteAll(g_baseDir + L"\\mods\\KozmosRpfMods.ini", "game_dir=" + kz::U8(gameDir) + "\r\nrpf_dir=" + kz::U8(g_baseDir + L"\\kozmos\\rpf") + "\r\n");
+
+    std::wstring cmd = L"\"" + vicerpf + L"\" mod pack --names \"" + namesDemo + L"\" -o \"" +
+                       g_baseDir + L"\\kozmos\\rpf\" \"" + gameDir + L"\" \"" + demoSrc + L"\"";
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION pi{};
+    std::vector<wchar_t> cmdBuf(cmd.begin(), cmd.end());
+    cmdBuf.push_back(L'\0');
+    if (CreateProcessW(nullptr, cmdBuf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, g_baseDir.c_str(), &si, &pi)) {
+        WaitForSingleObject(pi.hProcess, 20 * 60 * 1000);
+        DWORD ec = 1;
+        GetExitCodeProcess(pi.hProcess, &ec);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        if (ec == 0 && kz::Exists(demoOutRpf)) {
+            kz::WriteAll(stateFile, wantVer + "\r\n");
+        }
+    }
+}
+
 static void StartOnlineGame(HWND hwnd) {
     kzon::Refresh(g_baseDir);
     if (!kzon::S.clientReady) {
@@ -1657,6 +1718,7 @@ static void StartOnlineGame(HWND hwnd) {
         InvalidateRect(hwnd, nullptr, FALSE);
         return;
     }
+    kzon::PrepareKozmosOnlineJoin();
     g_launchOnlineMode = true;
     LaunchWithProfile(hwnd, -1);
 }

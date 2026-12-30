@@ -1,20 +1,28 @@
+import { closeDropdown, dropdownTarget, syncDropdowns } from './dropdown'
+import { parents } from './pages/settings/sections'
 import { requiredSetupFailure, syncRunnerControls } from './runner-settings'
-import { actionbar, requestPlayAfterFocus, updateActionbar, updateTopbarLiveChip } from './actionbar'
-import { applyGraphicsPreset } from './graphics-presets'
-import { handleFitAction } from './vram-fit'
+import { actionbar, home, requestPlayAfterFocus, updateActionbar, updateTopbarLiveChip } from './actionbar'
+import { applyGraphicsPreset, resetExperimental, startOnQuality, undoGraphicsPreset } from './graphics-presets'
+import { clearTrimUndo, handleFitAction } from './vram-fit'
 import { setPlayWhenDone } from './preparation'
-import { checkForUpdates, dismissUpdate, drawUpdateUi, guardRepeat, showPreviousVersions, showUpdate, updateLocksClose, updateMenu } from './updates'
-import { icons, pathsReady } from './controls'
+import { checkForUpdates, dismissUpdate, drawUpdateUi, guardRepeat, menuOpener, noteMenuOpener, placeMenu, positionUpdateMenu, showPreviousVersions, showUpdate, updateLocksClose } from './updates'
+import { icons, nativeBlocked, pathsReady } from './controls'
+import { refreshDisplays } from './displays'
 import { flashCopied, renderNotice, setNotice, updateSyncPill } from './feedback'
+import { confirmAction } from './confirm'
+import { openReport } from './reports'
 import { setLanguage, t } from './i18n'
 import { updateCrashCard } from './pages/crash-card'
 import { refreshBindings } from './pages/keybinds'
+import { resetPlaytime } from './pages/settings-launcher-rows'
+import { resetRemap } from './pages/remap'
 import { logsPage, renderLogActions, runLogAction } from './pages/logs'
+import { benchmarkPage } from './pages/benchmark'
 import { modsPage, refreshMods, runModAction } from './pages/mods'
-import { playHeading, playPage, updateFactsBar, updateQuickGraphics, updateShaderDrawer } from './pages/play'
+import { handOverServer, multiplayerPage, openMultiplayer, playOnline } from './pages/multiplayer'
+import { gameFileWarning, launchNotices, playHeading, playPage, shaderDrawer, updateFactsBar, updateHomeFacts, updateQuickGraphics, updateShaderDrawer } from './pages/play'
 import { refreshSaveSources, runSaveAction, savesPage } from './pages/saves'
 import {
-  applyBestPreset,
   drawSettingsTabContent,
   flushPendingWrites,
   refreshSettingsViewPreservingFocus,
@@ -23,6 +31,7 @@ import {
   selectSettingsSection,
   syncSettingsCounts,
   settingsPage,
+  toggleVramDetails,
 } from './pages/settings'
 import {
   installRuntimeIds,
@@ -46,6 +55,9 @@ import {
   normalizeHex,
   resolveEffectiveTokens,
 } from './palette'
+import { fadeIn } from './fade'
+import { noteNews } from './whats-new'
+import { backToTop, fixedPages, playPageOn, showPage, watchPages } from './long-page'
 import { changePath, pickPath, refreshReady } from './paths'
 import { refreshSettings, saveConfig, scheduleColorSave } from './persistence'
 import {
@@ -57,16 +69,20 @@ import {
   selectedRuntimes,
   tx,
 } from './render'
+import { profileEditBlocked, refreshProfileControls, runProfileAction } from './profiles'
 import { state } from './state'
+import { drawCoreMismatch } from './core-pairing'
 import { type ProcessKind, type Tab } from './types'
 import { esc } from './ui'
 import { connectViews, type Page } from './views'
-import { invoke } from '@tauri-apps/api/core'
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
 const pages: Record<Tab, { label: string; icon: string; page: Page }> = {
   Play: { label: 'Play', icon: icons.play, page: playPage },
   Settings: { label: 'Settings', icon: icons.settings, page: settingsPage },
+  Benchmark: { label: 'Benchmark', icon: icons.benchmark, page: benchmarkPage },
+  Multiplayer: { label: 'Multiplayer', icon: icons.multiplayer, page: multiplayerPage },
   Saves: { label: 'Saves', icon: icons.folder, page: savesPage },
   Mods: { label: 'Mods', icon: icons.mods, page: modsPage },
   System: { label: 'System', icon: icons.setup, page: systemPage },
@@ -74,22 +90,84 @@ const pages: Record<Tab, { label: string; icon: string; page: Page }> = {
 }
 
 const app = document.querySelector<HTMLDivElement>('#app')!
+let splashStartedAt: number | null = null
+let splashDismissRequested = false
+let splashDismissed = false
+
+function dismissSplashNow(): void {
+  if (splashDismissed) return
+  splashDismissed = true
+  const splash = el('boot-splash')
+  if (!splash) return
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    splash.remove()
+    return
+  }
+  splash.classList.add('is-leaving')
+  const cleanup = () => splash.remove()
+  splash.addEventListener('transitionend', cleanup, { once: true })
+  window.setTimeout(cleanup, 240)
+}
+
+function scheduleSplashDismiss(): void {
+  if (!splashDismissRequested || splashDismissed) return
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    dismissSplashNow()
+    return
+  }
+  if (splashStartedAt === null) return
+  // Dissolve as soon as the 480ms rise completes (no extra hold).
+  const remaining = Math.max(0, 490 - (performance.now() - splashStartedAt))
+  window.setTimeout(dismissSplashNow, remaining)
+}
+
+function startBootSplash(): void {
+  const splash = el('boot-splash')
+  if (!splash || splashDismissed || splashStartedAt !== null) return
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    splashStartedAt = performance.now()
+    scheduleSplashDismiss()
+    return
+  }
+  const begin = () => {
+    if (splashDismissed || splashStartedAt !== null) return
+    splash.classList.add('is-playing')
+    splashStartedAt = performance.now()
+    scheduleSplashDismiss()
+  }
+  const kick = () => requestAnimationFrame(begin)
+  if (document.visibilityState === 'hidden') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'hidden') kick()
+    }, { once: true })
+  } else {
+    kick()
+  }
+}
 
 function getPageTitleHtml(): string {
   return esc(state.tab === 'Play' ? playHeading()[0] : t(state.tab))
 }
 
-function getTopbarSubtitle(): string {
-  switch (state.tab) {
+function getTopbarSubtitle(tab: Tab = 'Settings'): string {
+  switch (tab) {
     case 'Play':
       return playHeading()[1]
     case 'System':
       return ''
     case 'Settings':
       // Launcher writes load at startup; only the in-game F10 menu applies changes live.
-      return state.process?.active && state.process.kind === 'play' ? t('Changes here apply the next time you start the game. Press F10 in game to change settings now.') : ''
+      if (state.process?.active && state.process.kind === 'play') {
+        return playHeading()[1]
+      }
+      return state.settingsTab === 'advanced' && !state.search && !state.changedOnly
+        ? t('For troubleshooting and testing. The defaults are best for most players.') : ''
+    case 'Multiplayer':
+      return ''
     case 'Mods':
       return t('Changes apply the next time you play.')
+    case 'Benchmark':
+      return t('Measure frame rates with VIrage and compare runs.')
     case 'Saves':
       return t('VODKA backs up your saves before every import or update.')
     case 'Logs':
@@ -103,7 +181,6 @@ function updatePaletteTrigger(): void {
   const preset = getPreset(active)
   const resolved = resolveEffectiveTokens(state.config.theme)
   const nameEl = el('palette-trigger-name')
-  if (nameEl || document.querySelector('.theme-chip[data-preset]')) syncSettingsCounts()
   const swatchesEl = el('palette-trigger-swatches')
   if (nameEl) nameEl.textContent = custom ? t('{0} (Custom)', t(preset.name)) : t(preset.name)
   if (swatchesEl) {
@@ -111,9 +188,11 @@ function updatePaletteTrigger(): void {
       .map(c => `<span class="swatch-dot" style="background:${c}"></span>`)
       .join('')
   }
-  for (const btn of document.querySelectorAll<HTMLButtonElement>('.theme-chip[data-preset]')) {
+  const chips = document.querySelectorAll<HTMLButtonElement>('.theme-chip[data-preset]')
+  for (const btn of chips) {
     btn.setAttribute('aria-pressed', String(btn.dataset.preset === active && !custom))
   }
+  if (nameEl || chips.length) syncSettingsCounts()
 }
 
 function updateSystemBadge(): void {
@@ -135,49 +214,64 @@ function updateSystemBadge(): void {
 }
 
 function updateChrome(): void {
-  syncRunnerControls()
-  for (const btn of document.querySelectorAll<HTMLButtonElement>('.rail-nav [role="tab"][data-tab]')) {
-    const selected = btn.dataset.tab === state.tab
-    btn.setAttribute('aria-selected', String(selected))
-    btn.tabIndex = selected ? 0 : -1
+  const profileSelect = el<HTMLSelectElement>('play-profile')
+  const profileControls = el<HTMLFieldSetElement>('profile-controls')
+  if (profileSelect) profileSelect.disabled = profileEditBlocked()
+  if (profileControls) profileControls.disabled = profileEditBlocked()
+  for (const name of primary) {
+    const pane = el('pane-' + name)
+    if (pane) pane.inert = state.editingProfile || state.updateInstalling
   }
-
+  syncRunnerControls()
   updateSystemBadge()
+  markPlace()
+  const nextLaunch = el('next-launch')
+  if (nextLaunch) nextLaunch.hidden = !state.process?.active || state.process.kind !== 'play' || !!state.process.native
+  updateShaderDrawer()
 
   const consoleDot = el('nav-dot-console')
   if (consoleDot) consoleDot.hidden = !state.process?.active
 
   updateActionbar()
-  if (state.tab !== 'Play') el('play-facts')?.setAttribute('hidden', '')
+  updateFactsBar()
+  updateHomeFacts()
   const titleEl = el('topbar-title')
   const metaEl = el('topbar-meta')
   if (titleEl) titleEl.innerHTML = getPageTitleHtml()
   if (metaEl) metaEl.textContent = getTopbarSubtitle()
+  const resetTime = el<HTMLButtonElement>('reset-playtime')
+  if (resetTime) resetTime.disabled = isBusyProcess() || state.updateInstalling
   const recheck = el<HTMLButtonElement>('setup-recheck')
   if (recheck) {
-    recheck.hidden = state.tab !== 'System'
+    recheck.hidden = state.subTab === 'Runtimes'
     recheck.disabled = state.setupLoading || !!state.setupBusy || state.runtimeLoading || state.runtimeBusy
+  }
+  for (const button of document.querySelectorAll<HTMLButtonElement>('#setup-apply-all, .setup-row [data-fix]')) {
+    button.disabled = !!state.setupBusy || state.setupLoading || state.runtimeBusy || state.updateInstalling || state.starting
   }
   updatePaletteTrigger()
 
   updateCrashCard()
-  pages[state.tab].page.update?.()
+  for (const name of primary) pages[drawnTab(name)].page.update?.()
   updateSyncPill()
   drawUpdateUi()
 
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-process]')) {
     const kind = btn.dataset.process as ProcessKind
     const valid = pathsReady(kind, state.pathStates) && (kind === 'profile' || !requiredSetupFailure())
-    btn.disabled = isBusyProcess() || state.runtimeBusy || !!state.setupBusy || state.updateInstalling || !valid
+    const installing = !!state.runtimeAuto?.active
+    btn.disabled = state.editingProfile || !!state.process?.active || state.benchmarkActive || state.runtimeBusy ||
+      (kind === 'play' ? state.starting && (!installing || !!state.runtimeAuto?.canceling) : state.starting || installing) ||
+      !!state.setupBusy || state.updateInstalling || !valid
     if (kind === 'shaders') {
-      btn.title = valid ? t("Translate and cache the game's shaders ahead of play") : t('Finish setup on the Play page first')
+      btn.title = valid ? t("Translate and cache the game's shaders ahead of play") : t('Finish setup to play')
     }
   }
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-runtime]')) {
-    btn.disabled = isBusyProcess() || state.runtimeBusy || !!state.setupBusy || state.updateInstalling || btn.dataset.unavailable === 'true'
+    btn.disabled = isBusyProcess() || state.runtimeBusy || !!state.runtimeAuto?.active || !!state.setupBusy || state.updateInstalling || btn.dataset.unavailable === 'true'
   }
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-action="install-dlss-fg"]')) {
-    btn.disabled = isBusyProcess() || state.runtimeBusy || !!state.setupBusy || state.updateInstalling || !state.config.paths.larpExe
+    btn.disabled = isBusyProcess() || state.runtimeBusy || !!state.runtimeAuto?.active || !!state.setupBusy || state.updateInstalling || !state.config.paths.larpExe
   }
 }
 
@@ -323,28 +417,174 @@ function applyTokenColorChange(tokenKey: string, hexValue: string, fromCoreAccen
   scheduleColorSave()
 }
 
-function renderPane(): void {
+const primary: Tab[] = ['Play', 'Settings', 'Multiplayer', 'Saves', 'Mods', 'System']
+const subTabs: Partial<Record<Tab, string[]>> = {
+  get System() {
+    return state.boot?.platform.actions.includes('benchmark')
+      ? ['Health', 'Runtimes', 'Benchmark', 'Logs']
+      : ['Health', 'Runtimes', 'Logs']
+  },
+}
+
+/** First-run setup is on Play, so the page is there for it in any case. */
+function playShown(): boolean {
+  return state.firstRunPending || playPageOn()
+}
+
+function primaryTab(): Tab {
+  return state.tab === 'Logs' || state.tab === 'Benchmark' ? 'System' : state.tab
+}
+
+/** What a main page shows. System also holds the benchmark and the logs. */
+function drawnTab(name: Tab): Tab {
+  return name === 'System' && (state.subTab === 'Logs' || state.subTab === 'Benchmark') ? state.subTab : name
+}
+
+function sectionTabs(): string {
+  return `<div class="tab-track" role="tablist" aria-label="${tx('System')}">
+    <span class="ul"></span>${subTabs.System!.map(label => `<button class="tab" role="tab" aria-controls="pane-System"
+      data-sub="${label}" tabindex="${state.subTab === label ? 0 : -1}" aria-selected="${state.subTab === label}">${tx(label)}</button>`).join('')}
+    </div>`
+}
+
+export function selectSub(label: string): void {
+  selectTab(label === 'Health' ? 'Setup' : label)
+  document.querySelector<HTMLElement>('[data-sub][aria-selected=true]')?.focus({ preventScroll: true })
+}
+
+export function positionMarks(): void {
+  for (const mark of document.querySelectorAll<HTMLElement>('.slab, .ul')) {
+    const selected = mark.parentElement?.querySelector<HTMLElement>('[aria-selected=true]')
+    mark.style.setProperty('--x', (selected ? selected.offsetLeft : 0) + 'px')
+    mark.style.setProperty('--w', (selected ? selected.offsetWidth : 0) + 'px')
+    // Paint the initial selection at full width. Only subsequent moves slide.
+    if (selected && !mark.classList.contains('placed')) {
+      mark.getBoundingClientRect()
+      mark.classList.add('placed')
+    }
+    // Scroll only the row of tabs. scrollIntoView would also move the page.
+    const track = mark.parentElement
+    if (selected && track && track.scrollWidth > track.clientWidth) {
+      const row = track.getBoundingClientRect(), tab = selected.getBoundingClientRect()
+      track.scrollLeft += Math.min(0, tab.left - row.left) + Math.max(0, tab.right - row.right)
+    }
+  }
+}
+
+/** Show in the main menu and the footer where the reader is. */
+function markPlace(): void {
   const canvas = el('canvas')
-  const pane = el('pane')
-  if (!canvas || !pane) return
+  if (canvas) canvas.dataset.screen = state.tab
+  for (const btn of document.querySelectorAll<HTMLButtonElement>('.nav [role="tab"][data-tab]')) {
+    const selected = btn.dataset.tab === primaryTab()
+    btn.setAttribute('aria-selected', String(selected))
+    btn.tabIndex = selected ? 0 : -1
+  }
+  positionMarks()
+  updateHints()
+  noteNews()
+}
 
-  canvas.classList.toggle('is-console', state.tab === 'Logs')
-  pane.setAttribute('aria-labelledby', 'tab-' + state.tab)
+// Most players use the mouse. Name the shortcuts only once a key is used.
+let usingKeyboard = false
+let lastKey = 0
 
-  const { page } = pages[state.tab]
-  const html = page.render()
-  if (page.restoreFocus) replaceContent(pane, html)
-  else pane.innerHTML = html
-  page.mounted?.()
+function setKeyboardHints(on: boolean): void {
+  // Scrolling a row into view can move it under a resting pointer.
+  if (on) lastKey = performance.now()
+  else if (performance.now() - lastKey < 400) return
+  if (usingKeyboard === on) return
+  usingKeyboard = on
+  updateHints()
+}
 
+document.addEventListener('keydown', event => {
+  if (/^(Arrow\w+|Tab|[qer])$/i.test(event.key) && !event.ctrlKey && !event.altKey && !event.metaKey &&
+      !(event.target as Element).closest('input:not([type=range],[type=checkbox]), textarea, [contenteditable]')) setKeyboardHints(true)
+}, true)
+for (const type of ['pointermove', 'pointerdown'] as const) {
+  document.addEventListener(type, () => setKeyboardHints(false), { passive: true })
+}
+
+function updateHints(): void {
+  const hints = el('key-hints')
+  if (!hints) return
+  const back = parents[state.settingsTab]
+  hints.innerHTML = state.tab !== 'Settings' || !usingKeyboard ? '' : `
+    <span><kbd>Q</kbd><kbd>E</kbd>${tx('Tab')}</span>
+    <span><kbd>↑</kbd><kbd>↓</kbd>${tx('Select')}</span>
+    <span><kbd>←</kbd><kbd>→</kbd>${tx('Change')}</span>
+    <button data-row-reset><kbd>R</kbd>${tx('Default')}</button>
+    ${back ? `<button data-settings-tab="${back}"><kbd>Esc</kbd>${tx('Back')}</button>` : ''}`
+}
+
+export function navigate(event: KeyboardEvent): boolean {
+  if (event.isComposing || event.altKey || state.editingProfile) return false
+  if (event.ctrlKey && /^[1-5]$/.test(event.key)) {
+    const page = primary.filter(id => id !== 'Play' || playShown())[Number(event.key) - 1]
+    if (page) openPage(page, true)
+  } else if (!event.ctrlKey && !event.metaKey && !event.shiftKey && /^[qe]$/i.test(event.key) &&
+      !(event.target as Element).closest('input:not([type=range],[type=checkbox]), textarea, select, :is([contenteditable], :popover-open)')) {
+    const items = [...document.querySelectorAll<HTMLButtonElement>(`#page-${primaryTab()} .tab-track [role=tab]`)]
+    if (!items.length) return false
+    const index = items.findIndex(item => item.getAttribute('aria-selected') === 'true')
+    items[(index + (event.key.toLowerCase() === 'q' ? -1 : 1) + items.length) % items.length].click()
+  } else return false
+  event.preventDefault()
+  return true
+}
+
+function renderPane(...only: Tab[]): void {
+  const canvas = el('canvas')
+  if (!canvas) return
+  canvas.dataset.sub = state.subTab
+  // First-run setup takes the place of the view on Play.
+  el('app-frame')!.dataset.home = String(!state.firstRunPending)
+  placePlay()
+  const sub = el('section-tabs')!
+  // Keep the track mounted so the underline can slide and focus survives refreshes.
+  if (!sub.innerHTML) sub.innerHTML = sectionTabs()
+  for (const tab of sub.querySelectorAll<HTMLButtonElement>('[data-sub]')) {
+    const active = tab.dataset.sub === state.subTab
+    tab.tabIndex = active ? 0 : -1
+    tab.setAttribute('aria-selected', String(active))
+  }
+  el('page-System')!.classList.toggle('is-console', state.subTab === 'Logs')
+
+  for (const name of primary) {
+    const tab = drawnTab(name)
+    const pane = el('pane-' + name)
+    if (!pane || (only.length && !only.includes(tab))) continue
+    const { page } = pages[tab]
+    const html = page.render()
+    // An empty page would let the others move up while the new content is measured.
+    pane.style.minHeight = pane.offsetHeight + 'px'
+    if (page.restoreFocus) replaceContent(pane, html)
+    else {
+      closeDropdown(pane)
+      pane.innerHTML = html
+      syncDropdowns(pane)
+    }
+    page.mounted?.()
+    pane.style.minHeight = ''
+  }
   updateChrome()
 }
 
-async function launchProcess(kind: ProcessKind, playAfter = false): Promise<void> {
-  if (isBusyProcess() || state.setupBusy || state.runtimeBusy || state.modsBusy || state.updateInstalling) return
+async function launchProcess(kind: ProcessKind, playAfter = false, online = false): Promise<void> {
+  const installing = kind === 'play' ? state.runtimeAuto?.active : undefined
+  if (state.starting && installing) {
+    const stopped = state.runtimeAuto!.stop(true)
+    updateChrome()
+    await stopped
+    return
+  }
+  if (state.editingProfile || isBusyProcess() || state.setupBusy || state.runtimeBusy ||
+      (kind !== 'play' && state.runtimeAuto?.active) || state.modsBusy || state.updateInstalling) return
   if (state.boot?.platform?.importPath || (kind !== 'profile' && requiredSetupFailure())) return
   if (kind === 'profile' && state.boot?.platform?.profile === false) return
   if (!pathsReady(kind, state.pathStates)) return
+  if (kind === 'play') state.runtimeAuto?.beginPlay()
   state.starting = true
   updateChrome()
 
@@ -359,6 +599,8 @@ async function launchProcess(kind: ProcessKind, playAfter = false): Promise<void
       if (state.cacheEdit === edit) state.cacheEdit = undefined
       return
     }
+    // Play can come before the setup is finished.
+    if (kind === 'play') await startOnQuality()
     await flushPendingWrites()
     if (needsCache && edit !== state.cacheEdit) return
     if (revision !== state.updateRevision || state.updateInstalling || !pathsReady(kind, state.pathStates)) return
@@ -366,9 +608,17 @@ async function launchProcess(kind: ProcessKind, playAfter = false): Promise<void
     // A rejected blur can finish before this click. Preserve its error and the
     // previous run's counters until launch passes validation. The first active
     // status resets the counters for the new child.
-    setNotice()
+    if (!installing) setNotice()
+    // Recheck edits and setup after waiting for the DLL writer to release its lock.
+    if (kind === 'play' && state.runtimeAuto) {
+      await state.runtimeAuto.beforePlay(installing)
+      await flushPendingWrites()
+      if (requiredSetupFailure() || state.process?.active || state.runtimeBusy || state.setupBusy || state.updateInstalling ||
+          edit !== state.cacheEdit || revision !== state.updateRevision || !pathsReady(kind, state.pathStates)) return
+    }
     if (kind === 'shaders') setPlayWhenDone(playAfter)
-    await invoke<void>('start_process', { config: state.config, kind, changes: {} })
+    if (online) await handOverServer()
+    await invoke<void>('start_process', { config: state.config, kind, changes: {}, online })
   } catch (error) {
     if (kind === 'shaders') setPlayWhenDone(false)
     state.telemetry.startedAt = null
@@ -376,6 +626,7 @@ async function launchProcess(kind: ProcessKind, playAfter = false): Promise<void
   } finally {
     state.starting = false
     updateChrome()
+    state.runtimeAuto?.settled()
   }
 }
 
@@ -393,52 +644,212 @@ async function stopProcess(): Promise<void> {
   }
 }
 
+/** Show or hide the Play page with its entry in the menu. */
+function placePlay(): void {
+  const page = el('page-Play'), hidden = !playShown()
+  if (!page || page.hidden === hidden) return
+  page.hidden = hidden
+  el('tab-Play')!.hidden = hidden
+  if (hidden && state.tab === 'Play') selectTab('Settings')
+  else positionMarks()
+}
+
 function normalizeTab(value: string): Tab {
   switch (value) {
     case 'Setup':
     case 'Runtimes': return 'System'
     case 'Console': return 'Logs'
-    case 'Play':
+    case 'Benchmark': return subTabs.System?.includes(value) ? value : 'System'
+    case 'Play': return playShown() ? 'Play' : 'Settings'
     case 'Settings':
+    case 'Multiplayer':
     case 'Saves':
     case 'Mods':
     case 'System':
     case 'Logs': return value
-    default: return 'Play'
+    default: return playShown() ? 'Play' : 'Settings'
   }
 }
 
-function selectTab(destination: string, focus = false): void {
+function selectTab(destination: string, focus = false, smooth = false): void {
   const next = normalizeTab(destination)
-  if (state.tab !== next) {
+  goTo(next, destination === 'Runtimes' ? 'Runtimes'
+    : next === 'Logs' || next === 'Benchmark' ? next
+    : next !== 'System' || (state.tab === 'System' && !['Setup', 'Benchmark'].includes(destination)) ? state.subTab : 'Health', focus, smooth)
+}
+
+function goTo(next: Tab, sub: string, focus: boolean, smooth: boolean): void {
+  const switched = sub !== state.subTab
+  const turned = fixedPages() && primaryTab() !== (next === 'Logs' || next === 'Benchmark' ? 'System' : next)
+  if (state.tab !== next || switched) {
+    state.subTab = sub
     state.tab = next
-    if (state.tab === 'Mods') state.mods = undefined
     if (state.notice && !state.notice.error) setNotice()
-    renderPane()
-    const canvas = el('canvas')
-    if (canvas) canvas.scrollTop = 0
-    if (state.tab === 'Settings' || state.tab === 'Play') void refreshSettings()
+    if (switched) {
+      renderPane('System', 'Benchmark', 'Logs')
+      fadePage()
+    } else updateChrome()
+    if (state.tab === 'Settings' || state.tab === 'Play') {
+      void refreshSettings()
+      // Both show sizes and an estimate for the display and uw-options.ini.
+      void refreshDisplays()
+    }
     if (state.tab === 'System') {
       void refreshPcChecks().then(updateSystemBadge)
-      if (!state.runtimeBusy) void refreshRuntimes()
+      if (!state.runtimeBusy && !state.runtimeAuto?.active) void refreshRuntimes()
     }
     if (state.tab === 'Saves') void refreshSaveSources()
     if (state.tab === 'Mods') void refreshMods()
+    if (state.tab === 'Multiplayer') void openMultiplayer()
   }
-  if (focus) el('tab-' + next)?.focus()
-  if (destination === 'Runtimes') el('runtime-section')?.scrollIntoView({ block: 'start' })
-  if (destination === 'Setup') {
-    const canvas = el('canvas')
-    if (canvas) canvas.scrollTop = 0
+  showPage(primaryTab(), smooth)
+  if (turned) {
+    // The tabs of a page that was not shown have no size to place their mark by.
+    positionMarks()
+    fadePage()
+  }
+  if (focus) el('tab-' + primaryTab())?.focus()
+}
+
+/** After switching a section of the current page. */
+export function fadePage(): void {
+  fadeIn([el('pane-' + primaryTab())], 1)
+}
+
+/** The main menu and its shortcuts. System keeps the section it shows. */
+export function openPage(name: Tab, focus = false): void {
+  goTo(drawnTab(name), state.subTab, focus, true)
+}
+
+export function redrawFilteredSettings(): void {
+  drawSettingsTabContent()
+  backToTop()
+}
+
+let closing = false
+let closeFlushFailed = false
+let closeListener: Promise<() => void> | undefined
+const CLOSE_FLUSH_TIMEOUT_MS = 5000
+
+function listenForClose(): void {
+  if (closeListener || !isTauri()) return
+  const appWindow = getCurrentWindow()
+  if (!appWindow.onCloseRequested) return
+  closeListener = appWindow.onCloseRequested(async event => {
+    // Keep the JS listener permanently registered so reloading (F5/Ctrl+R) or a
+    // cancelled close never leaves stale listeners blocking exit. Rust's
+    // finish_close command enforces busy/update guards and calls destroy().
+    event.preventDefault()
+    await closeAfterSaving()
+  })
+  void closeListener.catch(error => {
+    closeListener = undefined
+    setNotice(error, true)
+  })
+}
+
+async function closeAfterSaving(): Promise<void> {
+  if (closing || updateLocksClose()) return
+  closing = true
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    if (!closeFlushFailed) {
+      await Promise.race([
+        flushPendingWrites(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(t('Save failed'))),
+            CLOSE_FLUSH_TIMEOUT_MS,
+          )
+        }),
+      ])
+    }
+    if (updateLocksClose()) return
+    closeFlushFailed = false
+    await invoke<boolean>('finish_close')
+  } catch (error) {
+    closeFlushFailed = true
+    setNotice(error, true)
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+    closing = false
+  }
+}
+
+async function launchNative(): Promise<void> {
+  const revision = state.updateRevision
+  const profile = state.config.activeProfile
+  const game = state.config.paths.gameDir
+  // A saved installation can be back in setup solely to repair the regular core.
+  const available = () => state.boot?.nativePlay && !nativeBlocked(state.hardware) && !state.boot.platform?.importPath &&
+    !(state.firstRunPending && state.boot.firstRun) && !state.pendingPaths?.size &&
+    !state.runtimeAuto?.active && !state.runtimeBusy && !state.setupBusy && !state.modsBusy &&
+    !state.process?.active && !state.benchmarkActive && !state.stopping && !state.editingProfile &&
+    !state.updateInstalling && revision === state.updateRevision && state.pathStates.gameDir.state === 'ok' &&
+    profile === state.config.activeProfile && game === state.config.paths.gameDir
+  // Blur checks the new game folder before it enters the config queue.
+  if (state.pendingPaths?.size && (await Promise.all(state.pendingPaths)).includes(false)) return
+  if (!available() || profileEditBlocked()) return
+  const detail = t('Requires a prepared Series X package. Native saves are separate. Resolution, memory budgets, texture cache and manual GPU diagnostics carry over. Native shortcut, overlay and controller settings override desktop defaults.')
+  // A queued first save can select a different bindings folder.
+  if (state.bindingsSaveTimer !== undefined || state.savingCount > 0) {
+    try {
+      await flushPendingWrites()
+    } catch (error) {
+      setNotice(error, true)
+      return
+    }
+    if (!available() || profileEditBlocked()) return
+  }
+  // F10 can edit the selected file. Only offer a saved, enabled map and
+  // keep the exact revision the player agreed to share for this launch.
+  const source = state.bindingsSource?.digest && state.bindingsState?.enabled && !state.bindingsLoading && !state.bindingsError
+    ? { ...state.bindingsSource } : undefined
+  const share = source ? { label: t('Use saved desktop key bindings this time. In-game edits also change the desktop file.'), checked: false } : undefined
+  if (!await confirmAction(t('Play native (Series X)'), `<p><bdi>${esc(profile)}</bdi></p><p>${esc(detail)}</p>`, t('Play'), undefined, share)) return
+  if (!available() || profileEditBlocked()) return
+  state.starting = true
+  updateChrome()
+  try {
+    await flushPendingWrites()
+    if (!available()) return
+    setNotice()
+    const sharedBindings = share?.checked ? source : undefined
+    if (sharedBindings && (sharedBindings.path !== state.bindingsSource?.path ||
+        sharedBindings.digest !== state.bindingsSource.digest || state.bindingsError || !state.bindingsState?.enabled)) {
+      return setNotice(t('Reload bindings.ini from disk'), true)
+    }
+    await invoke<void>('play_native', { config: state.config, sharedBindings })
+  } catch (error) {
+    setNotice(error === 'bindings-changed' ? t('Reload bindings.ini from disk') : error, true)
+  } finally {
+    state.starting = false
+    updateChrome()
+    state.runtimeAuto?.settled()
   }
 }
 
 async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<void> {
+  if (name === 'manage-profiles') {
+    selectTab('Settings')
+    el('settings-profile-bar')?.showPopover()
+    positionProfileBar()
+    dropdownTarget(el('settings-profile'))?.focus()
+    return
+  }
+  if (name.startsWith('profile-')) return runProfileAction(name)
   switch (name) {
     case 'mods-refresh':
+    case 'mods-link':
+    case 'mods-check':
     case 'mods-open':
     case 'mods-clear':
     case 'mods-browse':
+    case 'mods-select':
+    case 'mods-new':
+    case 'mods-rename':
+    case 'mods-delete':
+    case 'mods-restore':
       await runModAction(name, triggerBtn)
       break
     case 'dismiss-shader-result':
@@ -450,7 +861,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     case 'view-crash':
       state.capturingBind = null
-      selectTab('Play')
+      selectTab('Setup')
       el('crash-card')?.focus()
       break
     case 'notice-open-setup':
@@ -472,9 +883,15 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'notice-open-graphics':
       selectSettingsSection('graphics', selectTab)
       break
+    case 'native-play':
+      await launchNative()
+      break
     case 'prepare-play':
       if (!state.ready || isBusyProcess()) return
       await launchProcess('shaders', true)
+      break
+    case 'play-online':
+      await playOnline(() => launchProcess('play', false, true))
       break
     case 'hero-play':
     case 'topbar-launch':
@@ -485,13 +902,14 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       await stopProcess()
       break
     case 'rail-status':
-      if (state.runtimeBusy) {
+      if (state.runtimeBusy || state.runtimeAuto?.active) {
         const id = state.runtimeProgress?.id
-        selectTab('System', true)
+        selectTab('Runtimes', true)
         const row = (id && el('progress-' + id)?.closest('.runtime-row')) || el('runtime-section')
         row?.scrollIntoView({ block: 'center' })
       } else if (state.process?.active || state.process?.failed) selectTab('Logs')
-      else selectTab('Play')
+      else if (!state.firstRunPending && gameFileWarning()) selectTab('Setup', true)
+      else selectTab(state.firstRunPending ? 'Play' : 'Settings')
       break
     case 'open-palette':
       setPaletteOpen(!state.paletteOpen)
@@ -507,7 +925,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       await syncWindowMaxState()
       break
     case 'win-close':
-      if (!updateLocksClose()) await getCurrentWindow().close()
+      await closeAfterSaving()
       break
     case 'palette-reset': {
       const activePreset = detectActivePreset(state.config.theme)
@@ -532,19 +950,28 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
         inp.value = ''
         inp.focus()
       }
-      drawSettingsTabContent()
+      redrawFilteredSettings()
       break
     }
+    case 'toggle-vram':
+      toggleVramDetails()
+      break
     case 'trim-fit':
     case 'undo-fit':
-    case 'dismiss-fit':
       handleFitAction(name)
       break
     case 'graphics-preset':
+      clearTrimUndo()
       applyGraphicsPreset(triggerBtn?.dataset.profile ?? '')
       break
-    case 'apply-best-preset':
-      applyBestPreset()
+    case 'undo-preset':
+      undoGraphicsPreset()
+      break
+    case 'reset-experimental':
+      resetExperimental()
+      break
+    case 'reset-remap':
+      await resetRemap()
       break
     case 'install-dlss-fg':
       await installRuntimeIds(dlssFgStackState().missingIds)
@@ -564,11 +991,10 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     case 'changed-filter':
       state.changedOnly = !state.changedOnly
-      drawSettingsTabContent()
-      el('canvas')?.scrollTo(0, 0)
+      redrawFilteredSettings()
       break
     case 'refresh-runtimes':
-      await refreshRuntimes()
+      if (!state.runtimeBusy && !state.runtimeAuto?.active) await refreshRuntimes()
       break
     case 'copy-runtime-dir': {
       const dir = larpRootDir()
@@ -577,6 +1003,9 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       setNotice(t('Copied runtime directory path.'))
       break
     }
+    case 'send-report':
+      await openReport()
+      break
     case 'copy-diagnostics':
     case 'report-issue':
     case 'jump-latest':
@@ -604,6 +1033,11 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       await invoke<void>('open_cache', { path: state.config.paths.cacheDir })
       break
     }
+    case 'open-native-logs':
+      if (!await invoke<boolean>('open_native_logs').catch(() => false)) {
+        setNotice(t('Could not open the native log folder. Check {0}.', '%LOCALAPPDATA%\\VodkaContinued\\Native'), true)
+      }
+      break
     case 'open-logs':
       await invoke<void>('open_logs')
       break
@@ -612,18 +1046,23 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     case 'setup-recheck':
     case 'setup-pagefile':
+    case 'setup-review':
+    case 'setup-restore':
     case 'setup-fix':
+    case 'setup-shader-folder':
     case 'setup-apply-all':
       await runSetupAction(name, triggerBtn)
       updateSystemBadge()
       break
+    case 'reset-playtime':
+      await resetPlaytime()
+      break
     case 'show-saves':
       if (state.pathStates.dataDir.state !== 'ok') {
-        selectSettingsSection('folders', selectTab, 'dataDir')
+        selectSettingsSection('launcher', selectTab, 'dataDir')
       } else {
         selectTab('Saves')
-        el('saves-heading')?.focus()
-        el('saves-heading')?.scrollIntoView({ block: 'start' })
+        el('saves-heading')?.focus({ preventScroll: true })
       }
       break
     case 'saves-refresh':
@@ -632,6 +1071,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'saves-open':
     case 'saves-browse':
     case 'saves-import':
+    case 'saves-use':
       await runSaveAction(name, triggerBtn)
       break
     case 'previous-versions':
@@ -665,10 +1105,59 @@ async function syncWindowMaxState(): Promise<void> {
   }
 }
 
+let shellObserver: ResizeObserver | undefined
+
+function fitTopBar(): void {
+  const top = app.querySelector<HTMLElement>('.top')
+  const nav = top?.querySelector<HTMLElement>('.nav')
+  if (!top || !nav) return
+  // Measure only tab boxes. The animated slab and badge can extend beyond them.
+  const tabs = nav.querySelectorAll<HTMLElement>('.nv:not([hidden])')
+  const overflows = () => {
+    const first = tabs[0].getBoundingClientRect()
+    const last = tabs[tabs.length - 1].getBoundingClientRect()
+    const span = Math.max(first.right, last.right) - Math.min(first.left, last.left)
+    const padding = parseFloat(getComputedStyle(nav).paddingInlineStart)
+    return span + 2 * padding > nav.getBoundingClientRect().width + 0.5
+  }
+  top.classList.remove('compact-links', 'icon-links')
+  if (!overflows()) return
+  top.classList.add('compact-links')
+  if (overflows()) top.classList.add('icon-links')
+}
+
+/** The header shows the upper end of the sky on Play, so both need its height. */
+function fitScene(): void {
+  const height = el('home-view')?.offsetHeight
+  if (height) el('app-frame')!.style.setProperty('--sky-height', height + 'px')
+}
+
+function positionProfileBar(): void {
+  placeMenu(el('settings-profile-bar'), app.querySelector('.pf'), true)
+}
+
+function positionMenus(): void {
+  positionUpdateMenu()
+  placeMenu(el('launch-menu'), menuOpener('launch-menu', 'launch-more'), true)
+  positionProfileBar()
+}
+
+function fitShell(): void {
+  fitTopBar()
+  fitScene()
+  positionMarks()
+  positionMenus()
+}
+
 function mountShell(): void {
   state.tab = normalizeTab(state.tab)
+  listenForClose()
+  window.addEventListener('resize', fitShell)
+  void document.fonts.ready.then(fitShell)
+  const hubTitle = tx('Open the project page on GTA Hub')
+  closeDropdown(app)
   app.innerHTML = `
-    <div class="app-frame" id="app-frame">
+    <div class="app-frame" id="app-frame" data-home="false">
       <div class="titlebar" data-tauri-drag-region>
         <div class="win-controls" role="group" aria-label="${tx('Window controls')}">
           <button type="button" class="win-btn" data-action="win-min" title="${tx('Minimize')}" aria-label="${tx('Minimize window')}">${icons.winMin}</button>
@@ -677,59 +1166,58 @@ function mountShell(): void {
         </div>
       </div>
 
-      <div class="shell">
-        <aside class="rail" aria-label="${tx('Launcher navigation')}">
-          <div class="wordmark" data-tauri-drag-region aria-label="VODKA ${tx('by skuza')}">
-            <span class="wordmark-name" data-tauri-drag-region>VODKA</span>
-            <span class="wordmark-by" data-tauri-drag-region>${tx('by skuza')}</span>
-          </div>
-          <nav class="rail-nav" role="tablist" aria-orientation="vertical" aria-label="${tx('Primary views')}">
-            ${Object.entries(pages).map(
-              ([id, item]) => `
-              <button type="button" class="nav-item" id="tab-${id}" role="tab"
-                data-tab="${id}" title="${tx(item.label)}" aria-controls="pane" aria-selected="${id === state.tab}">
-                ${item.icon}
-                <span class="nav-label">${tx(item.label)}</span>
-                <span class="nav-meta">
-                  ${id === 'System' ? '<span class="nav-pill" id="nav-badge-system" aria-hidden="true" hidden>0</span>' : ''}
-                  ${id === 'Logs' ? '<span class="dot live" id="nav-dot-console" hidden></span>' : ''}
-                </span>
-              </button>`,
-            ).join('')}
-          </nav>
-          <div class="rail-footer">
-            <div class="rail-links">
-              <button type="button" class="rail-link fluxer" data-action="open-link" data-link="fluxer" title="${tx('Join the VODKA server on Fluxer')}">
-                <span class="rail-link-icon">${icons.fluxer}</span>
-                <span class="rail-link-text"><strong>${tx('Join Fluxer')}</strong><small>${tx('VODKA community')}</small></span>
-              </button>
-              <button type="button" class="rail-link kofi" data-action="open-link" data-link="kofi" title="${tx('Support VODKA on Ko-fi')}">
-                <span class="rail-link-icon">${icons.kofi}</span>
-                <span class="rail-link-text"><strong>${tx('Support VODKA')}</strong><small>${tx('Buy me a Ko-fi')}</small></span>
-              </button>
-            </div>
-            ${updateMenu()}
-          </div>
-        </aside>
-
-        <div class="workspace">
-          <main class="canvas" id="canvas">
-            <div class="canvas-inner">
-              <header class="page-head">
-                <h1 class="page-title" id="topbar-title">${tx('Play')}</h1>
-                <p class="page-meta" id="topbar-meta"></p>
-                ${renderLogActions()}
-                <button type="button" class="btn sm" id="setup-recheck" data-action="setup-recheck" hidden>${icons.refresh}<span>${tx('Recheck all')}</span></button>
-                <div class="facts-bar" id="play-facts" hidden></div>
-              </header>
-              <div class="notice" id="notice" role="status" hidden></div>
-              <div id="pane" role="tabpanel"></div>
-            </div>
-          </main>
-        </div>
+      <header class="top" data-tauri-drag-region>
+        <div class="brand" data-tauri-drag-region><img class="brand-mark" src="/brand/icon.svg" alt="" width="36" height="36" draggable="false"><b data-tauri-drag-region>Vodka Continued</b></div>
+        <nav class="nav" role="tablist" aria-label="${tx('Primary views')}">
+          <span class="slab"></span>
+          ${primary.map(id => `<button class="nv" id="tab-${id}" role="tab" data-tab="${id}" aria-controls="page-${id}"
+            aria-selected="${id === primaryTab()}">${tx(id)}
+            ${id === 'System' ? '<span class="badge" id="nav-badge-system" aria-hidden="true" hidden></span>' : ''}
+          </button>`).join('')}
+        </nav>
+        <div class="grow" data-tauri-drag-region></div>
+        <button type="button" class="hub-link" data-action="open-link" data-link="project" aria-label="${hubTitle}" title="${hubTitle}">
+          <span dir="ltr">GTA Hub</span>${icons.external}
+        </button>
+      </header>
+      <div class="notices" id="notices">
+        <div class="notice error" id="core-mismatch" role="alert" hidden></div>
+        <div class="notice" id="notice" role="status" hidden></div>
+        <div class="launch-notices">${launchNotices()}</div>
       </div>
-
-      ${actionbar()}
+      <main class="canvas" id="canvas">
+        <section class="page" id="page-Play" data-page="Play" role="tabpanel" aria-labelledby="tab-Play">
+          <div class="page-title" aria-hidden="true">${tx('Play')}</div>
+          <div class="pane" id="pane-Play"></div>
+          ${home()}
+          ${shaderDrawer()}
+        </section>
+        <div class="after-play">
+          <section class="page" id="page-Settings" data-page="Settings" role="tabpanel" aria-labelledby="tab-Settings">
+            <div class="page-title" aria-hidden="true">${tx('Settings')}</div>
+            <div class="pane" id="pane-Settings"></div>
+          </section>
+          <section class="page" id="page-Multiplayer" data-page="Multiplayer" role="tabpanel" aria-labelledby="tab-Multiplayer">
+            <div class="page-title" aria-hidden="true">${tx('Multiplayer')}</div>
+            <div class="pane" id="pane-Multiplayer"></div>
+          </section>
+          <section class="page" id="page-Saves" data-page="Saves" role="tabpanel" aria-labelledby="tab-Saves">
+            <div class="page-title" aria-hidden="true">${tx('Saves')}</div>
+            <div class="pane" id="pane-Saves"></div>
+          </section>
+          <section class="page" id="page-Mods" data-page="Mods" role="tabpanel" aria-labelledby="tab-Mods">
+            <div class="page-title" aria-hidden="true">${tx('Mods')}</div>
+            <div class="pane" id="pane-Mods"></div>
+          </section>
+          <section class="page" id="page-System" data-page="System" role="tabpanel" aria-labelledby="tab-System">
+            <div class="page-title" aria-hidden="true">${tx('System')}</div>
+            <div id="section-tabs" class="tabs"></div>
+            ${renderLogActions()}
+            <div class="pane" id="pane-System"></div>
+          </section>
+          ${actionbar()}
+        </div>
+      </main>
       <div class="update-banner" id="update-progress" role="status" hidden></div>
     </div>
 
@@ -746,24 +1234,56 @@ function mountShell(): void {
       </div>
     </aside>`
 
-  el<HTMLInputElement>('play-after')!.onchange = event => {
+  if (state.coreMismatch) drawCoreMismatch()
+  for (const id of ['play-after', 'home-after']) el<HTMLInputElement>(id)!.onchange = event => {
     setPlayWhenDone((event.target as HTMLInputElement).checked)
     updateChrome()
   }
-  el('update-menu')!.addEventListener('beforetoggle', drawUpdateUi)
+  const menu = el('update-menu')!
+  menu.addEventListener('beforetoggle', drawUpdateUi)
+  menu.addEventListener('toggle', event => {
+    positionUpdateMenu()
+    // Opening the version menu is the check. Known updates are offered at once.
+    if ((event as ToggleEvent).newState === 'open' && !state.updateInfo?.updateAvailable) void checkForUpdates(true)
+  })
+  // Toggle events do not bubble, but they can be caught on the way down.
+  app.addEventListener('toggle', positionMenus, true)
+  app.addEventListener('click', event => noteMenuOpener(event.target as Element), true)
+  el('canvas')!.addEventListener('scroll', positionMenus, { passive: true })
+  watchPages(primaryTab(), page => {
+    state.tab = drawnTab(page)
+    markPlace()
+  })
+  shellObserver?.disconnect()
+  shellObserver = new ResizeObserver(entries => {
+    if (entries.some(entry => entry.target !== menu)) fitShell()
+    else positionMenus()
+  })
+  shellObserver.observe(app.querySelector('.top')!)
+  shellObserver.observe(menu)
+  // The System badge widens the menu, which moves every item in Arabic.
+  shellObserver.observe(app.querySelector('.nav')!)
+  shellObserver.observe(el('home-view')!)
+  fitShell()
   for (const menu of app.querySelectorAll<HTMLElement>('.action-menu')) {
     menu.onclick = event => {
       const button = (event.target as Element).closest('button')
       if (button && button.id !== 'menu-check') {
         menu.hidePopover()
         if (button.id === 'prepare-play' && event.detail === 0) requestPlayAfterFocus()
-        el(menu.id === 'update-menu' ? 'rail-update-btn' : 'launch-more')?.focus({ preventScroll: true })
+        menuOpener(menu.id, menu.id === 'update-menu' ? 'rail-update-btn' : 'launch-more')?.focus({ preventScroll: true })
       }
     }
   }
   app.onkeydown = event => {
-    if ((event.target as Element).closest('#update-menu, #rail-update-btn, #update-banner, [data-action="previous-versions"]')) guardRepeat(event)
+    if ((event.target as Element).closest('#update-menu, .rail-update-btn, #update-banner, [data-action="previous-versions"]')) guardRepeat(event)
   }
+}
+
+function playBrandIntro(): void {
+  splashDismissRequested = true
+  startBootSplash()
+  scheduleSplashDismiss()
 }
 
 async function changeLanguage(value: string): Promise<void> {
@@ -777,16 +1297,19 @@ async function changeLanguage(value: string): Promise<void> {
   state.paletteOpen = false
   mountShell()
   renderPane()
+  showPage(primaryTab())
   renderNotice()
   void syncWindowMaxState()
   const canvas = el('canvas')
   if (canvas) canvas.scrollTop = scroll
-  el('launcher-language')?.focus({ preventScroll: true })
+  dropdownTarget(el('launcher-language'))?.focus({ preventScroll: true })
   void saveConfig().catch(() => { /* saveConfig already reports errors. */ })
 }
 
 connectViews({
   renderPane,
+  changePath,
+  refreshProfileControls,
   updateChrome,
   updateTopbarLiveChip,
   updateQuickGraphics,
@@ -794,6 +1317,7 @@ connectViews({
   drawSettingsTabContent,
   syncSettingsCounts,
   refreshSettingsViewPreservingFocus,
+  refreshMods,
 })
 
 export {
@@ -806,10 +1330,12 @@ export {
   getTopbarSubtitle,
   launchProcess,
   mountShell,
+  playBrandIntro,
   renderPane,
   runAction,
   selectTab,
   setPaletteOpen,
+  startBootSplash,
   syncWindowMaxState,
   updateChrome,
   updatePaletteTrigger,
